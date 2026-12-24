@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { commands, type ArchiApiCheck } from '../../../types/generated/bindings';
 
 export interface ArchiApiCheckState {
-  /** 生成物新鲜度事实（无根 / 首轮未回 / 取数失败为 null） */
+  /** 协议格式与孤儿事实（无根 / 首轮未回 / 取数失败为 null） */
   check: ArchiApiCheck | null;
   /** 取数进行中 */
   loading: boolean;
@@ -17,7 +17,7 @@ export interface ArchiApiCheckState {
  * 契约检查取数 hook：三触发（挂载 / `root` 变化 / `refresh()`），零 watch 零轮询零
  * 定时器。`root === null` 不 invoke。
  *
- * 取数失败清空上一轮三类差异（旧结果 MUST NOT 冒充本次结论），只落 `error`——本轴是
+ * 取数失败清空上一轮两列对账（旧结果 MUST NOT 冒充本次结论），只落 `error`——本轴是
  * 叠加信息，MUST NOT 阻断图渲染。全量渲染成本高，故只在契约视图挂载时取数（切换左栏
  * 视图不连带重跑）。
  */

@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::dto::{ApiStatus, ElementKind, SearchScope};
+use crate::dto::{ElementKind, SearchScope};
 use crate::graph::ModelGraph;
 use crate::model::{Element, Model};
 
@@ -62,7 +62,7 @@ fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::None,
+        api: Some("none".to_owned()),
         entry: None,
         path: Vec::new(),
         doc: None,
@@ -103,11 +103,13 @@ fn write_doc(temp: &TempDir, fqn: &str) -> String {
     rel
 }
 
-/// 落一份接口定义（同目录 `<叶段>.schema.json`）并返回其 repo 相对路径。
-fn write_schema(temp: &TempDir, fqn: &str) -> String {
-    let path = crate::api::paths::schema_path(temp.root(), fqn).expect("合法 FQN");
-    let rel = crate::api::display(temp.root(), &path);
-    temp.write(&rel, "{\"$defs\": {}, \"properties\": {}}\n");
+/// 落一份协议文件（`<入口目录>/<入口主干>.i.<ext>`，地址经 `paths::generated_rel` 单点
+/// 派生）并返回其 repo 相对路径。`entry` 须是源文件路径。
+fn write_protocol(temp: &TempDir, entry: &str) -> String {
+    let language = crate::api::paths::language_of(entry);
+    let kind = crate::api::paths::generated_kind(language).expect("源文件入口可派生协议种类");
+    let rel = crate::api::paths::generated_rel(entry, kind).expect("合法入口可派生协议地址");
+    temp.write(&rel, "// 协议\n");
     rel
 }
 
@@ -116,7 +118,7 @@ fn write_schema(temp: &TempDir, fqn: &str) -> String {
 // ---------------------------------------------------------------------------
 
 /// 正向：`query = "auth"`、`scope = All` → 命中 FQN 含 `auth` 的元素 + 路径 / 文件主干含
-/// `auth` 的派生资产（`<叶段>.md` ∪ `<叶段>.schema.json`）；元素按 FQN、资产按路径字典序。
+/// `auth` 的派生资产（`<叶段>.md` ∪ 协议文件 `.i.*`）；元素按 FQN、资产按路径字典序。
 ///
 /// 语料 = `path` 非空元素的在盘派生资产（与判据面同一集合），故夹具只落派生文件。
 #[test]
@@ -164,8 +166,10 @@ fn 驼峰分词与空格与大小写三形态等价() {
 fn 匹配对象面覆盖summary与metadata值与文档路径与文件名() {
     let temp = TempDir::new("match-surface");
     let doc = write_doc(&temp, "App.Auth");
-    let schema = write_schema(&temp, "App.Auth");
+    let protocol = write_protocol(&temp, "src/auth/auth.ts");
     let mut target = element("App.Auth");
+    target.api = None;
+    target.entry = Some("src/auth/auth.ts".to_owned());
     target.path = vec!["./docs/".to_owned()];
     target.summary = Some("限流（rate limit）说明".to_owned());
     target.metadata = BTreeMap::from([
@@ -191,17 +195,17 @@ fn 匹配对象面覆盖summary与metadata值与文档路径与文件名() {
         hits(&graph, temp.root(), "secretkey", SearchScope::Elements).is_empty(),
         "键名不参与匹配"
     );
-    // 资产路径段（分层目录 `architecture/models` 参与匹配）
+    // 资产路径段（分层目录 `architecture/models` 只出现在文档路径上；协议地址在源目录）
     assert_eq!(
         doc_hits(&graph, temp.root(), "models"),
-        vec![doc.clone(), schema.clone()],
-        "两份派生资产的路径段都参与匹配且按路径字典序：{doc} / {schema}"
+        vec![doc.clone()],
+        "文档路径段参与匹配：{doc}"
     );
-    // 文件主干（`App.Auth` 去扩展名后按分词命中）
+    // 两份资产的路径段都参与匹配且按路径字典序（文档 `App/Auth.md` 与协议 `auth.i.ts` 都含 auth）
     assert_eq!(
-        doc_hits(&graph, temp.root(), "app auth"),
-        vec![doc, schema],
-        "文件主干分词参与匹配（多词 AND）"
+        doc_hits(&graph, temp.root(), "auth"),
+        vec![doc, protocol],
+        "文档与协议的路径段都参与匹配且按路径字典序"
     );
 }
 
@@ -422,25 +426,29 @@ fn 超长query与规模面结果稳定() {
     assert_eq!(paths, sorted, "资产命中按路径字典序");
 }
 
-/// 边界：语料 = `path` 非空元素的**在盘**派生资产（文档 ∪ 接口）——`path` 空的元素不入
+/// 边界：语料 = `path` 非空元素的**在盘**派生资产（文档 ∪ 协议）——`path` 空的元素不入
 /// 语料，资产不在盘亦不入语料。
 #[test]
 fn 检索文档语料为path非空元素的在盘载体() {
     let temp = TempDir::new("same-source");
     let doc = write_doc(&temp, "App.Auth");
-    let schema = write_schema(&temp, "App.Auth");
+    let protocol = write_protocol(&temp, "src/app/auth.ts");
     let mut target = element("App.Auth");
+    target.api = None;
+    target.entry = Some("src/app/auth.ts".to_owned());
     target.path = vec!["./src/auth/".to_owned()];
     // `path` 为空：即便派生路径上有文件，也不入语料
-    let container = element("App");
+    let mut container = element("App");
+    container.api = None;
+    container.entry = Some("src/app/app.ts".to_owned());
     write_doc(&temp, "App");
-    write_schema(&temp, "App");
+    write_protocol(&temp, "src/app/app.ts");
     let graph = graph_of(vec![target, container]);
 
     let outcome = search(&graph, temp.root(), "app", SearchScope::Doc).expect("成功");
     assert_eq!(
         outcome.doc,
-        vec![doc, schema],
+        vec![doc, protocol],
         "只取 `path` 非空元素的在盘资产（容器元素的派生文件不入语料）"
     );
 
@@ -508,7 +516,7 @@ fn 检索面对entry零敏感() {
 // ===========================================================================
 
 /// 边界：语料派生的源码单点——零 `carrier_path` / `doc_path` 复活；`contract_path` 与
-/// `schema_path` 各恰一处；零手拼 `<叶段>.md`；`api` 状态与 `doc` 字段零参与。
+/// `api_rel` 各恰一处；零手拼 `<叶段>.md`；`doc` 字段零参与。
 #[test]
 fn 语料投影走元素单点() {
     let source = include_str!("search.rs");
@@ -522,9 +530,9 @@ fn 语料投影走元素单点() {
         "文档落点经 `paths::contract_path` 恰一处"
     );
     assert_eq!(
-        source.matches("schema_path(").count(),
+        source.matches("api_rel(").count(),
         1,
-        "接口落点经 `paths::schema_path` 恰一处"
+        "协议落点经 `paths::api_rel` 恰一处"
     );
     assert!(
         !source.contains("format!(\"{}.md"),
@@ -549,24 +557,27 @@ fn 文件名主干迁入本文件且形态不变() {
         "`file_stem` 在检索面恰一处（迁移后零第二份）"
     );
 
-    // 多点 FQN（`App.A.B`）的派生名 `App.A.B.md`：主干取法不丢文件名（只剥一层扩展名）
+    // 多点 FQN（`App.A.B`）的分层落点 `.dev-team/architecture/models/App/A/B.md`：主干取法
+    // 不丢文件名（只剥一层扩展名）
     let temp = TempDir::new("stem-forms");
     let dotted = write_doc(&temp, "App.A.B");
-    let schema = write_schema(&temp, "App.A.B");
+    let protocol = write_protocol(&temp, "src/a/b.ts");
     let mut target = element("App.A.B");
+    target.api = None;
+    target.entry = Some("src/a/b.ts".to_owned());
     target.path = vec!["./docs/".to_owned()];
     let graph = graph_of(vec![target]);
 
     let hits = doc_hits(&graph, temp.root(), "a b");
     assert_eq!(
         hits,
-        vec![dotted.clone(), schema.clone()],
+        vec![dotted.clone(), protocol.clone()],
         "多点主干按分词命中（零归一、不丢文件名）"
     );
     let hits = doc_hits(&graph, temp.root(), "b.md");
     assert!(
-        hits.contains(&dotted) && !hits.contains(&schema),
-        "`md` 只出现在文档后缀（接口文件不被误当文档命中）：{hits:?}"
+        hits.contains(&dotted) && !hits.contains(&protocol),
+        "`md` 只出现在文档后缀（协议文件不被误当文档命中）：{hits:?}"
     );
 }
 
@@ -590,49 +601,57 @@ fn adr语料不参与检索() {
 }
 
 // ===========================================================================
-// 语料面：命中只由在盘事实决定 / `doc` 字段零参与
+// 语料面：命中只由在盘事实与协议地址决定 / `doc` 字段零参与
 // ===========================================================================
 
-/// 正向（四态 × 两值 `api`，八格）：语料恰为「在盘 `<叶段>.md`」∪「在盘
-/// `<叶段>.schema.json`」——只有文档 / 只有接口 / 两者都在 / 都没有四态的命中集逐格固定，
-/// 且 `api = declared` 与 `api = none` 两臂逐值相等（`api` 状态零参与语料）。
+/// 正向（四态 × 两值 `api`，八格）：语料恰为「在盘 `<叶段>.md`」∪「在盘协议文件（协议
+/// 地址由 `api` 三态派生）」——只有文档 / 只有协议 / 两者都在 / 都没有四态的命中集逐格
+/// 固定；`api = "none"` 的臂零协议地址 ⇒ 即便协议文件在盘也不入语料。
 #[test]
 fn 命中只由在盘事实决定() {
     let temp = TempDir::new("corpus-four-states");
-    let states = ["OnlyDoc", "OnlySchema", "Both", "Neither"];
+    let states = ["OnlyDoc", "OnlyProtocol", "Both", "Neither"];
     let mut expected: Vec<String> = Vec::new();
-    let mut declared: Vec<Element> = Vec::new();
+    let mut derived: Vec<Element> = Vec::new();
     let mut none: Vec<Element> = Vec::new();
+    let mut expected_none: Vec<String> = Vec::new();
     for state in states {
         let fqn = format!("App.{state}.Cell");
+        let entry = format!("src/app/{state}/cell.ts");
         let mut cell = element(&fqn);
+        cell.api = None;
+        cell.entry = Some(entry.clone());
         cell.path = vec![format!("./src/{state}/")];
         match state {
-            "OnlyDoc" => expected.push(write_doc(&temp, &fqn)),
-            "OnlySchema" => expected.push(write_schema(&temp, &fqn)),
+            "OnlyDoc" => {
+                expected.push(write_doc(&temp, &fqn));
+                expected_none.push(expected.last().cloned().expect("刚推入"));
+            }
+            "OnlyProtocol" => expected.push(write_protocol(&temp, &entry)),
             "Both" => {
                 expected.push(write_doc(&temp, &fqn));
-                expected.push(write_schema(&temp, &fqn));
+                expected_none.push(expected.last().cloned().expect("刚推入"));
+                expected.push(write_protocol(&temp, &entry));
             }
             _ => {}
         }
         let mut without_api = cell.clone();
-        cell.api = ApiStatus::Declared;
-        without_api.api = ApiStatus::None;
-        declared.push(cell);
+        without_api.api = Some("none".to_owned());
+        derived.push(cell);
         none.push(without_api);
     }
     expected.sort();
+    expected_none.sort();
 
-    let declared_hits = doc_hits(&graph_of(declared), temp.root(), "app");
+    let derived_hits = doc_hits(&graph_of(derived), temp.root(), "app");
     assert_eq!(
-        declared_hits, expected,
-        "四态逐格：只有文档 / 只有接口 / 两者都在 / 都没有"
+        derived_hits, expected,
+        "四态逐格：只有文档 / 只有协议 / 两者都在 / 都没有"
     );
     let none_hits = doc_hits(&graph_of(none), temp.root(), "app");
     assert_eq!(
-        none_hits, declared_hits,
-        "`api = none` 与 `declared` 两臂逐值相等（`api` 零参与语料）"
+        none_hits, expected_none,
+        "`api = \"none\"` 零协议地址 ⇒ 协议文件在盘亦不入语料（两臂只共享文档侧）"
     );
 }
 
@@ -642,9 +661,11 @@ fn 命中只由在盘事实决定() {
 fn doc字段退出语料() {
     let temp = TempDir::new("doc-field-out");
     let doc = write_doc(&temp, "App.Auth");
-    let schema = write_schema(&temp, "App.Auth");
+    let protocol = write_protocol(&temp, "src/auth/auth.ts");
 
     let mut with_doc = element("App.Auth");
+    with_doc.api = None;
+    with_doc.entry = Some("src/auth/auth.ts".to_owned());
     with_doc.path = vec!["./src/auth/".to_owned()];
     with_doc.doc = Some("guides/nowhere-auth.md".to_owned());
     let mut without_doc = with_doc.clone();
@@ -670,7 +691,7 @@ fn doc字段退出语料() {
     );
     assert_eq!(
         with_field.doc,
-        vec![doc, schema],
+        vec![doc, protocol],
         "语料仍只有在盘派生资产（`doc` 指不到盘亦不入语料）"
     );
 
@@ -679,6 +700,8 @@ fn doc字段退出语料() {
     let again = search(
         &graph_of(vec![{
             let mut element = element("App.Auth");
+            element.api = None;
+            element.entry = Some("src/auth/auth.ts".to_owned());
             element.path = vec!["./src/auth/".to_owned()];
             element.doc = Some("guides/nowhere-auth.md".to_owned());
             element
@@ -689,4 +712,35 @@ fn doc字段退出语料() {
     )
     .expect("检索成功");
     assert_eq!(again.doc, with_field.doc, "`doc` 指向的 md 不入语料");
+}
+
+/// 异常（旧载体离场）：盘上 `<叶段>.schema.json` 不再进检索语料——放一份在盘，
+/// doc 检索仍零条目（语料只有 `<叶段>.md` ∪ 协议 `.i.*` 两条固定规则）。
+#[test]
+fn 旧schema文件不进检索语料() {
+    let temp = TempDir::new("schema-gone");
+    let mut auth = element("App.Auth");
+    auth.api = None;
+    auth.entry = Some("src/auth/index.ts".to_owned());
+    auth.path = vec!["./src/auth/".to_owned()];
+    // 旧载体死文件（D26）：在原契约路径留盘，停读停写
+    let legacy = ".dev-team/architecture/models/App/Auth.schema.json";
+    temp.write(legacy, "{\"$defs\":{\"Auth\":{\"type\":\"object\"}}}\n");
+    let graph = graph_of(vec![auth]);
+
+    let outcome = search(&graph, temp.root(), "auth", SearchScope::All).expect("检索成功");
+    assert!(
+        !outcome.doc.contains(&legacy.to_owned()),
+        "旧 `.schema.json` 不在检索语料：{:?}",
+        outcome.doc
+    );
+    assert!(
+        outcome.doc.is_empty(),
+        "盘上只有旧 `.schema.json` ⇒ doc 零条目：{:?}",
+        outcome.doc
+    );
+    assert!(
+        doc_hits(&graph, temp.root(), "schema").is_empty(),
+        "`schema` 词面零命中"
+    );
 }

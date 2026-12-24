@@ -1,5 +1,5 @@
 //! 执行体两条：[`ArchiCheckRunner`]（门禁判定——调判定 → 落盘 → 派生 outcome）与
-//! [`ArtifactGenerateRunner`]（契约生成——渲染 → 写盘的薄委托，两个既有单点零副本）。
+//! [`ArtifactGenerateRunner`]（协议格式整理——规则管道 → 写盘的薄委托，两个既有单点零副本）。
 //!
 //! `passed` / 摘要 / 违例明细 / 固定处置提示**全部在本 runner 侧装配**（walker 只
 //! 认 `passed` / `diagnostics` / `fault`，不引入任何 `archi` 词汇）；文本上限复用
@@ -28,9 +28,9 @@ use crate::LocalArtifactGenerate;
 ///
 /// 两段的段名与 `archi::drift::report` 的**两层**对齐（拓扑层在前、登记层在后）：拓扑层
 /// （`elementExists` / `kind` / `hierarchy` / `relation`）只有 `proposal` 能补；登记层
-/// （`relationApis` / `path` / `entry` / `schema` / `doc`）改登记字段或补资产。MUST NOT
+/// （`relationApis` / `path` / `entry` / `api` / `doc`）改登记字段或补资产。MUST NOT
 /// 拆成两个常量、MUST NOT 在 `prompts/` 静态角色 md 里另存第二份副本。
-const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / types / schema / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
+const FIX_HINT: &str = "拓扑类（缺元素 / 缺边 / kind 错）：先按模型改代码；若真实设计如此，应回 proposal 补拓扑声明，MUST NOT 在此处硬改代码消违例\n登记类（entry / path / apis / types / api / doc）：改登记字段或补资产（本相位可写）；MUST NOT 改拓扑来迁就实现";
 
 /// 截断留痕尾注。
 const TRUNCATED: &str = "…（已截断，全量见报告文件）";
@@ -122,9 +122,10 @@ impl Default for LocalArtifactGenerate {
     }
 }
 
-/// 契约生成 runner：渲染 → 写盘的**薄委托**（两个既有单点，零第二份实现）。
+/// 协议格式 runner：`format::plans` → 写盘的**薄委托**（两个既有单点，零第二份实现）。
 ///
-/// 失败面折叠：渲染 `Err`（坏模型 / 读盘失败）与写盘 `Err`（写闸越根 / IO 失败）各
+/// 失败面折叠：`plans` 的 `Err`（坏模型 / 读盘失败 / 头注释块坏）与写盘 `Err`（越根 /
+/// IO 失败）各
 /// 折叠成一条 `diagnostics` 串——非空即走定向反馈边（该相位能自修的事 MUST NOT 表达
 /// 成 `Err`，那会直达 `Terminal` 判成环境不可达）。`fault` 只由取消置位产生。
 impl ArtifactGenerateRunner for LocalArtifactGenerate {
@@ -132,7 +133,7 @@ impl ArtifactGenerateRunner for LocalArtifactGenerate {
         let root = root.to_owned();
         Box::pin(async move {
             let root_path = Path::new(&root);
-            // 渲染前先判一次取消：整轮生成可能覆盖大量文件，没人看结果时不必写盘
+            // 整理前先判一次取消：整轮可能覆盖多份协议，没人看结果时不必写盘
             if cancel.is_set() {
                 return Ok(ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome {
                     written: Vec::new(),
@@ -141,13 +142,13 @@ impl ArtifactGenerateRunner for LocalArtifactGenerate {
                     fault: Some(RunFault::Stopped),
                 }));
             }
-            let files = match archi::workspace_render(root_path) {
+            let files = match archi::plans(root_path) {
                 Ok(files) => files,
                 Err(error) => {
                     return Ok(ToolStepOutput::ApiGenerate(failed(vec![error.message()])))
                 }
             };
-            // 写盘前再判一次：渲染是纯读、可能耗时（模型 + 契约装载）
+            // 写盘前再判一次：`plans` 是纯读、可能耗时（模型 + 协议装载）
             if cancel.is_set() {
                 return Ok(ToolStepOutput::ApiGenerate(ArtifactGenerateOutcome {
                     written: Vec::new(),

@@ -135,7 +135,7 @@ pub struct ResolveEntry {
     pub problem: Option<String>,
 }
 
-/// 三份资产的在盘事实：`applicable = false`（`composite` 或无 `path`）时三段恒「无路径、不在盘」，调用方 MUST NOT 把它读成缺口。
+/// 资产的在盘事实：`applicable = false`（`composite` 或无 `path`）时各段恒「无路径、不在盘」，调用方 MUST NOT 把它读成缺口。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveAssets {
@@ -143,10 +143,8 @@ pub struct ResolveAssets {
     pub applicable: bool,
     /// 模块文档。
     pub doc: ResolveAsset,
-    /// 接口定义。
-    pub schema: ResolveAsset,
-    /// 生成物。
-    pub generated: ResolveAsset,
+    /// 协议文件。
+    pub protocol: ResolveAsset,
 }
 
 /// 单份资产的派生路径与在盘事实：`path` 为 `null` 即这份资产对该元素无落点（不适用），与「有落点但不在盘」是两件事。
@@ -159,7 +157,7 @@ pub struct ResolveAsset {
     pub present: bool,
 }
 
-/// 资产落点按四类分组：`model` 是模型声明文件（可多条），其余三份按元素派生。
+/// 资产落点按三类分组：`model` 是模型声明文件（可多条），其余按元素派生。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveAssetFiles {
@@ -167,10 +165,8 @@ pub struct ResolveAssetFiles {
     pub model: Vec<ResolveAssetFile>,
     /// 模块文档落点。
     pub doc: Vec<ResolveAssetFile>,
-    /// 接口定义落点。
-    pub schema: Vec<ResolveAssetFile>,
-    /// 生成物落点。
-    pub generated: Vec<ResolveAssetFile>,
+    /// 协议文件落点。
+    pub protocol: Vec<ResolveAssetFile>,
 }
 
 /// 单条资产落点。
@@ -185,7 +181,7 @@ pub struct ResolveAssetFile {
     pub present: bool,
 }
 
-/// 缺口六类（事实数组，零政策位）：每类是该类的元素 FQN 或文件路径，空数组即该类无缺口。
+/// 缺口五类（事实数组，零政策位）：每类是该类的元素 FQN 或文件路径，空数组即该类无缺口。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolveGaps {
@@ -197,10 +193,8 @@ pub struct ResolveGaps {
     pub entries: Vec<String>,
     /// 承载资产但模块文档不在盘的元素。
     pub docs: Vec<String>,
-    /// `api = declared` 但接口定义不在盘的元素。
-    pub schemas: Vec<String>,
-    /// 入口可用而生成物不在盘的元素。
-    pub generated: Vec<String>,
+    /// 应有协议地址而协议文件不在盘的元素。
+    pub protocols: Vec<String>,
 }
 
 /// 邻居汇总组（整棵子树口径）：子树的全部叶子边按对端归组——出向组 = T 内指向 T 外按 `to` 归、入向组 = T 外指向 T 内按 `from` 归，组序按对端 FQN 字典序；组的 `description` 为贡献子边 `[<实际from> -> <实际to>]  <desc> ` 拼接串（`desc` 缺省头行仍在）；每侧超上限即截断并置 `truncated`。多跳影响面归拓扑面。
@@ -611,28 +605,6 @@ pub struct Ancestor {
     pub name: String,
 }
 
-/// 判据求值入参（全部借用；零 clone 大结构）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub struct ApiCheckInput {
-    /// 观察根
-    pub root: String,
-    /// 模型元素表（`path` 非空者参与判据）
-    pub elements: Vec<ArchiElement>,
-    /// 模型关系表（关系名字 / 类别判据的输入；空表 ⇒ 零条）
-    pub relations: Vec<ArchiRelation>,
-    /// 已装载的接口投影
-    pub contracts: Vec<Contract>,
-    /// FQN → 接口定义原文（`$defs` 只读这里，MUST NOT 并读文档正文）
-    pub schemas: BTreeMap<String, serde_json::Value>,
-    /// FQN → 代码符号集
-    pub symbols: BTreeMap<String, Vec<ApiSymbol>>,
-    /// FQN → 派生 `<叶段>.md` 是否在盘（check 侧唯一读取面：零读盘）
-    pub doc_present: BTreeMap<String, bool>,
-    /// 元素事实（档位的第二入参；`drift` 侧同批构建的唯一一份）
-    pub facts: ElementFacts,
-}
-
 /// 接口面错误面（封闭四值）：接口定义是判定的输入资产，资产坏了应「检查不执行、不产出 半真报告」（[`crate::drift::check`] 把它映射进 `CheckError::Syntax` / `Config`， 新增 `Syntax` 变体承接输入文件语法错误）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
@@ -657,20 +629,6 @@ pub enum ApiFindingSeverity {
     Error,
 }
 
-/// 生成载元（`schema` / `emit` / 索引三处**共用**的一份；MUST NOT 另立第二份）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub struct ApiMeta {
-    /// 生成器版本（头注释与索引说明段的工具标识）
-    pub tool_version: String,
-    /// 映射规则资产摘要（`sha256:<hex>`；渲染侧截前 12 位）
-    pub common_digest: String,
-    /// schema 方言常量（draft 2020-12）
-    pub schema_uri: String,
-    /// 跨语言映射规则表（键 = 协议名字，值 = 各语言单槽位；D54 ②）
-    pub common: BTreeMap<String, CommonRule>,
-}
-
 /// 单参数（名字不参与签名比对，仅供 bootstrap 起草与人读）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -683,32 +641,8 @@ pub struct ApiParam {
     pub optional: bool,
 }
 
-/// 一次装载的只读快照（接口投影 / 接口原文 / 代码符号集 / 文档存在性）。 **无「缺接口清单」字段**：`api = declared` 而接口文件缺失在判据面上**零对象** （装载期即跳过该元素，MUST NOT 以别名预铺），故不需要、也 MUST NOT 存一份清单 ——同一事实的第二个来源必然漂移。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub struct ApiSnapshot {
-    /// 已通过校验的接口投影（FQN 字典序）
-    pub contracts: Vec<Contract>,
-    /// FQN → 接口定义原文（`$defs` / 判据 / 渲染的唯一读取面）
-    pub schemas: BTreeMap<String, serde_json::Value>,
-    /// FQN → 代码符号集（取数器产出，判据的「代码导出集」一侧）
-    pub symbols: BTreeMap<String, Vec<ApiSymbol>>,
-    /// FQN → 派生 `<叶段>.md` 是否在盘（与接口装载同批产出；`docMissing` 的唯一来源）
-    pub doc_present: BTreeMap<String, bool>,
-}
-
-/// 接口承诺开关（封闭二值；缺省 `Declared`）。 语义：`declared` = 本模块承诺有公共接口面（缺省）、`none` = 显式声明本模块 无 API。它是元素的**属性**而非协议正文——签名 / 符号 / 接口定义 MUST NOT 出现在 模型里（接口权威在同目录的 `<叶段>.schema.json`，本枚举只是状态指针）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum ApiStatus {
-    /// 承诺有接口面（缺省）
-    Declared,
-    /// 显式声明本模块无 API
-    None,
-}
-
-/// 一个候选代码符号（bootstrap 与判据共用的中间形态）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+/// 一个候选代码符号（实现导出集与协议声明集共用的中间形态）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub struct ApiSymbol {
     /// 符号名
@@ -725,7 +659,7 @@ pub struct ApiSymbol {
     pub params: Vec<ApiParam>,
     /// 返回类型（`Function`）；类型别名（`kind = Type ∧ face = Type`）也复用本字段存别名 RHS——错误面已拆到 `throw`，本字段只答正常返回
     pub returns: ApiType,
-    /// 错误通道（`Function` 才有意义；`x-constructor` 禁 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
+    /// 错误通道（`Function` 才有意义；构造器不写 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
     pub throw: Option<ApiType>,
     /// 是否异步（`Function` 才有意义）
     pub is_async: bool,
@@ -777,18 +711,20 @@ pub enum ApiType {
     Unknown,
 }
 
-/// 生成物新鲜度的出线事实（`archi_api_check` 出参）。 三类差异合起来恰是「点生成会写什么」的完整清单；三列元素为 repo 相对 POSIX 串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。
+/// 协议格式与孤儿的出线事实（`archi_api_check` 出参）。
+///
+/// 两列合起来恰是「盘上协议与 TOML 收录集对不对得上」的完整清单；元素为 repo 相对
+/// POSIX 串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。协议缺失
+/// 不进任何列（归判据 `apiMissing`），`orphaned` 不删只报。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiCheck {
     /// 生成载元（`api::meta()` 投影）
     pub meta: ArchiApiMeta,
-    /// 内容不符（文件在盘但字节与渲染结果不同）
-    pub mismatched: Vec<String>,
-    /// 应删未删（盘上存在、命名符合生成物判据、不在应生成集）
+    /// 头注释块过旧 / 未刷（`format_source(原文) != 原文`）
+    pub unformatted: Vec<String>,
+    /// 孤儿协议（盘上命名符合 `.i.*` 判据、不在 TOML 收录集；不删只报）
     pub orphaned: Vec<String>,
-    /// 应生成未生成（盘上缺失；应生成集为空 ⇒ 三列全空是正确读数）
-    pub missing: Vec<String>,
 }
 
 /// 契约判据条目（`apiFindings[]` 的条目形状）。 `element` 对应既有条目的「引入方」语义、`target` 对应「被引入方」语义； `occurrences` 复用 [`ArchiDriftOccurrence`]（同元素对的多处命中聚在一条内，不按行 铺开）。`category` 是**开放值集字符串**（无 `ALL`，渲染层据此分组）：新增分类只改 打标处，不动枚举、不动 `ALL`、不动金样词汇对拍。 **档位不落线**：`tier` 是进程内派生态（构造期由 [`severity`] 一次算出），JSON 键集 因此与改动前逐字相同、`bindings` 面不多出字段。反序列化后该字段回落缺省 `warn` ——档位只在**组装态**有效，MUST NOT 从落盘报告重算结论（`passed()` 的调用点紧跟 `check()`，恒内存态）。
@@ -811,32 +747,34 @@ pub struct ArchiApiFinding {
     pub tier: ApiFindingSeverity,
 }
 
-/// 接口判据种类（封闭十一值；线格式 camelCase）。 **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成 trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）； 新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出， class 只许进 `apis`）。总数仍十一值。 **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同—— `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」； ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match` 臂。档位两者共通：都走 [`tier`] 一处规则。
+/// 接口判据种类（封闭十二值；线格式 camelCase）。**本变更换面**：`apiMissing` 换面为「应有协议地址而 i 文件不在盘」、`apiUnfulfilled` 承接旧「有约定无兑现」；另增 `protocolForeignDep` / `protocolUndeclaredDep` / `protocolUnlinked` 三值；旧 schema 侧三值随面退役。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ArchiApiFindingKind {
     /// 元素根路径下既无生成物也无实现入口（结构前提失效）
     ApiEntryMissing,
-    /// 有约定无兑现（声明的 op / 类型在代码里没有）
-    ApiMissing,
-    /// 代码有 `external` 面但契约未声明（完备性判据，恒 `warn`）
+    /// 有约定无兑现（协议声明的 op / 类型在代码里没有）
+    ApiUnfulfilled,
+    /// 代码有 `external` 面但协议未声明（完备性判据，恒 `warn`）
     ApiUndeclared,
-    /// 留白与其反面矛盾（**单形态**：`api = none` 而 `<叶段>.schema.json` 在盘）
+    /// 留白与其反面矛盾（`api = "none"` 而 i 文件在盘）
     ApiUnexpected,
-    /// 父 `$defs` 与子元素 `$defs` 类型名交集非空
+    /// 父协议与子元素协议的类型名交集非空
     ApiShadowing,
-    /// 跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function
-    ApiRefMissing,
     /// 嵌套元素父子分属不同 crate
     ApiNestedCrossCrate,
-    /// 契约 `### 操作` 声明了构造器（应由生成器产出）
-    ApiConstructorDeclared,
-    /// 关系 `apis` / `types` 的名字不在目标元素接口协议的公共导出面（`properties` 键）
+    /// 关系 `apis` / `types` 的名字不在目标元素协议的公共导出面
     ApiRelationMismatch,
-    /// 文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘， **与 `api` 状态、`doc` 字段都无关**
+    /// 文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，**与 `api` 状态、`doc` 字段都无关**
     DocMissing,
-    /// 接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒 `warn`——「留白」= 空 schema 在盘，不是文件缺）
-    SchemaMissing,
+    /// 应有协议地址而 i 文件不在盘（`api` 省略 / 显式路径 ⇒ 派生地址，文件缺席）
+    ApiMissing,
+    /// 协议 `use` / `import` 指向非协议文件（跨元素纪律）
+    ProtocolForeignDep,
+    /// 协议 `use` 到的名字不在目标元素 relation 的 `apis ∪ types` 里
+    ProtocolUndeclaredDep,
+    /// 协议未接线 / 缺见证（S1 / S2 / S3 软性继承链；恒 `warn`）
+    ProtocolUnlinked,
 }
 
 /// 生成载元的出线形态（`ArchiApiCheck.meta`）。 只两项：`ApiMeta` 的 `schemaUri` / `common` 规则表 MUST NOT 出线（前端不消费，出线等于把内部载元变成协议面）。`commonDigest` 出**全量** `sha256:<hex>`——截断只发生在生成物文本（`api::short_digest`），面板自行截断显示。
@@ -849,18 +787,22 @@ pub struct ArchiApiMeta {
     pub common_digest: String,
 }
 
-/// 接口状态与三条路径的线面投影（并列字段，**投影只报文件在案事实**）： - `status` = **接口文件在案**（`declared` ⟺ `<叶段>.schema.json` 在盘；`none` 否则）； - 三条路径**各自独立**：`contractPath` 是文档（`<叶段>.md`，理由）、`schemaPath` 是 接口（`<叶段>.schema.json`，手写真相）、`generatedPath` 是生成物（`.i.rs` / `.i.ts`）——各自在盘才出串（生成物有可用入口即给串，即便尚未生成）。 该字段 MUST NOT 回写模型字段（模型存的是意图，投影报的是事实——「`declared` 而文件缺失」是迁移期主形态，不得被投影抹平），MUST NOT 承载协议正文。 **字段名 `contract_path` 是文档路径**（历史命名）：名字不改以免动 IPC 形状， 语义以本 doc 为准，改名留清理轮。
+/// 两条路径的线面投影（并列字段，**投影只报文件在案事实**）：
+///
+/// - `contractPath` = **文档**（`<archi_models_dir>/<分层目录…>/<叶段>.md`，理由）；
+/// - `apiPath` = **协议**（实现入口同级 `<入口主干>.i.<ext>` 或模型 `api` 给出的显式
+///   地址）——**在盘才给串**。
+///
+/// 两字段**各自独立**、各自在盘才出串。`api` 是否「承诺协议」由 [`ArchiElement::api`]
+/// 唯一持有（三态）；`apiPath` 非 `null` ⟺ 协议文件在盘。该字段 MUST NOT 回写模型字段
+/// （模型存的是意图，投影报的是事实），MUST NOT 承载协议正文。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiRef {
-    /// 接口状态（接口文件在案事实）
-    pub status: ApiStatus,
     /// **文档**（`<archi_models_dir>/<分层目录…>/<叶段>.md`）的 repo 相对路径
     pub contract_path: Option<String>,
-    /// **接口**（同目录 `<叶段>.schema.json`，手写真相而非生成物）的 repo 相对路径
-    pub schema_path: Option<String>,
-    /// 元素生成物（实现入口同级的 `<入口主干>.i.rs` / `<入口主干>.i.ts`）的 repo 相对 路径；无可用入口（`Absent` / `Invalid`）⇒ `null`
-    pub generated_path: Option<String>,
+    /// **协议**（`.i.rs` / `.i.ts`，手写真相）的 repo 相对路径；不在盘 / 无协议地址 ⇒ `null`
+    pub api_path: Option<String>,
 }
 
 /// 生成物写盘结果（`archi_api_generate` 出参）。 `written` = 本次实际写入（新创建或内容变化）；`unchanged` = 应生成且盘上已一致 （本次零写入、mtime 不动）。两者不交叠；生成从不删文件。
@@ -975,9 +917,9 @@ pub enum ArchiDiagnosticKind {
     UnknownReference,
     /// 子元素已声明而祖先未声明
     OrphanHierarchy,
-    /// `entry` 不在该元素 `path` 的覆盖范围内（I4）
-    EntryOutsidePath,
-    /// 同一归一路径 / 同一入口被两个元素声明（I7 + I8）
+    /// `path` / `entry` / `api` 声明的地址不在该元素 `path` 覆盖范围内（I4；message 必点名字段）
+    OutsidePath,
+    /// 同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9）
     DuplicatePath,
 }
 
@@ -1101,8 +1043,9 @@ pub struct ArchiElement {
     pub model_line: u32,
     /// 节点标记（本期恒 `none`）
     pub mark: NodeMark,
-    /// 接口承诺开关（模型字段的拷贝；协议正文不进模型）
-    pub api: ApiStatus,
+    /// 协议地址指针（模型字段的拷贝、三态：`null` = 省略由 `entry` 派生 / `"none"` =
+    /// 显式标记尚未定义 i 文件 / 路径 = 显式协议地址；协议正文不进模型）
+    pub api: Option<String>,
     /// 实现入口指针（模型字段的拷贝；线格式 `entry`，缺省 `null`，**显式字段不省略** ——与「投影不补默认值」同款）
     pub entry: Option<String>,
     /// 入口文档指针（模型字段的拷贝；单值，仅 `api = none` 元素有值；`declared` 的 入口文档由派生 `contract_path` 给出）
@@ -1117,8 +1060,8 @@ pub struct ArchiElementBrief {
     pub fqn: String,
     /// 元素种类
     pub kind: ElementKind,
-    /// 接口承诺开关（模型字段的拷贝）
-    pub api: ApiStatus,
+    /// 协议地址指针（模型字段的拷贝、三态）
+    pub api: Option<String>,
     /// 一行摘要
     pub summary: Option<String>,
     /// `path` 面是否有值（`path` 数组非空；纯投影——不补默认值、不替模型兜底）。 字段不省略：一次无参调用即可判出「谁缺 `path`」。
@@ -1175,7 +1118,14 @@ pub struct ArchiGraph {
     pub diagnostics: Vec<ArchiDiagnostic>,
 }
 
-/// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键（`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带 `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、 `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文， 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`，零值键可省）。 `reexportedAs` 是父链上的一跳再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
+/// 接口资产：**协议文件**的声明名摘要与一句话判读（**零 content**）。
+///
+/// 四个名字数组即定义（来源 = 协议声明集）：`ops` = `pub trait Ops` 的方法 /
+/// `export declare function|const`、`classes` = `export declare class`、`types` =
+/// `pub struct/enum/type` / `export interface|type`、`reexports` = 协议 reexport
+/// （`pub use …::X;` / `export type { X } from './y.i'`）。整读协议文件会灌爆上下文，且
+/// 键名已够定位。`reexportedAs` 是父链上的一跳再导出别名（只扫本元素 FQN 的父链、不扫
+/// 全仓、不做不动点）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiInterfaceAsset {
@@ -1185,19 +1135,17 @@ pub struct ArchiInterfaceAsset {
     pub present: bool,
     /// 文件字节数（不在盘 ⇒ `0`）
     pub bytes: u64,
-    /// 操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据）
+    /// 操作名（`pub trait Ops` 方法 / `export declare function|const`；去重、字典序）
     pub ops: Vec<String>,
-    /// class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序）
+    /// class 名（`export declare class`；去重、字典序）
     pub classes: Vec<String>,
-    /// 本模块自有类型键（`$defs` 里**非透传条目**者；含 `$defs` x-class）
+    /// 类型名（`pub struct/enum/type` / `export interface|type`；去重、字典序）
     pub types: Vec<String>,
-    /// 透传键（`$defs` 里的**透传条目**者）
+    /// 协议 reexport 名（`pub use …::X;` / `export type { X } from './y.i'`）
     pub reexports: Vec<String>,
-    /// `$defs` 形状分布（形状名 → 条数；字典序，零条目的形状不出现）
-    pub categories: BTreeMap<String, u64>,
     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
     pub r#abstract: String,
-    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组）
+    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先协议文件的 reexport 带别名者；不扫全仓、不做不动点；`present = false` 时为空数组）
     pub reexported_as: Vec<ArchiReexportAlias>,
 }
 
@@ -1391,32 +1339,10 @@ pub struct ArchiUnresolvedFile {
     pub message: String,
 }
 
-/// 三类差异（进程内类型；出线由 [`super::artifact_check`] 投影为 `ArchiApiCheck`）。 三列均为 repo 相对 POSIX 串；`mismatched` / `missing` 按 [`workspace_render`] 的 输出序（契约 FQN 序 → 各元素 `.i.*`），`orphaned` 按路径字节序——同一稳定序是 「CLI / IPC 两驱动面逐条相等」的可验形态。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ArtifactDiff {
-    /// 内容不符（文件在盘但字节与渲染结果不同）
-    pub mismatched: Vec<String>,
-    /// 应删未删（盘上存在、命名符合生成物判据、不在应生成集）
-    pub orphaned: Vec<String>,
-    /// 应生成未生成
-    pub missing: Vec<String>,
-}
-
 /// 生成物写盘端口（**纯类型**：本 crate 仍零写盘、零 spawn、零 IO，实现由壳层注入）。 它只声明「把一批应生成物写到某个 root」这一动作，使 `agent-runtime` 面无需依赖 `infra/archi`——写盘单点仍是 `crates/infra/archi::api_artifacts::write_artifacts`， 唯一实现（`src-tauri` 的薄委托）由组合根注入到 agent 工具执行体。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactWriter;
-
-/// 起草的两段文本（**唯一返回形**，CLI 与 agent 工具两个出口共用同一份内容）。 两段都不含段模板：`schema` 是可直接过写闸的接口骨架，`doc` 只有 H1 与一句指引 （文档无结构，给段名等于把一条已废除的约定重新推荐）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct BootstrapDrafts {
-    /// 接口骨架（`<叶段>.schema.json` 的初稿；可直接落盘并过写闸）
-    pub schema: String,
-    /// 文档骨架（`# <FQN>` + 一句指引；零 `##` 段名、零 fence）
-    pub doc: String,
-}
 
 /// 判定域错误面（封闭四值）：取消与失败面必须**可辨**——runner 靠 `Stopped` 映射 `fault = Some(RunFault::Stopped)`；语法错（`Syntax`）在门禁面转成失败结论（可反馈 修复），配置语义非法 / 契约语义非法 / 扫描硬失败透传文案（检查不执行、不产出报告）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -1444,20 +1370,6 @@ pub struct CheckInput {
     pub cancel: serde_json::Value,
 }
 
-/// 跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（与 `ApiType` 变体名同形）；本类型的语言槽位是「协议在目标语言里就地展开成什么文本形」的唯一承载（D54 ① / D57 ①）。规则表本期置空（`{}`；机制与查表位保留）——`degraded` / `note` 只作留痕，不驱动渲染。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct CommonRule {
-    /// Rust 侧文本形（含恰 ≥1 个 `{}` 内容位占位符）
-    pub rust: String,
-    /// TypeScript 侧文本形（含恰 ≥1 个 `{}` 占位符）
-    pub typescript: String,
-    /// 降级语言（该语言的形态不在类型系统内时记名）
-    pub degraded: Option<String>,
-    /// 自由注记（不进生成物、不参与判据）
-    pub note: Option<String>,
-}
-
 /// 看护配置错误面（二态）：JSON 语法错（`Syntax`）与语义 / 形态错（`Invalid`）可辨—— 语法错在门禁面转为失败结论（可反馈修复），语义错仍按配置非法中止。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
@@ -1466,46 +1378,6 @@ pub enum ConfigError {
     Syntax,
     /// 配置语义 / 形态非法（未知键 / 锚点形态违例 / `checks` 缺失或为空 / 未知检查项 / 形态 × 检查项不匹配 / `reason` 缺失或空白 / 非法条目 / 读取失败）
     Invalid,
-}
-
-/// 一份接口定义的内存投影（手写真相的读面形态）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub struct Contract {
-    /// 元素 FQN（= `title`，与文件名同源）
-    pub fqn: String,
-    /// `title` 原文
-    pub title: String,
-    /// 接口文件（repo 相对 POSIX，错误文案与报告用）
-    pub file: String,
-    /// 操作清单（`properties` 声明序）
-    pub ops: Vec<ContractOp>,
-    /// **全部** x-class（顶层内联 + `$defs` x-class；键空间闸保证名字互斥）
-    pub classes: BTreeMap<String, serde_json::Value>,
-    /// 公共导出面（`properties` 键 → 类别；`$ref` 已按目标是否 x-class 归类）
-    pub public_surface: BTreeMap<String, ExportKind>,
-    /// 公共 class 名（`public_surface` 中类别为 `Class` 的键）
-    pub public_classes: Vec<String>,
-    /// 本模块自有 `$defs` 定义（**非透传条目**，声明序；含 `$defs` x-class）
-    pub types: BTreeMap<String, serde_json::Value>,
-    /// 透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）
-    pub reexports: BTreeMap<String, serde_json::Value>,
-    /// op reexport 清单（键 = 别名键、值 = 目标元素 FQN 与目标 op；`properties.<k>` 外部 op 指针的投影）
-    pub op_reexports: BTreeMap<String, OpReexport>,
-}
-
-/// 一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）；op reexport 键无 `x-function`，`signature` 恒 `{}`、`reexport` 记目标。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ContractOp {
-    /// 操作 id（`properties` 的键）
-    pub id: String,
-    /// 声明行（schema 无行号 ⇒ 恒 `0`，即「位置未知」口径）
-    pub line: u32,
-    /// `x-function` 解包后的原文（不含 `description`）；op reexport 键恒为 `{}`
-    pub signature: serde_json::Value,
-    /// op reexport 目标（非 reexport op 为 `null`）
-    pub reexport: Option<OpReexport>,
 }
 
 /// 删除动作的唯一入参形态：待删元素集 + 待删关系对集。 单元素删除只是「集合恰含一个 FQN」的退化形——MUST NOT 另有第二种删除形态。
@@ -1656,8 +1528,14 @@ pub struct Element {
     pub fqn: String,
     /// 元素种类
     pub kind: ElementKind,
-    /// 接口承诺开关（缺省 `declared`）：`declared` = 断言本模块应有一份 `<models>/<分层目录…>/<叶段>.schema.json`、`none` = 显式无接口面（schema 在盘即违约）。 **它不再兼任入口文档载体的开关**：文档（资产①）的落点恒为派生 `<models>/<分层目录…>/<叶段>.md`，与 `api` 无关。协议正文 MUST NOT 进模型——签名 / 导出符号 / 接口定义写在架构域 `models/` 目录的接口定义文件里（与文档同目录）。
-    pub api: ApiStatus,
+    /// 协议地址指针（**三态**，与 `entry` 同形）：`None` = 省略（由 `entry` 派生协议
+    /// 默认地址）；`Some("none")` = 显式标记尚未定义 i 文件（零判据）；有值 = 单个 repo
+    /// 相对 POSIX 源文件路径（显式协议地址）。
+    ///
+    /// **它不再兼任入口文档载体的开关**：文档（资产①）的落点恒为派生
+    /// `<models>/<分层目录…>/<叶段>.md`，与 `api` 无关。协议正文 MUST NOT 进模型——签名 /
+    /// 导出符号 / 接口定义写在**该元素协议地址的 `.i.*` 文件**里（包原生语言，手写真相）。
+    pub api: Option<String>,
     /// 实现入口指针（**三态**）：`None` = 未声明（设计阶段）；`"none"` = 明说无入口 （合法终态）；有值 = 单个 repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀由 归一剥除、不参与身份）。 判据分工归 [`crate::api::paths`]：值面与存在判据是检查期 warn （`EntryProblem::Malformed` / `NotOnDisk`），落位（I4）与跨元素唯一（I8）是装载期 停摆（[`crate::graph::ModelGraph::diagnostics`]）。本字段只承载「入口在哪一扇门」， MUST NOT 承载协议正文。
     pub entry: Option<String>,
     /// 覆盖范围（原文，不归一）：这个元素持有 / 覆盖哪些代码，多值、目录型或文件型。 MUST NOT 参与入口推导（入口只由 `entry` 给出）；首条只经 [`crate::api::paths::main_root`] 作「根在哪」的取值（透传命名与 crate 名诊断）。 范围关系（包含 / 交叉 / 严格包含）归 [`crate::api::paths`] 的字符串原语。
@@ -1699,8 +1577,8 @@ pub struct ElementSpec {
     pub fqn: String,
     /// **新建意图**（新建必填）：在案元素给了即 `ElementAlreadyExists`
     pub kind: Option<ElementKind>,
-    /// 契约状态指针（无清空臂）
-    pub api: Option<ApiStatus>,
+    /// 协议地址指针：`Some(None)` 删键（回退由 `entry` 派生）；`Some(Some(v))` 写值（`"none"` ∨ repo 相对源文件路径）；`None` 不动
+    pub api: Option<Option<String>>,
     /// 实现入口指针：`Some(None)` 删键
     pub entry: Option<String>,
     /// 覆盖路径：`Some(空集合)` 删键
@@ -1721,20 +1599,6 @@ pub struct ElementSpec {
     pub expect: Option<String>,
 }
 
-/// 单份生成物的渲染目标（语言 + 入口形态 + 透传查表）。 **形态与透传路径由调用方给**（D40 / D41）：渲染器只读字段、零派生、零读模型。 落点路径与元素根**不是渲染入参**（D58）：生成物落点由调用方直接写进 [`super::GeneratedFile`]，TS specifier 由 [`ModuleRef::ts_specifier`] 决定（入口到入口 的相对路径由 [`super::paths::ts_import_specifier`] 单点产出）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub struct EmitTarget {
-    /// 生成物语言（决定渲染器）
-    pub kind: GeneratedKind,
-    /// 入口形态（调用方经 [`super::paths::entry_state`] 的 `Resolved` 求出；保留为调用方 事实，渲染器零形态推导、零消费）
-    pub form: EntryForm,
-    /// 本元素是否为 `package`（公共边界）：决定实现文件的重导出形态 （`pub use api_gen::{...}` vs `pub(crate) use api_gen::{...}`）
-    pub is_public: bool,
-    /// 透传目标查表（键 = 目标元素 FQN；调用方从元素表逐条解析）
-    pub modules: BTreeMap<String, ModuleRef>,
-}
-
 /// 入口解析缺席的两态（封闭二值；线格式小写词）：`undeclared` = 未声明（设计阶段， 由 `apiEntryMissing` 报）、`disabled` = 模型写了 `entry = "none"`（明说无入口，零判据）。 它是**合法缺席**的语义携带者：`ArchiResolvedEntry.absence` 只在入口不可用时非空， MUST NOT 与 `problem`（不可用成因）混用——「没有门」与「门坏了」是两个事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -1745,7 +1609,7 @@ pub enum EntryAbsence {
     Disabled,
 }
 
-/// 入口形态（封闭三值）：只由**入口自身**派生（[`form_of`]），供 `EmitTarget.form` （入口形态投影；TS specifier 由入口到入口派生，见 [`ts_import_specifier`]）。
+/// 入口形态（封闭三值）：只由**入口自身**派生（[`form_of`]），供入口形态投影；TS specifier 由入口到入口派生，见 [`ts_import_specifier`]。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
 pub enum EntryForm {
@@ -1767,7 +1631,7 @@ pub enum EntryProblem {
     NotOnDisk,
 }
 
-/// 入口解析的结论（封闭三态：有值 / 不可用 / 缺席）。 `Resolved` 的 `form` 只供 `EmitTarget.form`（TS 侧形态位，本期零 `.i.ts` 实例）， `entry` 是落点派生与取数的唯一输入；`Absent` 是**合法终态**（该元素不参与契约面）， 且两值可分（未声明 = 设计阶段；`none` = 明说无入口）——MUST NOT 用 `api = none` 冒充。
+/// 入口解析的结论（封闭三态：有值 / 不可用 / 缺席）。 `Resolved` 的 `form` 只供入口形态投影（TS 侧形态位，本期零 `.i.ts` 实例）， `entry` 是落点派生与取数的唯一输入；`Absent` 是**合法终态**（该元素不参与契约面）， 且两值可分（未声明 = 设计阶段；`none` = 明说无入口）——MUST NOT 用 `api = none` 冒充。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
 pub enum EntryState {
@@ -1856,8 +1720,8 @@ pub enum FixScope {
     Path,
     /// 元素的 `entry`
     Entry,
-    /// 接口定义（`<叶段>.schema.json`，手写真相）
-    Schema,
+    /// 协议文件（`<入口主干>.i.rs` / `.i.ts`，手写真相）
+    Api,
     /// 模块文档（`<叶段>.md`）
     Doc,
 }
@@ -2023,16 +1887,6 @@ pub enum NodeMark {
     None,
     /// 存在未兑现声明（🟡）
     Unfulfilled,
-}
-
-/// op reexport 的目标：目标元素 FQN + 目标 op 名（`properties.<k>` 外部 op 指针 `#/properties/<op>` 的投影）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub struct OpReexport {
-    /// 目标元素 FQN（op 指针文件部分经 `ref_target` 反查）
-    pub target_fqn: String,
-    /// 目标 op 名（fragment `#/properties/<op>` 的 `<op>`）
-    pub op: String,
 }
 
 /// 归属结果（封闭二值）。
@@ -2373,7 +2227,6 @@ pub struct WriteOutcome {
 }
 
 // 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type IsIdentifier = fn(&str) -> bool;
 pub type IsFqn = fn(&str) -> bool;
 pub type Resolve = fn(&str, ResolveInput) -> Result<ResolveReport, String>;
 pub type EdgeFacts = fn(&str, &str, &str) -> Result<PairFacts, String>;
@@ -2386,7 +2239,6 @@ pub type DriftFixScope = fn(ArchiDriftKind) -> FixScope;
 pub type ApiFixScope = fn(ArchiApiFindingKind) -> FixScope;
 
 // 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: IsIdentifier = super::is_identifier;
 const _: IsFqn = super::is_fqn;
 const _: Resolve = super::resolve;
 const _: EdgeFacts = super::edge_facts;

@@ -1,92 +1,78 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vite-plus/test';
 
-import { extractItemSnippet, functionAlias } from './interface-snippet';
+import * as snippetModule from './interface-snippet';
+import { extractItemSnippet } from './interface-snippet';
 
 const TS_SOURCE = [
-  '// 生成于 archi-api 0.1.0 —— 勿手改',
+  '// >>> archi-protocol-header',
+  '// <<<',
   '',
   'export interface Session {',
   '  id: string;',
   '}',
   '',
-  'export interface Widget {',
-  '  kind: string;',
-  '  label: () => string;',
+  'export declare class Widget {',
+  '  public kind: string;',
+  '  public label(): string;',
   '}',
   '',
-  'export interface WidgetConstructor {',
-  '  new (kind: string): Widget;',
-  '  build (): string;',
-  '}',
+  'export declare function element_to_string(payload: Session): string;',
   '',
-  'export type ElementToString = (payload: Session) => string;',
-  '',
-  '// 透传自 Backend.Core.Agent',
-  "export type { AgentInput } from '../agent';",
+  "export type { AgentInput } from './agent.i';",
 ].join('\n');
 
 const RUST_SOURCE = [
-  '// 生成于 archi-api 0.1.0 —— 勿手改',
+  '// >>> archi-protocol-header',
+  '// <<<',
   '',
-  'use serde::{Deserialize, Serialize};',
+  'use crate::agent::api_gen::AgentInput;',
   '',
   '/// 出线载荷：一个 id。',
-  '#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]',
   'pub struct Payload {',
   '    pub id: String,',
   '}',
   '',
-  '/// 内部 class',
-  '#[derive(Debug, Clone)]',
-  'pub struct Widget {',
-  '    pub(crate) kind: String,',
+  '/// 公共面',
+  'pub trait Ops {',
+  '    /// 转字符串',
+  '    fn element_to_string(&self, payload: Payload) -> String;',
   '}',
   '',
-  'pub trait WidgetProtocol {',
-  '    fn label(&self) -> String;',
-  '    fn new(kind: &str) -> Widget;',
-  '}',
-  '',
-  'impl Payload {',
-  '    pub fn new() -> Self {',
-  '        Self',
+  'impl Ops for () {',
+  '    fn element_to_string(&self, payload: Payload) -> String {',
+  '        super::element_to_string(payload)',
   '    }',
   '}',
   '',
-  '// 透传自 Backend.Core.Agent',
-  'pub use crate::agent::AgentInput;',
-  '',
-  '// 函数类型别名',
-  'pub type ElementToString = fn(Payload) -> String;',
-  '',
-  '// 签名见证',
-  'const _: ElementToString = super::element_to_string;',
+  'pub use crate::agent::api_gen::AgentInput;',
 ].join('\n');
 
-describe('extractItemSnippet：TS 生成物', () => {
+describe('extractItemSnippet：TS 协议', () => {
   it('类型条目应抽出其 interface 段落', () => {
     expect(extractItemSnippet(TS_SOURCE, 'type', 'Session')).toBe(
       'export interface Session {\n  id: string;\n}',
     );
   });
 
-  it('class 条目应同时抽出实例 interface 与 Constructor interface', () => {
+  it('class 条目应抽出 `export declare class` 段落', () => {
     const snippet = extractItemSnippet(TS_SOURCE, 'class', 'Widget');
-    expect(snippet).toContain('export interface Widget {');
-    expect(snippet).toContain('export interface WidgetConstructor {');
+    expect(snippet).toContain('export declare class Widget {');
     expect(snippet).not.toContain('export interface Session');
   });
 
-  it('函数条目应按别名 PascalCase 抽出 `export type <F>`', () => {
-    expect(extractItemSnippet(TS_SOURCE, 'function', 'element_to_string')).toBe(
-      'export type ElementToString = (payload: Session) => string;',
+  it('op 条目应抽出 `export declare function` 段落', () => {
+    expect(extractItemSnippet(TS_SOURCE, 'function', 'element_to_string')).toContain(
+      'export declare function element_to_string',
     );
   });
 
-  it('透传条目应抽出 `export type { X } from` 及其注释', () => {
-    const snippet = extractItemSnippet(TS_SOURCE, 'reexport', 'AgentInput');
-    expect(snippet).toContain('// 透传自 Backend.Core.Agent');
-    expect(snippet).toContain("export type { AgentInput } from '../agent';");
+  it('透传条目应抽出 `export type { X } from` 行', () => {
+    expect(extractItemSnippet(TS_SOURCE, 'reexport', 'AgentInput')).toContain(
+      "export type { AgentInput } from './agent.i';",
+    );
   });
 
   it('未命中应返回 null', () => {
@@ -94,40 +80,148 @@ describe('extractItemSnippet：TS 生成物', () => {
   });
 });
 
-describe('extractItemSnippet：Rust 生成物', () => {
-  it('类型条目应带 doc 注释与 derive 一并抽出', () => {
+describe('extractItemSnippet：Rust 协议', () => {
+  it('类型条目应带 doc 注释一并抽出', () => {
     const snippet = extractItemSnippet(RUST_SOURCE, 'type', 'Payload');
     expect(snippet).toContain('/// 出线载荷：一个 id。');
-    expect(snippet).toContain('#[derive(');
     expect(snippet).toContain('pub struct Payload {');
-    expect(snippet).toContain('impl Payload {');
-    expect(snippet).not.toContain('pub struct Widget');
+    expect(snippet).not.toContain('pub trait Ops');
   });
 
-  it('class 条目应抽出 struct 与 Protocol trait', () => {
-    const snippet = extractItemSnippet(RUST_SOURCE, 'class', 'Widget');
-    expect(snippet).toContain('pub struct Widget {');
-    expect(snippet).toContain('pub trait WidgetProtocol {');
-    expect(snippet).not.toContain('pub struct Payload');
-  });
-
-  it('函数条目应抽出类型别名与见证行', () => {
+  it('op 条目应抽出 `pub trait Ops` 块内的 `fn <name>(` 行', () => {
     const snippet = extractItemSnippet(RUST_SOURCE, 'function', 'element_to_string');
-    expect(snippet).toContain('pub type ElementToString = fn(Payload) -> String;');
-    expect(snippet).toContain('const _: ElementToString = super::element_to_string;');
+    expect(snippet).toContain('pub trait Ops {');
+    expect(snippet).toContain('fn element_to_string(');
   });
 
-  it('透传条目应抽出 `pub(crate) use` / `pub use` 行', () => {
-    const snippet = extractItemSnippet(RUST_SOURCE, 'reexport', 'AgentInput');
-    expect(snippet).toContain('pub use crate::agent::AgentInput;');
+  it('透传条目应抽出 `pub use …::X;` 行', () => {
+    expect(extractItemSnippet(RUST_SOURCE, 'reexport', 'AgentInput')).toContain(
+      'pub use crate::agent::api_gen::AgentInput;',
+    );
+  });
+
+  it('未命中应返回 null', () => {
+    expect(extractItemSnippet(RUST_SOURCE, 'class', 'Ghost')).toBeNull();
   });
 });
 
-describe('functionAlias：与后端命名同算法', () => {
-  it('按下划线分段逐段大写首字符；无下划线只大写首字符', () => {
-    expect(functionAlias('element_to_string')).toBe('ElementToString');
-    expect(functionAlias('load')).toBe('Load');
-    expect(functionAlias('archi_rel_dir')).toBe('ArchiRelDir');
-    expect(functionAlias('')).toBe('');
+// ---------------------------------------------------------------------------
+// native 声明形态补全：Rust `pub enum/type` 与 TS `export declare const` / `export type`
+// ---------------------------------------------------------------------------
+
+const NATIVE_TS_SOURCE = [
+  'export declare const VERSION: string;',
+  '',
+  'export type SessionId = string;',
+  '',
+  'export interface Session {',
+  '  id: string;',
+  '}',
+].join('\n');
+
+const NATIVE_RUST_SOURCE = [
+  '/// 枚举类型',
+  'pub enum Mode {',
+  '    A,',
+  '}',
+  '',
+  '/// 类型别名',
+  'pub type SessionId = String;',
+].join('\n');
+
+describe('extractItemSnippet：native 声明形态补全', () => {
+  it('TS `export declare const` 应按 op 命中', () => {
+    expect(extractItemSnippet(NATIVE_TS_SOURCE, 'function', 'VERSION')).toBe(
+      'export declare const VERSION: string;',
+    );
+  });
+
+  it('TS `export type` / `export interface` 应按 type 命中', () => {
+    expect(extractItemSnippet(NATIVE_TS_SOURCE, 'type', 'SessionId')).toBe(
+      'export type SessionId = string;',
+    );
+    expect(extractItemSnippet(NATIVE_TS_SOURCE, 'type', 'Session')).toBe(
+      'export interface Session {\n  id: string;\n}',
+    );
+  });
+
+  it('Rust `pub enum` 应按 type 命中', () => {
+    const snippet = extractItemSnippet(NATIVE_RUST_SOURCE, 'type', 'Mode');
+    expect(snippet).toContain('pub enum Mode {');
+    expect(snippet).toContain('/// 枚举类型');
+  });
+
+  it('Rust `pub type` 应按 type 命中', () => {
+    const snippet = extractItemSnippet(NATIVE_RUST_SOURCE, 'type', 'SessionId');
+    expect(snippet).toContain('pub type SessionId = String;');
+    expect(snippet).toContain('/// 类型别名');
+  });
+});
+
+describe('extractItemSnippet：未命中与旧伴生名', () => {
+  it('名字不在源码 / 旧伴生名均应返回 null', () => {
+    expect(extractItemSnippet(TS_SOURCE, 'type', 'Missing')).toBeNull();
+    for (const retired of ['SessionProtocol', 'SessionConstructor', 'element_to_string']) {
+      expect(
+        extractItemSnippet(TS_SOURCE, 'type', retired),
+        `旧伴生名 ${retired} 不成条目`,
+      ).toBeNull();
+    }
+    for (const retired of ['WidgetProtocol', 'WidgetConstructor']) {
+      expect(
+        extractItemSnippet(RUST_SOURCE, 'type', retired),
+        `旧伴生名 ${retired} 不成条目`,
+      ).toBeNull();
+    }
+  });
+
+  it('functionAlias 与旧伴生名退役：导出面与源码面零命中', () => {
+    expect('functionAlias' in snippetModule).toBe(false);
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/lib/interface-snippet.ts'),
+      'utf8',
+    );
+    for (const retired of ['functionAlias', 'Protocol', 'Constructor']) {
+      expect(source, `interface-snippet.ts 零 ${retired}`).not.toContain(retired);
+    }
+  });
+});
+
+describe('extractItemSnippet：边界', () => {
+  it('空源码应返回 null（不 panic）', () => {
+    expect(extractItemSnippet('', 'function', 'load')).toBeNull();
+    expect(extractItemSnippet('   \n\n  ', 'type', 'Session')).toBeNull();
+  });
+
+  it('无 `pub trait Ops` 块时 op 查不到应返回 null', () => {
+    const source = ['/// 只有类型', 'pub struct Payload {', '    pub id: String,', '}'].join('\n');
+    expect(extractItemSnippet(source, 'function', 'load')).toBeNull();
+    expect(extractItemSnippet(source, 'type', 'Payload')).toContain('pub struct Payload');
+  });
+
+  it('同名两处（文件内重名非法态）应拼出两段完整片段而不抛异常', () => {
+    const source = [
+      'pub struct Dup {',
+      '    pub a: String,',
+      '}',
+      '',
+      'pub enum Dup {',
+      '    A,',
+      '}',
+    ].join('\n');
+    const snippet = extractItemSnippet(source, 'type', 'Dup');
+    expect(snippet).toContain('pub struct Dup {');
+    expect(snippet).toContain('pub enum Dup {');
+  });
+
+  it('注释块跨多行应连同声明整段抽出', () => {
+    const source = [
+      '/// 第一行说明',
+      '/// 第二行说明',
+      '/// 第三行说明',
+      'fn multi_line(&self) -> String;',
+    ].join('\n');
+    const snippet = extractItemSnippet(source, 'function', 'multi_line');
+    expect(snippet).toBe(source);
   });
 });

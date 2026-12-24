@@ -1846,7 +1846,7 @@ fn archi_detail描述含doc纪律两半() {
         .expect("archi_detail 定义在场");
     for piece in [
         "doc 单值",
-        "键名即定义",
+        "声明名即定义",
         "文档（.md）无结构",
         "resolvedEntry 给入口三态",
     ] {
@@ -1864,7 +1864,7 @@ fn archi_detail描述含doc纪律两半() {
     assert!(
         search
             .description
-            .contains("派生 <叶段>.md 与 <叶段>.schema.json 两条固定规则"),
+            .contains("派生 <叶段>.md 与协议文件两条固定规则"),
         "检索描述点名两条固定派生规则：{}",
         search.description
     );
@@ -2112,7 +2112,7 @@ fn 非archi分派零变化() {
 }
 
 /// 边界：两常量经 `tools` 再导出可达且逐字等于 `mount` 常量；`input_path` doc 的
-/// 「五个架构只读工具」旧措辞零命中（八个 archi 工具：五只读 + 三写：两模型写 + 一生成物写）。
+/// 「五个架构只读工具」旧措辞零命中（八个 archi 工具：五只读 + 三写：两模型写 + 一协议格式写）。
 #[test]
 fn 常量同源且doc随动() {
     assert_eq!(
@@ -2138,8 +2138,8 @@ fn 常量同源且doc随动() {
         "doc 措辞随动为八个 archi 工具"
     );
     assert!(
-        source.contains("五只读 + 三写：两模型写 + 一契约产物写"),
-        "doc 点名三写的构成（两模型写 + 一契约产物写）"
+        source.contains("五只读 + 三写：两模型写 + 一协议格式写"),
+        "doc 点名三写的构成（两模型写 + 一协议格式写）"
     );
     assert!(
         !source.contains("七个架构工具"),
@@ -2152,94 +2152,46 @@ fn 常量同源且doc随动() {
 }
 
 // ---------------------------------------------------------------------------
-// 接口定义写闸（`write` / `edit` → `archi::validate_schema`，AC-4 / AC-5）
+// 协议文件写闸（`write` / `edit` → `archi::verify_protocol`，AC-4 / AC-5）
 //
-// 射程只有 `<archi_models_dir>/**/<叶段>.schema.json`：命中即校验候选正文、失败零落盘
-// （父目录也不建）、成功回执追加「接口已校验」；其余路径的写盘语义逐字不变。
+// 射程只有**文件名判据** `<主干>.i.rs` / `<主干>.i.ts`：命中即校验候选正文（语法 + 命名）、
+// 失败零落盘（父目录也不建）、成功回执追加「协议已校验」；其余路径的写盘语义逐字不变。
 // ---------------------------------------------------------------------------
 
-/// 被测元素 FQN（`$id` / `title` 两处同源；文件名只取叶段）。
-const SCHEMA_FQN: &str = "App.Auth";
+/// 合法 Rust 协议：`pub trait Ops` 一个 op（`snake_case`）+ 一个类型（`PascalCase`）。
+const VALID_RS_PROTOCOL: &str =
+    "pub trait Ops {\n    fn sign(raw: &str) -> String;\n}\n\npub struct Token;\n";
 
-/// 接口文件在 root 内的规范相对路径（`<archi_models_rel_dir>/App/Auth.schema.json`）。
-fn interface_rel(fqn: &str) -> String {
-    format!(
-        "{}/App/{}.schema.json",
-        foundation::layout::archi_models_rel_dir(),
-        fqn.rsplit('.').next().unwrap_or(fqn)
-    )
+/// 合法 TS 协议：`export declare` 一函数 + 一个成员带 `public` 的 class。
+const VALID_TS_PROTOCOL: &str =
+    "export declare function sign(raw: string): string;\n\nexport declare class Token {\n  public raw: string;\n}\n";
+
+/// 协议文件在 root 内的规范相对路径（协议落实现入口同级）。
+fn protocol_rel(dir: &str, stem: &str) -> String {
+    format!("src/{dir}/{stem}")
 }
 
-/// 合法接口定义：1 op `sign` + 1 类型 `Token`（带自我镜像 `$ref`），可过九道闸。
-fn interface_schema(fqn: &str) -> String {
-    json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": format!("{fqn}.schema.json"),
-        "title": fqn,
-        "$defs": { "Token": { "type": "object", "properties": {} } },
-        "properties": {
-            "sign": {
-                "x-function": {
-                    "owner": "AuthApi",
-                    "params": [{ "name": "raw", "schema": { "type": "string" } }],
-                    "returns": { "type": "string" }
-                }
-            },
-            "Token": { "$ref": "#/$defs/Token" }
-        }
-    })
-    .to_string()
-}
-
-/// 坏输入 ①：文本层重复键（`serde_json` 会折叠成「后者胜」⇒ 必须在解析前抓）。
-fn duplicate_key_schema(fqn: &str) -> String {
-    format!(
-        "{{\n  \"$id\": \"{fqn}.schema.json\",\n  \"title\": \"{fqn}\",\n  \
-         \"$comment\": \"先写的一句\",\n  \"$comment\": \"后写的一句\",\n  \
-         \"$defs\": {{}},\n  \"properties\": {{}}\n}}\n"
-    )
-}
-
-/// 坏输入 ②：`$id` 与文件名不符（三处持有同一事实，逐字相等才成立）。
-fn wrong_id_schema(fqn: &str) -> String {
-    json!({
-        "$id": format!("{fqn}.other.schema.json"),
-        "title": fqn,
-        "$defs": {},
-        "properties": {}
-    })
-    .to_string()
-}
-
-/// 坏输入 ③：`properties` 的 op 键与 `$defs` 键撞名（同名不成两用）。
-fn colliding_schema(fqn: &str) -> String {
-    json!({
-        "$id": format!("{fqn}.schema.json"),
-        "title": fqn,
-        "$defs": { "Token": { "type": "object", "properties": {} } },
-        "properties": {
-            "Token": { "x-function": { "params": [], "returns": { "type": "string" } } }
-        }
-    })
-    .to_string()
-}
-
-/// 异常（AC-4 ① ② ③）：三类坏输入各一条 `Err`，文案点名接口文件名 + 判据；盘面字节零
+/// 异常（AC-4 ① ② ③）：三类坏输入各一条 `Err`，文案点名协议文件 + 判据；盘面字节零
 /// 变化——文件不落盘，父目录也未被创建（`create_dir_all` 排在闸之后）。
 #[tokio::test]
 async fn 接口文件写闸三类坏输入零落盘() {
     let dir = tempdir("gate-bad");
     let root = root_of(&dir);
-    let path = root.join(interface_rel(SCHEMA_FQN));
+    let path = root.join(protocol_rel("bad", "auth.i.rs"));
     let parent = path.parent().expect("父目录").to_path_buf();
     let cases = [
-        ("重复键", duplicate_key_schema(SCHEMA_FQN), "重复声明"),
+        ("语法错", "pub trait Ops {\n".to_owned(), "语法错"),
         (
-            "$id不符",
-            wrong_id_schema(SCHEMA_FQN),
-            "期望 `App.Auth.schema.json`",
+            "命名错",
+            "pub trait Ops {\n    fn Sign(raw: &str) -> String;\n}\n".to_owned(),
+            "snake_case",
         ),
-        ("键空间撞名", colliding_schema(SCHEMA_FQN), "同时是操作"),
+        (
+            "文件内重名",
+            "pub trait Ops {\n    fn sign(raw: &str) -> String;\n}\n\npub struct Token;\n\npub struct Token;\n"
+                .to_owned(),
+            "文件内重名",
+        ),
     ];
     for (label, content, needle) in cases {
         let error =
@@ -2252,8 +2204,8 @@ async fn 接口文件写闸三类坏输入零落盘() {
             "{label} 文案点明校验失败：{error}"
         );
         assert!(
-            error.contains("Auth.schema.json"),
-            "{label} 文案点名接口文件：{error}"
+            error.contains("协议文件"),
+            "{label} 文案点名协议文件：{error}"
         );
         assert!(error.contains(needle), "{label} 判据文案：{error}");
         assert!(!path.exists(), "{label} 失败后文件零落盘");
@@ -2261,65 +2213,78 @@ async fn 接口文件写闸三类坏输入零落盘() {
     }
 }
 
-/// 正向（AC-4 尾段）：合法接口定义写入成功、落盘字节与入参逐字相等，回执追加
-/// 「接口已校验」。
+/// 正向（AC-4 尾段）：合法协议写入成功、落盘字节与入参逐字相等，回执追加「协议已校验」；
+/// TS 协议同过（同一写闸、按扩展名分派）。
 #[tokio::test]
 async fn 合法接口文件过闸并回执已校验() {
     let dir = tempdir("gate-ok");
     let root = root_of(&dir);
-    let path = root.join(interface_rel(SCHEMA_FQN));
-    let content = interface_schema(SCHEMA_FQN);
-
-    let output = execute(&root, "write", &json!({ "path": path, "content": content }))
-        .await
-        .expect("合法接口定义应过闸");
-    assert!(output.contains("已写入"), "既有写入回执：{output}");
+    for (relative, content) in [
+        (protocol_rel("ok", "auth.i.rs"), VALID_RS_PROTOCOL),
+        (protocol_rel("ok", "auth.i.ts"), VALID_TS_PROTOCOL),
+    ] {
+        let path = root.join(&relative);
+        let output = execute(&root, "write", &json!({ "path": path, "content": content }))
+            .await
+            .expect("合法协议应过闸");
+        assert!(output.contains("已写入"), "既有写入回执：{output}");
+        assert!(
+            output.contains("协议已校验"),
+            "协议文件回执追加「协议已校验」：{output}"
+        );
+        assert!(
+            !output.contains("接口已校验"),
+            "旧回执「接口已校验」零命中：{output}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("落盘读回"),
+            content,
+            "落盘字节 == 入参 content（写闸不改写正文）"
+        );
+    }
     assert!(
-        output.contains("接口已校验"),
-        "接口文件回执追加「接口已校验」：{output}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&path).expect("落盘读回"),
-        content,
-        "落盘字节 == 入参 content（写闸不改写正文）"
+        !source_of("src/sdk/tools.rs").contains("接口已校验"),
+        "旧回执文案在源码面零残留"
     );
 }
 
-/// 边界（AC-4 边界形态）：空内容 `Err` 零落盘；缺失多层父目录的合法内容自动建目录并
-/// 落盘；1 MB 合法内容（`$comment` 填充）照实落盘；已有文件由合法内容覆写为另一份合法
-/// 内容。
+/// 边界（AC-4 边界形态）：坏正文 `Err` 零落盘；缺失多层父目录的合法内容自动建目录并
+/// 落盘；1 MB 合法内容照实落盘；已有文件由合法内容覆写为另一份合法内容。
 #[tokio::test]
 async fn 接口文件写闸边界形态() {
     let dir = tempdir("gate-edge");
     let root = root_of(&dir);
-    let path = root.join(interface_rel(SCHEMA_FQN));
+    let path = root.join(protocol_rel("edge", "auth.i.rs"));
 
-    let empty = execute(&root, "write", &json!({ "path": path, "content": "" }))
-        .await
-        .expect_err("空内容不是合法 JSON ⇒ Err");
-    assert!(empty.contains("不是合法 JSON"), "空文本文案：{empty}");
-    assert!(!path.exists(), "空内容零落盘");
+    let broken = execute(
+        &root,
+        "write",
+        &json!({ "path": path, "content": "pub trait Ops {\n" }),
+    )
+    .await
+    .expect_err("语法错正文 ⇒ Err");
+    assert!(broken.contains("语法错"), "语法错文案：{broken}");
+    assert!(!path.exists(), "坏正文零落盘");
 
-    // 缺失多层父目录（`models` / `App` 两级皆不存在）：合法内容自动建目录并落盘
-    let content = interface_schema(SCHEMA_FQN);
-    execute(&root, "write", &json!({ "path": path, "content": content }))
-        .await
-        .expect("缺失父目录自动创建");
+    // 缺失多层父目录（`src` / `edge` 两级皆不存在）：合法内容自动建目录并落盘
+    execute(
+        &root,
+        "write",
+        &json!({ "path": path, "content": VALID_RS_PROTOCOL }),
+    )
+    .await
+    .expect("缺失父目录自动创建");
     assert!(path.is_file(), "父目录创建后落盘");
 
-    // 1 MB 超长但合法的正文：写闸只判契约，不设体量上限
-    let huge = json!({
-        "$id": format!("{SCHEMA_FQN}.schema.json"),
-        "title": SCHEMA_FQN,
-        "$comment": "x".repeat(1024 * 1024),
-        "$defs": {},
-        "properties": {}
-    })
-    .to_string();
+    // 1 MB 超长但合法的正文：写闸只判语法 + 命名，不设体量上限
+    let huge = format!(
+        "// {}\npub trait Ops {{\n    fn sign(raw: &str) -> String;\n}}\n",
+        "x".repeat(1024 * 1024)
+    );
     let output = execute(&root, "write", &json!({ "path": path, "content": huge }))
         .await
         .expect("超长合法正文应落盘");
-    assert!(output.contains("接口已校验"), "合法即过闸：{output}");
+    assert!(output.contains("协议已校验"), "合法即过闸：{output}");
     assert_eq!(
         std::fs::read_to_string(&path).expect("读回"),
         huge,
@@ -2327,18 +2292,23 @@ async fn 接口文件写闸边界形态() {
     );
 
     // 覆写：已有的合法上文被另一份合法内容全量替换
-    execute(&root, "write", &json!({ "path": path, "content": content }))
-        .await
-        .expect("覆写成功");
+    let replacement = "pub trait Ops {\n    fn unlock() -> Token;\n}\n\npub struct Token;\n";
+    execute(
+        &root,
+        "write",
+        &json!({ "path": path, "content": replacement }),
+    )
+    .await
+    .expect("覆写成功");
     assert_eq!(
         std::fs::read_to_string(&path).expect("读回"),
-        content,
+        replacement,
         "覆写为全量替换"
     );
 }
 
-/// 边界（射程封闭）：同目录 `<叶段>.md`、`<models>` 外的 `<X>.schema.json`、`<root>` 内
-/// 他处的 `schema.json` 一律原样落盘、零校验、回执零「接口已校验」。
+/// 边界（射程封闭）：`<叶段>.md`、`.schema.json` 与普通源码一律原样落盘、零校验、回执
+/// 零「协议已校验」。
 #[tokio::test]
 async fn 非接口路径零校验零回执() {
     let dir = tempdir("gate-scope");
@@ -2346,56 +2316,48 @@ async fn 非接口路径零校验零回执() {
     let models = foundation::layout::archi_models_dir(&root);
     let cases = [
         models.join("App").join("Auth.md"),
-        root.join(".dev-team/architecture/models-x")
-            .join("Auth.schema.json"),
-        root.join("schema.json"),
+        models.join("App").join("Auth.schema.json"),
+        root.join("src").join("app.rs"),
     ];
+    let content = "不是协议 {";
     for path in cases {
-        let output = match execute(
-            &root,
-            "write",
-            &json!({ "path": path, "content": "不是 JSON {" }),
-        )
-        .await
-        {
-            Ok(text) => text,
-            Err(error) => panic!("{} 不在射程内，不应校验: {error}", path.display()),
-        };
+        let output =
+            match execute(&root, "write", &json!({ "path": path, "content": content })).await {
+                Ok(text) => text,
+                Err(error) => panic!("{} 不在射程内，不应校验: {error}", path.display()),
+            };
         assert!(
-            !output.contains("接口已校验"),
+            !output.contains("协议已校验"),
             "{} 不在射程内，回执零校验注记: {output}",
             path.display()
         );
         assert_eq!(
             std::fs::read_to_string(&path).expect("落盘读回"),
-            "不是 JSON {",
-            "非接口路径原样落盘"
+            content,
+            "非协议路径原样落盘"
         );
     }
 }
 
-/// 边界（命中判定五形态）：`<models>/**/<叶段>.schema.json` 命中（坏正文即 `Err`）；
-/// `<models>` 之外的另一棵树、大写后缀 `.schema.JSON`、`<models>` 的兄弟目录同名文件皆不
-/// 命中（坏正文照常落盘）；命中判据是**相对路径**（`archi::schema_fqn` 反查：分层目录段
-/// + 无点叶段），不预判叶段是否为模型里的元素——元素身份由闸 ③ 的 `$id` 期望值兜住。
+/// 边界（命中判定五形态）：文件名 `<主干>.i.<ext>` 命中（坏正文即 `Err`，不看层级）；
+/// 大写后缀、主干为空的 `.i.rs`、`<主干>.i.rs.bak` 与普通 `.rs` 皆不命中（坏正文照常
+/// 落盘）。命中判据是**文件名**（`archi::scan::is_generated_file_name`），不读模型。
 #[tokio::test]
 async fn 写闸命中判定五形态() {
     let dir = tempdir("gate-hit");
     let root = root_of(&dir);
-    let models = foundation::layout::archi_models_dir(&root);
 
-    let deep = models.join("Deep").join("Dir").join("Auth.schema.json");
+    let deep = root.join("src").join("deep").join("dir").join("auth.i.rs");
     let error = execute(&root, "write", &json!({ "path": deep, "content": "{" }))
         .await
-        .expect_err("目录深处的接口文件同属射程");
-    assert!(error.contains("接口定义文件"), "命中判据不看层级：{error}");
+        .expect_err("目录深处的协议文件同属射程");
+    assert!(error.contains("协议文件"), "命中判据不看层级：{error}");
 
-    let outside_dir = tempdir("gate-hit-outside");
-    let outside = outside_dir.path().join("Auth.schema.json");
     let miss = [
-        outside,
-        models.join("App").join("Auth.schema.JSON"),
-        root.join(".dev-team/architecture/models.schema.json"),
+        root.join("src").join("auth").join("auth.i.RS"),
+        root.join("src").join("auth").join(".i.rs"),
+        root.join("src").join("auth").join("auth.i.rs.bak"),
+        root.join("src").join("auth").join("auth.rs"),
     ];
     for path in miss {
         match execute(&root, "write", &json!({ "path": path, "content": "{" })).await {
@@ -2409,37 +2371,29 @@ async fn 写闸命中判定五形态() {
             path.display()
         );
     }
-
-    // 叶段只要无点即可反查（`is_fqn` 只封路径分隔与空段）：带空格的叶段仍是接口文件，
-    // 坏正文被拒。
-    let non_fqn = models.join("App").join("weird name.schema.json");
-    let error = execute(&root, "write", &json!({ "path": non_fqn, "content": "{" }))
-        .await
-        .expect_err("叶段可反查即仍是接口文件，坏正文即 Err");
-    assert!(error.contains("不是合法 JSON"), "判据文案：{error}");
 }
 
 /// 异常 / 正向（`edit`）：校验对象是 `old → new` 替换后的**候选正文**——候选非法则 `Err`
-/// 且原文零变化；候选合法则写回并回执；`old_string` 未命中仍走既有文案（闸前）；非接口
+/// 且原文零变化；候选合法则写回并回执；`old_string` 未命中仍走既有文案（闸前）；非协议
 /// 路径零回执。
 #[tokio::test]
 async fn edit校验替换后正文() {
     let dir = tempdir("gate-edit");
     let root = root_of(&dir);
-    let path = root.join(interface_rel(SCHEMA_FQN));
-    let content = interface_schema(SCHEMA_FQN);
+    let path = root.join(protocol_rel("edit", "auth.i.rs"));
+    let content = VALID_RS_PROTOCOL;
     execute(&root, "write", &json!({ "path": path, "content": content }))
         .await
-        .expect("先落一份合法接口定义");
+        .expect("先落一份合法协议");
 
-    // 候选非法：把 `$id` 改成与文件名不符
+    // 候选非法：方法名改成 PascalCase
     let broken = execute(
         &root,
         "edit",
         &json!({
             "path": path,
-            "old_string": format!("\"$id\":\"{SCHEMA_FQN}.schema.json\""),
-            "new_string": format!("\"$id\":\"{SCHEMA_FQN}.other.schema.json\""),
+            "old_string": "fn sign(raw: &str) -> String;",
+            "new_string": "fn Sign(raw: &str) -> String;",
         }),
     )
     .await
@@ -2451,21 +2405,20 @@ async fn edit校验替换后正文() {
         "候选非法时原文零变化"
     );
 
-    // 候选合法：补一条顶层 `$comment`（合法键，白名单内）。锚点是「键名 + 值」的唯一串，
-    // 与 `json!` 的键序无关——`serde_json` 开着 `preserve_order`，按片段猜顺序会脆断。
-    let marker = "候选正文已过闸";
+    // 候选合法：补一个类型声明（PascalCase，文件内不重名）
+    let marker = "pub struct Session;";
     let updated = execute(
         &root,
         "edit",
         &json!({
             "path": path,
-            "old_string": format!("\"title\":\"{SCHEMA_FQN}\""),
-            "new_string": format!("\"title\":\"{SCHEMA_FQN}\",\"$comment\":\"{marker}\""),
+            "old_string": "pub struct Token;",
+            "new_string": format!("pub struct Token;\n\n{marker}"),
         }),
     )
     .await
     .expect("候选正文合法 ⇒ 写回");
-    assert!(updated.contains("接口已校验"), "写回回执：{updated}");
+    assert!(updated.contains("协议已校验"), "写回回执：{updated}");
     assert!(
         std::fs::read_to_string(&path)
             .expect("读回")
@@ -2473,7 +2426,7 @@ async fn edit校验替换后正文() {
         "候选正文已落盘"
     );
 
-    // 未命中：既有错误面在闸之前（与接口无关）
+    // 未命中：既有错误面在闸之前（与协议无关）
     let missing = execute(
         &root,
         "edit",
@@ -2483,19 +2436,44 @@ async fn edit校验替换后正文() {
     .expect_err("未命中原样报错");
     assert!(missing.contains("未命中"), "既有文案：{missing}");
 
-    // 非接口路径：零校验零回执
-    let plain = write_rel(&root, "notes/todo.md", "接口外的正文");
+    // 非协议路径：零校验零回执
+    let plain = write_rel(&root, "notes/todo.md", "协议外的正文");
     let output = execute(
         &root,
         "edit",
-        &json!({ "path": plain, "old_string": "正文", "new_string": "不是 JSON {" }),
+        &json!({ "path": plain, "old_string": "正文", "new_string": "不是协议 {" }),
     )
     .await
-    .expect("非接口路径替换成功");
-    assert!(!output.contains("接口已校验"), "射程外零回执：{output}");
+    .expect("非协议路径替换成功");
+    assert!(!output.contains("协议已校验"), "射程外零回执：{output}");
 }
 
-/// 边界（写闸非保护面）：`<archi_models>` 外路径仍由沙箱链拒绝；档位面零变化（`default`
+/// 边界（写闸不判跨文件）：协议 `use` 指向实现文件、未声明依赖 ⇒ 写闸通过（跨元素判据
+/// `protocolForeignDep` / `protocolUndeclaredDep` 留轮末 `archi_check`），回执「协议已校验」。
+#[tokio::test]
+async fn 写闸不判跨文件() {
+    let dir = tempdir("gate-cross");
+    let root = root_of(&dir);
+    let path = root.join(protocol_rel("cross", "auth.i.rs"));
+    let content = concat!(
+        "use crate::sdk::tools::execute;\n",
+        "pub trait Ops {\n",
+        "    fn sign(raw: &str) -> String;\n",
+        "}\n",
+        "pub struct Token;\n",
+    );
+    let output = execute(&root, "write", &json!({ "path": path, "content": content }))
+        .await
+        .expect("跨文件引用不在写闸射程，应通过");
+    assert!(output.contains("协议已校验"), "写闸通过回执：{output}");
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("读回"),
+        content,
+        "落盘字节与入参相等"
+    );
+}
+
+/// 边界（写闸非保护面）：`<root>` 外路径仍由沙箱链拒绝；档位面零变化（`default`
 /// 拒 `write`、`acceptEdits` 放行）；源码零 `protect::` 调用（写闸不并入保护面）。
 #[test]
 fn 写闸非保护面且档位不变() {
@@ -2503,11 +2481,11 @@ fn 写闸非保护面且档位不变() {
     let root = root_of(&dir);
     let outside = tempdir("gate-tier-outside");
     let input = json!({
-        "path": outside.path().join(format!("{SCHEMA_FQN}.schema.json")),
-        "content": interface_schema(SCHEMA_FQN),
+        "path": outside.path().join("auth.i.rs"),
+        "content": VALID_RS_PROTOCOL,
     });
     let raw = input_path("write", &input).expect("path 字段在场");
-    let denied = check(&root, raw).expect_err("root 外接口文件写入必须被沙箱链拦截");
+    let denied = check(&root, raw).expect_err("root 外协议文件写入必须被沙箱链拦截");
     assert!(denied.contains("越出 workspace root"), "实际: {denied}");
 
     let write_tier = crate::sdk::mount::registry()
@@ -2537,7 +2515,8 @@ fn 写闸非保护面且档位不变() {
 }
 
 /// 边界（签名与接线）：`execute` 对外签名逐字不变；`write` / `edit` 调用点各恰一处且传
-/// `root`；校验与反查各只有一份（`archi::validate_schema` / `archi::schema_fqn`）。
+/// `root`；校验与射程判据各只有一份（`archi::verify_protocol` /
+/// `archi::scan::is_generated_file_name`）。
 #[test]
 fn 写闸接线单点且对外签名零改() {
     let source = source_of("src/sdk/tools.rs");
@@ -2562,25 +2541,27 @@ fn 写闸接线单点且对外签名零改() {
         "edit 调用点恰一处且传 root"
     );
     assert_eq!(
-        source.matches("archi::validate_schema(").count(),
+        source.matches("archi::verify_protocol(").count(),
         1,
-        "校验单点（与装载期同一函数）"
-    );
-    assert_eq!(
-        source.matches("archi::schema_fqn(").count(),
-        1,
-        "文件名反查单点（零第二份后缀切分）"
+        "校验单点（写闸与装载消费同一函数）"
     );
     assert_eq!(
         source
-            .matches("validate_interface(root, &path, &content)")
+            .matches("archi::scan::is_generated_file_name(")
+            .count(),
+        1,
+        "射程判据单点（零第二份后缀切分）"
+    );
+    assert_eq!(
+        source
+            .matches("validate_interface(&path, &content)")
             .count(),
         1,
         "write 侧过闸恰一处（校验入参正文）"
     );
     assert_eq!(
         source
-            .matches("validate_interface(root, &path, &updated)")
+            .matches("validate_interface(&path, &updated)")
             .count(),
         1,
         "edit 侧过闸恰一处（校验的是替换后的候选正文）"
@@ -2673,7 +2654,7 @@ fn 生成物写工具常量同源再导出() {
 }
 
 /// 异常（源码锚）：`tools.rs` doc 由「七个架构工具（五只读 + 两写）」改「八个 archi 工具
-/// （五只读 + 三写：两模型写 + 一生成物写）」，「七个架构工具」零命中；再导出名单含该名且与
+/// （五只读 + 三写：两模型写 + 一协议格式写）」，「七个架构工具」零命中；再导出名单含该名且与
 /// `mount` 名单逐字一致（同名单，零第二份）。
 #[test]
 fn 生成物写工具再导出名单与doc同源() {
@@ -2730,22 +2711,25 @@ fn 射程说明零索引字面且五类在场() {
         "索引生成物整批退役：`tools.rs` 全文零 `INDEX` 字面"
     );
 
-    let start = source.find("/// 接口定义写闸").expect("射程说明段在场");
+    let start = source
+        .find("/// 协议写闸（**单文件、零模型**）")
+        .expect("射程说明段在场");
     let doc = source[start..]
         .split("\nfn validate_interface(")
         .next()
         .expect("射程说明段收口");
-    assert!(doc.contains("射程封闭"), "射程封闭承诺逐字保留：{doc}");
-    for needle in ["源码", "文档", "模型 TOML", "`.i.rs`", "`.i.ts`"] {
-        assert!(
-            doc.contains(needle),
-            "射程句点名五类路径之一 `{needle}`：{doc}"
-        );
+    assert!(
+        doc.contains("**射程 = 文件名判据**"),
+        "射程判据逐字保留：{doc}"
+    );
+    for needle in ["`<主干>.i.rs`", "`<主干>.i.ts`", "is_generated_file_name"] {
+        assert!(doc.contains(needle), "射程句点名 `{needle}`：{doc}");
     }
     assert!(
-        doc.contains("校验单点") && doc.contains("archi::validate_schema"),
+        doc.contains("校验单点") && doc.contains("archi::verify_protocol"),
         "校验单点承诺逐字保留：{doc}"
     );
+    assert!(!doc.contains("validate_schema"), "schema 闸零残留：{doc}");
 }
 
 // ---------------------------------------------------------------------------

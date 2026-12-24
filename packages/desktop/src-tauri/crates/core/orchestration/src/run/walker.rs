@@ -1706,15 +1706,15 @@ async fn step_archi_check_feedback(
     }
 }
 
-/// 契约生成步执行体（`dev-design` 相位 `on_fail=FeedbackLoop{3}`）：与
+/// 协议格式整理步执行体（`dev-design` 相位 `on_fail=FeedbackLoop{3}`）：与
 /// [`step_archi_check_feedback`] 逐段同型——fault 先行 / 无诊断即 passed / 诊断非空
 /// 进定向反馈边（注入**同一 executor 会话**，修复节点为 `instance_no` 递增的独立新
 /// 节点）/ 超限代写 fail 落账并升格相位 fail。
 ///
 /// **本步不是门禁**：不判 `passed` 的检查结论、不代写 fail `phase_log`（只在反馈边
-/// 超限时升格）、不触发决策分叉。**零产出是成功**（接口面留白 / 未写 `.schema.json`
-/// / 入口未解析 ⇒ `written` 与 `unchanged` 皆空，步仍 passed）——把它判 fail 会让每个
-/// 「只改代码不动契约」的 dev-design 相位必然红一次。
+/// 超限时升格）、不触发决策分叉。**零产出是成功**（协议留白 / `api = "none"` /
+/// 入口未解析 ⇒ `written` 与 `unchanged` 皆空，步仍 passed）——把它判 fail 会让每个
+/// 「只改代码不动协议」的 dev-design 相位必然红一次。
 async fn step_api_generate(
     ctx: &StepContext<'_>,
     trace: &mut EdgeTrace,
@@ -1774,10 +1774,10 @@ async fn step_api_generate(
         }
         if outcome.diagnostics.is_empty() {
             let detail = if outcome.written.is_empty() && outcome.unchanged.is_empty() {
-                "生成物：零产出（契约面留白或入口未解析）".to_owned()
+                "协议格式整理：零产出（协议留白或入口未解析）".to_owned()
             } else {
                 format!(
-                    "生成物：写入 {} 份 / 未变 {} 份",
+                    "协议格式整理：写入 {} 份 / 未变 {} 份",
                     outcome.written.len(),
                     outcome.unchanged.len()
                 )
@@ -1809,8 +1809,8 @@ async fn step_api_generate(
                 cursor,
                 ctx.phase,
                 GateFailLog {
-                    item: "契约生成",
-                    reason: "契约生成反馈边超限（连续修复仍未通过），相位升格 fail",
+                    item: "协议格式整理",
+                    reason: "协议格式整理反馈边超限（连续修复仍未通过），相位升格 fail",
                     diagnostics: &diagnostics,
                 },
             )
@@ -1819,7 +1819,7 @@ async fn step_api_generate(
         }
         feedback += 1;
         let fix_prompt = format!(
-            "契约生成失败（第 {feedback}/{limit} 次反馈修复）：请按诊断修订契约（.schema.json 或模型声明）后重新提交：\n\n{diagnostics}"
+            "协议格式整理失败（第 {feedback}/{limit} 次反馈修复）：请按诊断修订协议文件（`.i.rs` / `.i.ts`）或模型声明后重新提交：\n\n{diagnostics}"
         );
         // 反馈边：诊断注入同一 executor 会话（Continue）修复——修复节点为
         // instance_no 递增的独立新节点，边 kind = feedback（phase 内回边）

@@ -336,7 +336,7 @@
     },
     "ResolveAssets": {
       "type": "object",
-      "description": "三份资产的在盘事实：`applicable = false`（`composite` 或无 `path`）时三段恒「无路径、不在盘」，调用方 MUST NOT 把它读成缺口。",
+      "description": "资产的在盘事实：`applicable = false`（`composite` 或无 `path`）时各段恒「无路径、不在盘」，调用方 MUST NOT 把它读成缺口。",
       "properties": {
         "applicable": {
           "type": "boolean",
@@ -346,20 +346,15 @@
           "$ref": "#/$defs/ResolveAsset",
           "description": "模块文档。"
         },
-        "schema": {
+        "protocol": {
           "$ref": "#/$defs/ResolveAsset",
-          "description": "接口定义。"
-        },
-        "generated": {
-          "$ref": "#/$defs/ResolveAsset",
-          "description": "生成物。"
+          "description": "协议文件。"
         }
       },
       "required": [
         "applicable",
         "doc",
-        "schema",
-        "generated"
+        "protocol"
       ]
     },
     "ResolveAsset": {
@@ -385,7 +380,7 @@
     },
     "ResolveAssetFiles": {
       "type": "object",
-      "description": "资产落点按四类分组：`model` 是模型声明文件（可多条），其余三份按元素派生。",
+      "description": "资产落点按三类分组：`model` 是模型声明文件（可多条），其余按元素派生。",
       "properties": {
         "model": {
           "type": "array",
@@ -401,26 +396,18 @@
           },
           "description": "模块文档落点。"
         },
-        "schema": {
+        "protocol": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/ResolveAssetFile"
           },
-          "description": "接口定义落点。"
-        },
-        "generated": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ResolveAssetFile"
-          },
-          "description": "生成物落点。"
+          "description": "协议文件落点。"
         }
       },
       "required": [
         "model",
         "doc",
-        "schema",
-        "generated"
+        "protocol"
       ]
     },
     "ResolveAssetFile": {
@@ -448,7 +435,7 @@
     },
     "ResolveGaps": {
       "type": "object",
-      "description": "缺口六类（事实数组，零政策位）：每类是该类的元素 FQN 或文件路径，空数组即该类无缺口。",
+      "description": "缺口五类（事实数组，零政策位）：每类是该类的元素 FQN 或文件路径，空数组即该类无缺口。",
       "properties": {
         "unowned": {
           "type": "array",
@@ -478,19 +465,12 @@
           },
           "description": "承载资产但模块文档不在盘的元素。"
         },
-        "schemas": {
+        "protocols": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "`api = declared` 但接口定义不在盘的元素。"
-        },
-        "generated": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "入口可用而生成物不在盘的元素。"
+          "description": "应有协议地址而协议文件不在盘的元素。"
         }
       },
       "required": [
@@ -498,8 +478,7 @@
         "paths",
         "entries",
         "docs",
-        "schemas",
-        "generated"
+        "protocols"
       ]
     },
     "ResolveNeighbors": {
@@ -1461,75 +1440,6 @@
         "name"
       ]
     },
-    "ApiCheckInput": {
-      "type": "object",
-      "description": "判据求值入参（全部借用；零 clone 大结构）。",
-      "properties": {
-        "root": {
-          "type": "string",
-          "description": "观察根"
-        },
-        "elements": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ArchiElement"
-          },
-          "description": "模型元素表（`path` 非空者参与判据）"
-        },
-        "relations": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ArchiRelation"
-          },
-          "description": "模型关系表（关系名字 / 类别判据的输入；空表 ⇒ 零条）"
-        },
-        "contracts": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Contract"
-          },
-          "description": "已装载的接口投影"
-        },
-        "schemas": {
-          "type": "object",
-          "additionalProperties": {
-            "description": "任意 JSON 值（不透明）。"
-          },
-          "description": "FQN → 接口定义原文（`$defs` 只读这里，MUST NOT 并读文档正文）"
-        },
-        "symbols": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/ApiSymbol"
-            }
-          },
-          "description": "FQN → 代码符号集"
-        },
-        "doc_present": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "boolean"
-          },
-          "description": "FQN → 派生 `<叶段>.md` 是否在盘（check 侧唯一读取面：零读盘）"
-        },
-        "facts": {
-          "$ref": "#/$defs/ElementFacts",
-          "description": "元素事实（档位的第二入参；`drift` 侧同批构建的唯一一份）"
-        }
-      },
-      "required": [
-        "root",
-        "elements",
-        "relations",
-        "contracts",
-        "schemas",
-        "symbols",
-        "doc_present",
-        "facts"
-      ]
-    },
     "ApiError": {
       "description": "接口面错误面（封闭四值）：接口定义是判定的输入资产，资产坏了应「检查不执行、不产出 半真报告」（[`crate::drift::check`] 把它映射进 `CheckError::Syntax` / `Config`， 新增 `Syntax` 变体承接输入文件语法错误）。",
       "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
@@ -1565,37 +1475,6 @@
         }
       ]
     },
-    "ApiMeta": {
-      "type": "object",
-      "description": "生成载元（`schema` / `emit` / 索引三处**共用**的一份；MUST NOT 另立第二份）。",
-      "properties": {
-        "tool_version": {
-          "type": "string",
-          "description": "生成器版本（头注释与索引说明段的工具标识）"
-        },
-        "common_digest": {
-          "type": "string",
-          "description": "映射规则资产摘要（`sha256:<hex>`；渲染侧截前 12 位）"
-        },
-        "schema_uri": {
-          "type": "string",
-          "description": "schema 方言常量（draft 2020-12）"
-        },
-        "common": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/CommonRule"
-          },
-          "description": "跨语言映射规则表（键 = 协议名字，值 = 各语言单槽位；D54 ②）"
-        }
-      },
-      "required": [
-        "tool_version",
-        "common_digest",
-        "schema_uri",
-        "common"
-      ]
-    },
     "ApiParam": {
       "type": "object",
       "description": "单参数（名字不参与签名比对，仅供 bootstrap 起草与人读）。",
@@ -1617,62 +1496,6 @@
         "name",
         "ty",
         "optional"
-      ]
-    },
-    "ApiSnapshot": {
-      "type": "object",
-      "description": "一次装载的只读快照（接口投影 / 接口原文 / 代码符号集 / 文档存在性）。 **无「缺接口清单」字段**：`api = declared` 而接口文件缺失在判据面上**零对象** （装载期即跳过该元素，MUST NOT 以别名预铺），故不需要、也 MUST NOT 存一份清单 ——同一事实的第二个来源必然漂移。",
-      "properties": {
-        "contracts": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Contract"
-          },
-          "description": "已通过校验的接口投影（FQN 字典序）"
-        },
-        "schemas": {
-          "type": "object",
-          "additionalProperties": {
-            "description": "任意 JSON 值（不透明）。"
-          },
-          "description": "FQN → 接口定义原文（`$defs` / 判据 / 渲染的唯一读取面）"
-        },
-        "symbols": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/ApiSymbol"
-            }
-          },
-          "description": "FQN → 代码符号集（取数器产出，判据的「代码导出集」一侧）"
-        },
-        "doc_present": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "boolean"
-          },
-          "description": "FQN → 派生 `<叶段>.md` 是否在盘（与接口装载同批产出；`docMissing` 的唯一来源）"
-        }
-      },
-      "required": [
-        "contracts",
-        "schemas",
-        "symbols",
-        "doc_present"
-      ]
-    },
-    "ApiStatus": {
-      "description": "接口承诺开关（封闭二值；缺省 `Declared`）。 语义：`declared` = 本模块承诺有公共接口面（缺省）、`none` = 显式声明本模块 无 API。它是元素的**属性**而非协议正文——签名 / 符号 / 接口定义 MUST NOT 出现在 模型里（接口权威在同目录的 `<叶段>.schema.json`，本枚举只是状态指针）。",
-      "oneOf": [
-        {
-          "const": "declared",
-          "description": "承诺有接口面（缺省）"
-        },
-        {
-          "const": "none",
-          "description": "显式声明本模块无 API"
-        }
       ]
     },
     "ApiSymbol": {
@@ -1826,39 +1649,31 @@
     },
     "ArchiApiCheck": {
       "type": "object",
-      "description": "生成物新鲜度的出线事实（`archi_api_check` 出参）。 三类差异合起来恰是「点生成会写什么」的完整清单；三列元素为 repo 相对 POSIX 串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。",
+      "description": "协议格式与孤儿的出线事实（`archi_api_check` 出参）。两列合起来恰是「盘上协议与 TOML 收录集对不对得上」的完整清单；协议缺失不进任何列（归判据 `apiMissing`），`orphaned` 不删只报。",
       "properties": {
         "meta": {
           "$ref": "#/$defs/ArchiApiMeta",
           "description": "生成载元（`api::meta()` 投影）"
         },
-        "mismatched": {
+        "unformatted": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "内容不符（文件在盘但字节与渲染结果不同）"
+          "description": "头注释块过旧 / 未刷（`format_source(原文) != 原文`）"
         },
         "orphaned": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "应删未删（盘上存在、命名符合生成物判据、不在应生成集）"
-        },
-        "missing": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "应生成未生成（盘上缺失；应生成集为空 ⇒ 三列全空是正确读数）"
+          "description": "孤儿协议（盘上命名符合 `.i.*` 判据、不在 TOML 收录集；不删只报）"
         }
       },
       "required": [
         "meta",
-        "mismatched",
-        "orphaned",
-        "missing"
+        "unformatted",
+        "orphaned"
       ]
     },
     "ArchiApiFinding": {
@@ -1912,51 +1727,55 @@
       ]
     },
     "ArchiApiFindingKind": {
-      "description": "接口判据种类（封闭十一值；线格式 camelCase）。 **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成 trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）； 新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出， class 只许进 `apis`）。总数仍十一值。 **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同—— `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」； ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match` 臂。档位两者共通：都走 [`tier`] 一处规则。",
+      "description": "接口判据种类（封闭十二值；线格式 camelCase）。**本变更换面**：`apiMissing` 换面为「应有协议地址而 i 文件不在盘」、`apiUnfulfilled` 承接旧「有约定无兑现」；另增 `protocolForeignDep` / `protocolUndeclaredDep` / `protocolUnlinked` 三值；旧 schema 侧三值随面退役。",
       "oneOf": [
         {
           "const": "apiEntryMissing",
           "description": "元素根路径下既无生成物也无实现入口（结构前提失效）"
         },
         {
-          "const": "apiMissing",
-          "description": "有约定无兑现（声明的 op / 类型在代码里没有）"
+          "const": "apiUnfulfilled",
+          "description": "有约定无兑现（协议声明的 op / 类型在代码里没有）"
         },
         {
           "const": "apiUndeclared",
-          "description": "代码有 `external` 面但契约未声明（完备性判据，恒 `warn`）"
+          "description": "代码有 `external` 面但协议未声明（完备性判据，恒 `warn`）"
         },
         {
           "const": "apiUnexpected",
-          "description": "留白与其反面矛盾（**单形态**：`api = none` 而 `<叶段>.schema.json` 在盘）"
+          "description": "留白与其反面矛盾（`api = \"none\"` 而 i 文件在盘）"
         },
         {
           "const": "apiShadowing",
-          "description": "父 `$defs` 与子元素 `$defs` 类型名交集非空"
-        },
-        {
-          "const": "apiRefMissing",
-          "description": "跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function"
+          "description": "父协议与子元素协议的类型名交集非空"
         },
         {
           "const": "apiNestedCrossCrate",
           "description": "嵌套元素父子分属不同 crate"
         },
         {
-          "const": "apiConstructorDeclared",
-          "description": "契约 `### 操作` 声明了构造器（应由生成器产出）"
-        },
-        {
           "const": "apiRelationMismatch",
-          "description": "关系 `apis` / `types` 的名字不在目标元素接口协议的公共导出面（`properties` 键）"
+          "description": "关系 `apis` / `types` 的名字不在目标元素协议的公共导出面"
         },
         {
           "const": "docMissing",
-          "description": "文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘， **与 `api` 状态、`doc` 字段都无关**"
+          "description": "文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，**与 `api` 状态、`doc` 字段都无关**"
         },
         {
-          "const": "schemaMissing",
-          "description": "接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒 `warn`——「留白」= 空 schema 在盘，不是文件缺）"
+          "const": "apiMissing",
+          "description": "应有协议地址而 i 文件不在盘（`api` 省略 / 显式路径 ⇒ 派生地址，文件缺席）"
+        },
+        {
+          "const": "protocolForeignDep",
+          "description": "协议 `use` / `import` 指向非协议文件（跨元素纪律）"
+        },
+        {
+          "const": "protocolUndeclaredDep",
+          "description": "协议 `use` 到的名字不在目标元素 relation 的 `apis ∪ types` 里"
+        },
+        {
+          "const": "protocolUnlinked",
+          "description": "协议未接线 / 缺见证（S1 / S2 / S3 软性继承链；恒 `warn`）"
         }
       ]
     },
@@ -1980,12 +1799,8 @@
     },
     "ArchiApiRef": {
       "type": "object",
-      "description": "接口状态与三条路径的线面投影（并列字段，**投影只报文件在案事实**）： - `status` = **接口文件在案**（`declared` ⟺ `<叶段>.schema.json` 在盘；`none` 否则）； - 三条路径**各自独立**：`contractPath` 是文档（`<叶段>.md`，理由）、`schemaPath` 是 接口（`<叶段>.schema.json`，手写真相）、`generatedPath` 是生成物（`.i.rs` / `.i.ts`）——各自在盘才出串（生成物有可用入口即给串，即便尚未生成）。 该字段 MUST NOT 回写模型字段（模型存的是意图，投影报的是事实——「`declared` 而文件缺失」是迁移期主形态，不得被投影抹平），MUST NOT 承载协议正文。 **字段名 `contract_path` 是文档路径**（历史命名）：名字不改以免动 IPC 形状， 语义以本 doc 为准，改名留清理轮。",
+      "description": "两条路径的线面投影（并列字段，**投影只报文件在案事实**）：`contractPath` 是文档（`<archi_models_dir>/<分层目录…>/<叶段>.md`，理由）、`apiPath` 是协议（实现入口同级 `<入口主干>.i.<ext>` 或模型 `api` 给出的显式地址，在盘才给串）。两字段各自独立、各自在盘才出串；`api` 是否「承诺协议」由 `ArchiElement.api` 唯一持有（三态）。",
       "properties": {
-        "status": {
-          "$ref": "#/$defs/ApiStatus",
-          "description": "接口状态（接口文件在案事实）"
-        },
         "contractPath": {
           "type": [
             "string",
@@ -1993,23 +1808,17 @@
           ],
           "description": "**文档**（`<archi_models_dir>/<分层目录…>/<叶段>.md`）的 repo 相对路径"
         },
-        "schemaPath": {
+        "apiPath": {
           "type": [
             "string",
             "null"
           ],
-          "description": "**接口**（同目录 `<叶段>.schema.json`，手写真相而非生成物）的 repo 相对路径"
-        },
-        "generatedPath": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "元素生成物（实现入口同级的 `<入口主干>.i.rs` / `<入口主干>.i.ts`）的 repo 相对 路径；无可用入口（`Absent` / `Invalid`）⇒ `null`"
+          "description": "**协议**（`.i.rs` / `.i.ts`，手写真相）的 repo 相对路径；不在盘 / 无协议地址 ⇒ `null`"
         }
       },
       "required": [
-        "status"
+        "contractPath",
+        "apiPath"
       ]
     },
     "ArchiApiWriteOutcome": {
@@ -2248,8 +2057,8 @@
           "description": "子元素已声明而祖先未声明"
         },
         {
-          "const": "entryOutsidePath",
-          "description": "`entry` 不在该元素 `path` 的覆盖范围内（I4）"
+          "const": "outsidePath",
+          "description": "`path` / `entry` / `api` 声明的地址不在该元素 `path` 覆盖范围内（I4；message 必点名字段）"
         },
         {
           "const": "duplicatePath",
@@ -2549,8 +2358,15 @@
           "description": "节点标记（本期恒 `none`）"
         },
         "api": {
-          "$ref": "#/$defs/ApiStatus",
-          "description": "接口承诺开关（模型字段的拷贝；协议正文不进模型）"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "协议地址指针（模型字段的拷贝、三态：`null` = 省略由 `entry` 派生 / `\"none\"` = 显式标记尚未定义 i 文件 / 路径 = 显式协议地址；协议正文不进模型）"
         },
         "entry": {
           "type": [
@@ -2591,8 +2407,15 @@
           "description": "元素种类"
         },
         "api": {
-          "$ref": "#/$defs/ApiStatus",
-          "description": "接口承诺开关（模型字段的拷贝）"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "协议地址指针（模型字段的拷贝、三态）"
         },
         "summary": {
           "type": [
@@ -2776,15 +2599,6 @@
           },
           "description": "透传键（`$defs` 里的**透传条目**者）"
         },
-        "categories": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 18446744073709551615
-          },
-          "description": "`$defs` 形状分布（形状名 → 条数；字典序，零条目的形状不出现）"
-        },
         "abstract": {
           "type": "string",
           "description": "一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）"
@@ -2804,7 +2618,6 @@
         "classes",
         "types",
         "reexports",
-        "categories",
         "abstract",
         "reexportedAs"
       ]
@@ -3267,59 +3080,9 @@
         "message"
       ]
     },
-    "ArtifactDiff": {
-      "type": "object",
-      "description": "三类差异（进程内类型；出线由 [`super::artifact_check`] 投影为 `ArchiApiCheck`）。 三列均为 repo 相对 POSIX 串；`mismatched` / `missing` 按 [`workspace_render`] 的 输出序（契约 FQN 序 → 各元素 `.i.*`），`orphaned` 按路径字节序——同一稳定序是 「CLI / IPC 两驱动面逐条相等」的可验形态。",
-      "properties": {
-        "mismatched": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "内容不符（文件在盘但字节与渲染结果不同）"
-        },
-        "orphaned": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "应删未删（盘上存在、命名符合生成物判据、不在应生成集）"
-        },
-        "missing": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "应生成未生成"
-        }
-      },
-      "required": [
-        "mismatched",
-        "orphaned",
-        "missing"
-      ]
-    },
     "ArtifactWriter": {
       "description": "生成物写盘端口（**纯类型**：本 crate 仍零写盘、零 spawn、零 IO，实现由壳层注入）。 它只声明「把一批应生成物写到某个 root」这一动作，使 `agent-runtime` 面无需依赖 `infra/archi`——写盘单点仍是 `crates/infra/archi::api_artifacts::write_artifacts`， 唯一实现（`src-tauri` 的薄委托）由组合根注入到 agent 工具执行体。",
       "$comment": "trait：契约词汇表达不了（生成物只产出 struct / enum），本条目只占导出名；方法与签名由手写代码守。"
-    },
-    "BootstrapDrafts": {
-      "type": "object",
-      "description": "起草的两段文本（**唯一返回形**，CLI 与 agent 工具两个出口共用同一份内容）。 两段都不含段模板：`schema` 是可直接过写闸的接口骨架，`doc` 只有 H1 与一句指引 （文档无结构，给段名等于把一条已废除的约定重新推荐）。",
-      "properties": {
-        "schema": {
-          "type": "string",
-          "description": "接口骨架（`<叶段>.schema.json` 的初稿；可直接落盘并过写闸）"
-        },
-        "doc": {
-          "type": "string",
-          "description": "文档骨架（`# <FQN>` + 一句指引；零 `##` 段名、零 fence）"
-        }
-      },
-      "required": [
-        "schema",
-        "doc"
-      ]
     },
     "CheckError": {
       "description": "判定域错误面（封闭四值）：取消与失败面必须**可辨**——runner 靠 `Stopped` 映射 `fault = Some(RunFault::Stopped)`；语法错（`Syntax`）在门禁面转成失败结论（可反馈 修复），配置语义非法 / 契约语义非法 / 扫描硬失败透传文案（检查不执行、不产出报告）。",
@@ -3367,38 +3130,6 @@
         "cancel"
       ]
     },
-    "CommonRule": {
-      "type": "object",
-      "description": "跨语言映射规则的一条（`common.json` 解析后的内存形态）。 资产键 = **协议名字**（与 `ApiType` 变体名同形）；本类型的语言槽位是「协议在目标语言里就地展开成什么文本形」的唯一承载（D54 ① / D57 ①）。规则表本期置空（`{}`；机制与查表位保留）——`degraded` / `note` 只作留痕，不驱动渲染。",
-      "properties": {
-        "rust": {
-          "type": "string",
-          "description": "Rust 侧文本形（含恰 ≥1 个 `{}` 内容位占位符）"
-        },
-        "typescript": {
-          "type": "string",
-          "description": "TypeScript 侧文本形（含恰 ≥1 个 `{}` 占位符）"
-        },
-        "degraded": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "降级语言（该语言的形态不在类型系统内时记名）"
-        },
-        "note": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "自由注记（不进生成物、不参与判据）"
-        }
-      },
-      "required": [
-        "rust",
-        "typescript"
-      ]
-    },
     "ConfigError": {
       "description": "看护配置错误面（二态）：JSON 语法错（`Syntax`）与语义 / 形态错（`Invalid`）可辨—— 语法错在门禁面转为失败结论（可反馈修复），语义错仍按配置非法中止。",
       "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
@@ -3411,120 +3142,6 @@
           "const": "Invalid",
           "description": "配置语义 / 形态非法（未知键 / 锚点形态违例 / `checks` 缺失或为空 / 未知检查项 / 形态 × 检查项不匹配 / `reason` 缺失或空白 / 非法条目 / 读取失败）"
         }
-      ]
-    },
-    "Contract": {
-      "type": "object",
-      "description": "一份接口定义的内存投影（手写真相的读面形态）。",
-      "properties": {
-        "fqn": {
-          "type": "string",
-          "description": "元素 FQN（= `title`，与文件名同源）"
-        },
-        "title": {
-          "type": "string",
-          "description": "`title` 原文"
-        },
-        "file": {
-          "type": "string",
-          "description": "接口文件（repo 相对 POSIX，错误文案与报告用）"
-        },
-        "ops": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ContractOp"
-          },
-          "description": "操作清单（`properties` 声明序）"
-        },
-        "classes": {
-          "type": "object",
-          "additionalProperties": {
-            "description": "任意 JSON 值（不透明）。"
-          },
-          "description": "**全部** x-class（顶层内联 + `$defs` x-class；键空间闸保证名字互斥）"
-        },
-        "public_surface": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/ExportKind"
-          },
-          "description": "公共导出面（`properties` 键 → 类别；`$ref` 已按目标是否 x-class 归类）"
-        },
-        "public_classes": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "公共 class 名（`public_surface` 中类别为 `Class` 的键）"
-        },
-        "types": {
-          "type": "object",
-          "additionalProperties": {
-            "description": "任意 JSON 值（不透明）。"
-          },
-          "description": "本模块自有 `$defs` 定义（**非透传条目**，声明序；含 `$defs` x-class）"
-        },
-        "reexports": {
-          "type": "object",
-          "additionalProperties": {
-            "description": "任意 JSON 值（不透明）。"
-          },
-          "description": "透传清单（**透传条目**且目标可反查：键 = 导出名、值 = 同 crate 目标元素 FQN）"
-        },
-        "op_reexports": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/OpReexport"
-          },
-          "description": "op reexport 清单（键 = 别名键、值 = 目标元素 FQN 与目标 op；`properties.<k>` 外部 op 指针的投影）"
-        }
-      },
-      "required": [
-        "fqn",
-        "title",
-        "file",
-        "ops",
-        "classes",
-        "public_surface",
-        "public_classes",
-        "types",
-        "reexports",
-        "op_reexports"
-      ]
-    },
-    "ContractOp": {
-      "type": "object",
-      "description": "一个操作 + 其签名（`properties.<op>.x-function` 解包后的值）；op reexport 键无 `x-function`，`signature` 恒 `{}`、`reexport` 记目标。",
-      "properties": {
-        "id": {
-          "type": "string",
-          "description": "操作 id（`properties` 的键）"
-        },
-        "line": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "声明行（schema 无行号 ⇒ 恒 `0`，即「位置未知」口径）"
-        },
-        "signature": {
-          "description": "`x-function` 解包后的原文（不含 `description`）；op reexport 键恒为 `{}`"
-        },
-        "reexport": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/OpReexport"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "op reexport 目标（非 reexport op 为 `null`）"
-        }
-      },
-      "required": [
-        "id",
-        "line",
-        "signature"
       ]
     },
     "DeleteSet": {
@@ -3827,8 +3444,15 @@
           "description": "元素种类"
         },
         "api": {
-          "$ref": "#/$defs/ApiStatus",
-          "description": "接口承诺开关（缺省 `declared`）：`declared` = 断言本模块应有一份 `<models>/<分层目录…>/<叶段>.schema.json`、`none` = 显式无接口面（schema 在盘即违约）。 **它不再兼任入口文档载体的开关**：文档（资产①）的落点恒为派生 `<models>/<分层目录…>/<叶段>.md`，与 `api` 无关。协议正文 MUST NOT 进模型——签名 / 导出符号 / 接口定义写在架构域 `models/` 目录的接口定义文件里（与文档同目录）。"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "协议地址指针（**三态**，与 `entry` 同形）：`None` = 省略（由 `entry` 派生协议默认地址）；`Some(\"none\")` = 显式标记尚未定义 i 文件（零判据）；有值 = 单个 repo 相对 POSIX 源文件路径（显式协议地址）。"
         },
         "entry": {
           "type": [
@@ -3929,13 +3553,13 @@
         "api": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ApiStatus"
+              "type": "string"
             },
             {
               "type": "null"
             }
           ],
-          "description": "契约状态指针（无清空臂）"
+          "description": "协议地址指针：`Some(None)` 删键（回退由 `entry` 派生）；`Some(Some(v))` 写值（`\"none\"` ∨ repo 相对源文件路径）；`None` 不动"
         },
         "entry": {
           "type": [
@@ -4010,37 +3634,6 @@
         "create"
       ]
     },
-    "EmitTarget": {
-      "type": "object",
-      "description": "单份生成物的渲染目标（语言 + 入口形态 + 透传查表）。 **形态与透传路径由调用方给**（D40 / D41）：渲染器只读字段、零派生、零读模型。 落点路径与元素根**不是渲染入参**（D58）：生成物落点由调用方直接写进 [`super::GeneratedFile`]，TS specifier 由 [`ModuleRef::ts_specifier`] 决定（入口到入口 的相对路径由 [`super::paths::ts_import_specifier`] 单点产出）。",
-      "properties": {
-        "kind": {
-          "$ref": "#/$defs/GeneratedKind",
-          "description": "生成物语言（决定渲染器）"
-        },
-        "form": {
-          "$ref": "#/$defs/EntryForm",
-          "description": "入口形态（调用方经 [`super::paths::entry_state`] 的 `Resolved` 求出；保留为调用方 事实，渲染器零形态推导、零消费）"
-        },
-        "is_public": {
-          "type": "boolean",
-          "description": "本元素是否为 `package`（公共边界）：决定实现文件的重导出形态 （`pub use api_gen::{...}` vs `pub(crate) use api_gen::{...}`）"
-        },
-        "modules": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/ModuleRef"
-          },
-          "description": "透传目标查表（键 = 目标元素 FQN；调用方从元素表逐条解析）"
-        }
-      },
-      "required": [
-        "kind",
-        "form",
-        "is_public",
-        "modules"
-      ]
-    },
     "EntryAbsence": {
       "description": "入口解析缺席的两态（封闭二值；线格式小写词）：`undeclared` = 未声明（设计阶段， 由 `apiEntryMissing` 报）、`disabled` = 模型写了 `entry = \"none\"`（明说无入口，零判据）。 它是**合法缺席**的语义携带者：`ArchiResolvedEntry.absence` 只在入口不可用时非空， MUST NOT 与 `problem`（不可用成因）混用——「没有门」与「门坏了」是两个事实。",
       "oneOf": [
@@ -4055,7 +3648,7 @@
       ]
     },
     "EntryForm": {
-      "description": "入口形态（封闭三值）：只由**入口自身**派生（[`form_of`]），供 `EmitTarget.form` （入口形态投影；TS specifier 由入口到入口派生，见 [`ts_import_specifier`]）。",
+      "description": "入口形态（封闭三值）：只由**入口自身**派生（[`form_of`]），供入口形态投影；TS specifier 由入口到入口派生，见 [`ts_import_specifier`]。",
       "oneOf": [
         {
           "const": "Crate",
@@ -4086,7 +3679,7 @@
       ]
     },
     "EntryState": {
-      "description": "入口解析的结论（封闭三态：有值 / 不可用 / 缺席）。 `Resolved` 的 `form` 只供 `EmitTarget.form`（TS 侧形态位，本期零 `.i.ts` 实例）， `entry` 是落点派生与取数的唯一输入；`Absent` 是**合法终态**（该元素不参与契约面）， 且两值可分（未声明 = 设计阶段；`none` = 明说无入口）——MUST NOT 用 `api = none` 冒充。",
+      "description": "入口解析的结论（封闭三态：有值 / 不可用 / 缺席）。 `Resolved` 的 `form` 只供入口形态投影（TS 侧形态位，本期零 `.i.ts` 实例）， `entry` 是落点派生与取数的唯一输入；`Absent` 是**合法终态**（该元素不参与契约面）， 且两值可分（未声明 = 设计阶段；`none` = 明说无入口）——MUST NOT 用 `api = none` 冒充。",
       "$comment": "带判别位的载荷联合：本条目只声明变体判别值词表；各变体自有载荷不在契约词汇内，由手写代码与绑定守。",
       "oneOf": [
         {
@@ -4245,8 +3838,8 @@
           "description": "元素的 `entry`"
         },
         {
-          "const": "Schema",
-          "description": "接口定义（`<叶段>.schema.json`，手写真相）"
+          "const": "Api",
+          "description": "协议文件（`<入口主干>.i.rs` / `.i.ts`，手写真相）"
         },
         {
           "const": "Doc",
@@ -4576,24 +4169,6 @@
           "const": "unfulfilled",
           "description": "存在未兑现声明（🟡）"
         }
-      ]
-    },
-    "OpReexport": {
-      "type": "object",
-      "description": "op reexport 的目标：目标元素 FQN + 目标 op 名（`properties.<k>` 外部 op 指针 `#/properties/<op>` 的投影）。",
-      "properties": {
-        "target_fqn": {
-          "type": "string",
-          "description": "目标元素 FQN（op 指针文件部分经 `ref_target` 反查）"
-        },
-        "op": {
-          "type": "string",
-          "description": "目标 op 名（fragment `#/properties/<op>` 的 `<op>`）"
-        }
-      },
-      "required": [
-        "target_fqn",
-        "op"
       ]
     },
     "Owner": {
@@ -5307,22 +4882,6 @@
     }
   },
   "properties": {
-    "is_identifier": {
-      "x-function": {
-        "description": "ASCII 标识符判据（`[A-Za-z_][A-Za-z0-9_]*`）：回答「这串能不能当契约里的一个名字」——`properties` / `$defs` 的键、操作名、参数名、`owner`、`$ref` 末段名共用这一条实现。调用方 MUST NOT 自写字符集判定：放宽一处即让某个语言侧不可渲染的名字过闸，收紧一处即拒掉合法形态，而两侧口径分叉只在生成期才暴露。",
-        "params": [
-          {
-            "name": "token",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "returns": {
-          "type": "boolean"
-        }
-      }
-    },
     "is_fqn": {
       "x-function": {
         "description": "元素 FQN 的形态判据：非空、不含路径分隔符与盘符前缀、无空段。FQN 同时充当契约资产的文件名（叶段）与分层目录段，故它是「这串能不能拿去派生成落盘路径」的唯一前置——放行一个含路径分隔符或空段的串，下层探测与写盘就会越出契约目录。调用方 MUST NOT 用「看起来像 FQN」代替本判据。",
@@ -5602,9 +5161,6 @@
     },
     "ApiFindingSeverity": {
       "$ref": "#/$defs/ApiFindingSeverity"
-    },
-    "ApiStatus": {
-      "$ref": "#/$defs/ApiStatus"
     },
     "ArchiApiCheck": {
       "$ref": "#/$defs/ArchiApiCheck"

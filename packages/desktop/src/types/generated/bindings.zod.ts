@@ -276,7 +276,7 @@ export const argsSchemas = {
 	get "archiApiCheck"() { return z.strictObject({
 			"root": z.string(),
 		}); },
-	get "archiApiGenerate"() { return z.strictObject({
+	get "archiApiFormat"() { return z.strictObject({
 			"root": z.string(),
 		}); },
 	get "readFile"() { return z.strictObject({
@@ -385,7 +385,7 @@ export const resultSchemas = {
 	get "archiDrift"() { return z.lazy(() => ArchiDriftReportSchema); },
 	get "archiFileTree"() { return z.lazy(() => ArchiFileTreeSchema); },
 	get "archiApiCheck"() { return z.lazy(() => ArchiApiCheckSchema); },
-	get "archiApiGenerate"() { return z.lazy(() => ArchiApiWriteOutcomeSchema); },
+	get "archiApiFormat"() { return z.lazy(() => ArchiApiWriteOutcomeSchema); },
 	get "readFile"() { return z.lazy(() => FileSliceSchema).nullable(); },
 	get "notificationSubscribe"() { return z.int().min(0).max(4294967295); },
 	get "notificationList"() { return z.lazy(() => NotificationPageSchema); },
@@ -530,7 +530,7 @@ export const channelArgs = {
 		}; },
 	get "archiApiCheck"() { return {
 		}; },
-	get "archiApiGenerate"() { return {
+	get "archiApiFormat"() { return {
 		}; },
 	get "readFile"() { return {
 		}; },
@@ -769,8 +769,6 @@ export const AgentRunMessageSchema = z.union([z.strictObject({
 
 export const AgentRunStatusSchema = z.union([z.literal("running"), z.literal("completed"), z.literal("failed"), z.literal("stopped"), z.literal("interrupted")]);
 
-export const ApiStatusSchema = z.union([z.literal("declared"), z.literal("none")]);
-
 export const AppEnvironmentSchema = z.strictObject({
 	get mode() { return z.string(); },
 	get dataRoot() { return z.string(); },
@@ -779,9 +777,8 @@ export const AppEnvironmentSchema = z.strictObject({
 
 export const ArchiApiCheckSchema = z.strictObject({
 	get meta() { return ArchiApiMetaSchema; },
-	get mismatched() { return z.array(z.string()); },
+	get unformatted() { return z.array(z.string()); },
 	get orphaned() { return z.array(z.string()); },
-	get missing() { return z.array(z.string()); },
 });
 
 export const ArchiApiFindingSchema = z.strictObject({
@@ -793,7 +790,7 @@ export const ArchiApiFindingSchema = z.strictObject({
 	get occurrences() { return z.array(ArchiDriftOccurrenceSchema); },
 });
 
-export const ArchiApiFindingKindSchema = z.union([z.literal("apiEntryMissing"), z.literal("apiMissing"), z.literal("apiUndeclared"), z.literal("apiUnexpected"), z.literal("apiShadowing"), z.literal("apiRefMissing"), z.literal("apiNestedCrossCrate"), z.literal("apiConstructorDeclared"), z.literal("apiRelationMismatch"), z.literal("docMissing"), z.literal("schemaMissing")]);
+export const ArchiApiFindingKindSchema = z.union([z.literal("apiEntryMissing"), z.literal("apiUnfulfilled"), z.literal("apiUndeclared"), z.literal("apiUnexpected"), z.literal("apiShadowing"), z.literal("apiNestedCrossCrate"), z.literal("apiRelationMismatch"), z.literal("docMissing"), z.literal("apiMissing"), z.literal("protocolForeignDep"), z.literal("protocolUndeclaredDep"), z.literal("protocolUnlinked")]);
 
 export const ArchiApiMetaSchema = z.strictObject({
 	get toolVersion() { return z.string(); },
@@ -801,10 +798,8 @@ export const ArchiApiMetaSchema = z.strictObject({
 });
 
 export const ArchiApiRefSchema = z.strictObject({
-	get status() { return ApiStatusSchema; },
 	get contractPath() { return z.string().nullable(); },
-	get schemaPath() { return z.string().nullable(); },
-	get generatedPath() { return z.string().nullable(); },
+	get apiPath() { return z.string().nullable(); },
 });
 
 export const ArchiApiWriteOutcomeSchema = z.strictObject({
@@ -846,7 +841,7 @@ export const ArchiDiagnosticSchema = z.strictObject({
 	get column() { return z.int().min(0).max(4294967295).nullable(); },
 });
 
-export const ArchiDiagnosticKindSchema = z.union([z.literal("syntaxError"), z.literal("missingField"), z.literal("invalidValue"), z.literal("unknownField"), z.literal("duplicateElement"), z.literal("cycle"), z.literal("dependsOnAncestor"), z.literal("unknownReference"), z.literal("orphanHierarchy"), z.literal("entryOutsidePath"), z.literal("duplicatePath")]);
+export const ArchiDiagnosticKindSchema = z.union([z.literal("syntaxError"), z.literal("missingField"), z.literal("invalidValue"), z.literal("unknownField"), z.literal("duplicateElement"), z.literal("cycle"), z.literal("dependsOnAncestor"), z.literal("unknownReference"), z.literal("orphanHierarchy"), z.literal("outsidePath"), z.literal("duplicatePath")]);
 
 export const ArchiDocAssetSchema = z.strictObject({
 	get path() { return z.string().nullable(); },
@@ -912,7 +907,7 @@ export const ArchiElementSchema = z.strictObject({
 	get modelFile() { return z.string(); },
 	get modelLine() { return z.int().min(0).max(4294967295); },
 	get mark() { return NodeMarkSchema; },
-	get api() { return ApiStatusSchema; },
+	get api() { return z.string().nullable(); },
 	get entry() { return z.string().nullable(); },
 	get doc() { return z.string().nullable(); },
 });
@@ -950,7 +945,6 @@ export const ArchiInterfaceAssetSchema = z.strictObject({
 	get classes() { return z.array(z.string()); },
 	get types() { return z.array(z.string()); },
 	get reexports() { return z.array(z.string()); },
-	get categories() { return z.record(z.string(), z.number()); },
 	get abstract() { return z.string(); },
 	get reexportedAs() { return z.array(ArchiReexportAliasSchema); },
 });

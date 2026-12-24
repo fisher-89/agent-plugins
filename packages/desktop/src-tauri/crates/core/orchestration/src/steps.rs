@@ -28,7 +28,7 @@ pub struct LocalToolSteps {
     mutation: Arc<dyn MutationRunner>,
     /// 架构漂移门禁缝（`archi-runtime` 实现；判定恒全仓、零 vcs 取数——本缝无变更集概念）
     archi: Arc<dyn ArchiCheckRunner>,
-    /// 契约生成缝（`archi-runtime` 实现；`Option` 让「装配缺席」可表达、可断言——
+    /// 协议格式整理缝（`archi-runtime` 实现；`Option` 让「装配缺席」可表达、可断言——
     /// MUST NOT 用「永远 `Err` 的空实现」把装配缺失伪装成运行时失败）
     generate: Option<Arc<dyn ArtifactGenerateRunner>>,
     /// 归档 git 步执行缝（Preflight 的 vcs 探测同走本缝；进程 spawn 驻
@@ -328,12 +328,12 @@ async fn execute(
             let outcome = workflow::write::archive(&layout, store.as_ref(), &change_id)?;
             Ok(ToolStepOutput::ArchiveSeal(outcome))
         }
-        // 契约生成步：不落审计行（生成步是执行图节点，非相位机步骤；`change_id`
-        // 只作同形寻址锚，本臂不读 store）。写盘与渲染单点都在 runner 侧，本臂零判定。
+        // 协议格式整理步：不落审计行（整理步是执行图节点，非相位机步骤；`change_id`
+        // 只作同形寻址锚，本臂不读 store）。写盘与规则管道单点都在 runner 侧，本臂零判定。
         ToolCommand::ApiGenerate { .. } => {
             let Some(generate) = generate else {
                 return Err(
-                    "契约生成 runner 未装配（组合根缺 `ArtifactGenerateRunner`）——拒绝静默成功"
+                    "协议格式 runner 未装配（组合根缺 `ArtifactGenerateRunner`）——拒绝静默成功"
                         .to_owned(),
                 );
             };

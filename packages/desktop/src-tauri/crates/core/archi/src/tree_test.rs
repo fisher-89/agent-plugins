@@ -1563,13 +1563,15 @@ fn 重复根与重复入口均停摆() {
         temp.write("shared/src/lib.rs", "pub fn f() {}\n");
 
         let error = file_tree(temp.root()).expect_err(&format!("{phrase} 应停摆"));
+        // 同根一条；同入口两条（入口撞车 + 由 `entry` 派生的协议地址撞车）
+        let expected = if phrase == "重复的根" { 1 } else { 2 };
         assert!(
-            error.contains("模型结构错（共 1 条）"),
-            "{phrase}：一条停摆诊断 ⇒ 错误面沿用既有形态：{error}"
+            error.contains(&format!("模型结构错（共 {expected} 条）")),
+            "{phrase}：停摆诊断条数 ⇒ 错误面沿用既有形态：{error}"
         );
         assert!(
             error.contains("duplicatePath"),
-            "{phrase}：诊断词为 `duplicatePath`（同根 / 同入口共用一词）：{error}"
+            "{phrase}：诊断词为 `duplicatePath`（同根 / 同入口 / 同协议地址共用一词）：{error}"
         );
     }
 }

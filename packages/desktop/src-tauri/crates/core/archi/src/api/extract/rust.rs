@@ -1,7 +1,7 @@
 //! Rust 声明抽取（`syn`，AST 归一——MUST NOT 用正则抽签名：多行签名占 `pub fn` 的
 //! 30–62%，单行 `grep` 抽取会截半）。
 //!
-//! **单文件入口 [`extract_file`]**：只抽一个文件里的 `pub` 项（bootstrap 的逐文件面）。
+//! **单文件入口 [`extract_file`]**：只抽一个文件里的 `pub` 项（按文件起草的逐文件面）。
 //! **整包入口 [`extract_crate`]**：从实现入口出发沿 `mod` 声明递归走模块树（这是判据
 //! 「代码导出集」的唯一取数面——一个 crate 的公开面散在 `lib.rs` 与它声明的各模块
 //! 文件里，只看入口文件会把大部分操作判成缺失）。
@@ -9,7 +9,7 @@
 //! 抽取面：`pub struct` → 类型、`pub trait` → trait、`pub enum` → 枚举、`pub type` → 类型（face = Type）、
 //! 自由 `pub fn`、`impl` 内 `pub fn` 与 **trait body 内的方法** → 函数（`owner` = 接收类型名 / trait 名；
 //! trait impl 的方法没有 `pub` 限定词，按 `owner` = `self` 类型入表）。**构造器如实抽名、
-//! 不过滤**（过滤只在判据与渲染侧经 `is_constructor`）。
+//! 不过滤**（构造器不单独成形态，判据按名字判）。
 //!
 //! **继承链在收集后展开**（[`expand_inherited`]）：① `trait Derived: Base` 的 Base 方法
 //! 克隆为 `owner = Derived`（supertrait 路径末段解析，深链 / 环防；own 同名优先）；
@@ -30,8 +30,8 @@
 //! **inherent 方法的可达性按接收类型判**（本仓真实形态：`impl LocalArchiCheck` 写在私有
 //! 模块里，类型本身经 `pub use` 出线）：类型 `External` 时其 `pub` 方法同为 `External`。
 //!
-//! **两处取数面的结构前提**（D44，缺任一条则自有生成物的元素上恒假阳）：① `mod` 带
-//! `#[path = "…"]` 时按**属性值相对当前模块目录**定位目标文件（生成物落实现入口同级、值
+//! **两处取数面的结构前提**（D44，缺任一条则自有协议文件的元素上恒假阳）：① `mod` 带
+//! `#[path = "…"]` 时按**属性值相对当前模块目录**定位目标文件（协议文件落实现入口同级、值
 //! 为同目录文件名，即靠它进符号集）；② `pub use <路径>::*` 的**完整路径段**经
 //! [`resolve_module`] 命中模块表后，由 glob 边并入可达闭包（[`resolve_glob_reachability`]）
 //! 与导出展开（[`resolve_aliases`]）——通配不再按 ident 名撞、也不限 crate 根一层。
@@ -70,7 +70,7 @@ use crate::api::paths;
 /// 单文件抽取（`file` = 该符号的定义文件，`crate_name` 保留以便未来区分同名 crate 符号）。
 pub fn extract_file(file: &str, source: &str, crate_name: &str) -> Vec<ApiSymbol> {
     let Ok(parsed) = syn::parse_file(source) else {
-        // 语法错即零符号（bootstrap 起草的近似误差如实留痕，MUST NOT 猜）
+        // 语法错即零符号（近似误差如实留痕，MUST NOT 猜）
         return Vec::new();
     };
     let mut collected = Collected::default();
@@ -852,7 +852,7 @@ fn is_boundary(file: &str, boundaries: &[String]) -> bool {
 /// `#[path = "…"]` 的属性值（`Meta::NameValue` 的字符串字面量；缺省或非字符串 → `None`）。
 ///
 /// 属性值本身是**字面量**（Rust 属性值不能求值），故本函数只读取、不推导：值的形态由
-/// 写入口行的人负责——入口同级后它恒为生成物文件名（零 `../`），等值性归 `paths_test`。
+/// 写入口行的人负责——入口同级后它恒为协议文件名（零 `../`），等值性归 `paths_test`。
 fn path_attribute(attributes: &[syn::Attribute]) -> Option<String> {
     for attribute in attributes {
         if !attribute.path().is_ident("path") {
@@ -1581,7 +1581,7 @@ fn has_cfg_test(attributes: &[syn::Attribute]) -> bool {
     })
 }
 
-/// 类型路径的末段名（`impl` 接收类型 / `$defs` 名字的来源）。
+/// 类型路径的末段名（`impl` 接收类型 / 具名类型名的来源）。
 fn type_name(ty: &syn::Type) -> Option<String> {
     match ty {
         syn::Type::Path(path) => path
@@ -1731,4 +1731,297 @@ fn quote_like(ty: &syn::Type) -> String {
 /// 行号（1 起始；`proc-macro2` 的 `span-locations` 特性在 workspace 统一开启）。
 fn line_of(span: Span) -> u32 {
     span.start().line as u32
+}
+
+/// 协议声明集读取（**只读 `.i.rs` 协议文件**）：`pub trait Ops` 的每个方法 = op、
+/// `pub struct/enum/type` = type、`pub use …::X;` = reexport、`impl Ops for ()` = 见证（S2）、
+/// `use …;` = 依赖事实（红线两闸的输入）。
+///
+/// 与 [`extract_file`] / [`extract_crate`]（实现导出集）**互不重叠**：协议文件里的声明项
+/// 只进协议声明集，实现文件的 `pub` 项只进实现导出集。两集产出的 `ApiSymbol` 同构，判据
+/// 因此零第二套比较器。
+///
+/// 语法错 ⇒ `ApiError::Syntax`（带 `file:line`）——装载消费停摆，MUST NOT 产半真集合。
+pub fn extract_protocol(
+    file: &str,
+    source: &str,
+) -> Result<super::ProtocolSet, crate::api::ApiError> {
+    let parsed = syn::parse_file(source).map_err(|error| {
+        let span = error.span();
+        crate::api::ApiError::Syntax(format!("{file}:{}: 协议文件语法错：{error}", line_of(span)))
+    })?;
+    let mut set = super::ProtocolSet::default();
+    // 旧载体签名见证（`const _: <别名> = <路径>::<名>;`）：别名 → 声明的 op 名。一次预扫，
+    // 供 `pub type` 判断「这对别名是不是旧生成器的产物」。
+    let witnesses: BTreeMap<String, String> = parsed
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Const(item_const) => legacy_witness(item_const),
+            _ => None,
+        })
+        .collect();
+    for item in &parsed.items {
+        match item {
+            syn::Item::Trait(item_trait) => {
+                if !is_pub(&item_trait.vis) || item_trait.ident != "Ops" {
+                    continue;
+                }
+                for trait_item in &item_trait.items {
+                    let syn::TraitItem::Fn(method) = trait_item else {
+                        continue;
+                    };
+                    let signature = &method.sig;
+                    let params: Vec<ApiParam> = signature
+                        .inputs
+                        .iter()
+                        .filter_map(|argument| match argument {
+                            syn::FnArg::Typed(typed) => Some(ApiParam {
+                                name: param_name(typed),
+                                ty: convert_type(&typed.ty),
+                                optional: false,
+                            }),
+                            syn::FnArg::Receiver(_) => None,
+                        })
+                        .collect();
+                    let (returns, is_async) = match &signature.output {
+                        syn::ReturnType::Default => (ApiType::Unknown("()".to_owned()), false),
+                        syn::ReturnType::Type(_, ty) => match future_output(ty) {
+                            Some(inner) => (convert_type(inner), true),
+                            None => (convert_type(ty), false),
+                        },
+                    };
+                    set.symbols.push(ApiSymbol {
+                        name: signature.ident.to_string(),
+                        owner: None,
+                        kind: ApiSymbolKind::Function,
+                        face: SymbolFace::Value,
+                        type_only: false,
+                        params,
+                        returns,
+                        throw: None,
+                        is_async,
+                        line: line_of(signature.ident.span()),
+                        file: file.to_owned(),
+                        visibility: Visibility::External,
+                    });
+                }
+            }
+            syn::Item::Struct(item_struct) if is_pub(&item_struct.vis) => {
+                set.symbols
+                    .push(protocol_type(file, &item_struct.ident, ApiSymbolKind::Type));
+            }
+            syn::Item::Enum(item_enum) if is_pub(&item_enum.vis) => {
+                set.symbols
+                    .push(protocol_type(file, &item_enum.ident, ApiSymbolKind::Enum));
+            }
+            syn::Item::Type(item_type) if is_pub(&item_type.vis) => {
+                // 旧载体产物（D26 数据面零改动）不是协议声明：成对的函数类型别名
+                // `pub type <F> = fn(…)` 由同名见证声明 op（见上），跨元素类型别名
+                // `pub type <A> = crate::…::<T>;` 的语义是转出（原生写法是 `pub use`）。
+                if is_legacy_alias(item_type, &witnesses) {
+                    continue;
+                }
+                set.symbols
+                    .push(protocol_type(file, &item_type.ident, ApiSymbolKind::Type));
+            }
+            syn::Item::Const(item_const) => {
+                if let Some((_, name)) = legacy_witness(item_const) {
+                    set.symbols.push(ApiSymbol {
+                        name,
+                        owner: None,
+                        kind: ApiSymbolKind::Function,
+                        face: SymbolFace::Value,
+                        type_only: false,
+                        params: Vec::new(),
+                        returns: ApiType::Unknown(String::new()),
+                        throw: None,
+                        is_async: false,
+                        line: line_of(item_const.ident.span()),
+                        file: file.to_owned(),
+                        visibility: Visibility::External,
+                    });
+                }
+            }
+            syn::Item::Impl(item_impl) => {
+                let Some((_, path, _)) = &item_impl.trait_ else {
+                    continue;
+                };
+                let last = path
+                    .segments
+                    .last()
+                    .map(|segment| segment.ident.to_string())
+                    .unwrap_or_default();
+                if last == "Ops" && is_unit_type(&item_impl.self_ty) {
+                    set.witnessed = true;
+                }
+            }
+            syn::Item::Use(item_use) => {
+                let mut leaves: Vec<(Vec<String>, Option<String>)> = Vec::new();
+                flatten_protocol_use(&item_use.tree, &mut Vec::new(), &mut leaves);
+                let line = line_of(item_use.use_token.span());
+                for (segments, alias) in leaves {
+                    if segments.len() < 2 {
+                        continue;
+                    }
+                    let (last, head) = (
+                        segments[segments.len() - 1].clone(),
+                        segments[..segments.len() - 1].to_vec(),
+                    );
+                    set.imports.push(super::ProtocolImport {
+                        path: head.join("::"),
+                        names: vec![last.clone()],
+                        protocol: is_protocol_module_path(&head),
+                        line,
+                    });
+                    if is_pub(&item_use.vis) {
+                        set.reexports.push(super::ProtocolReexport {
+                            name: last,
+                            alias,
+                            target: head.join("::"),
+                            line,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(set)
+}
+
+/// `use` 树摊平成（路径段 + 别名）叶子清单（协议读取的局部实现）。
+fn flatten_protocol_use(
+    tree: &syn::UseTree,
+    stack: &mut Vec<String>,
+    out: &mut Vec<(Vec<String>, Option<String>)>,
+) {
+    match tree {
+        syn::UseTree::Path(path) => {
+            stack.push(path.ident.to_string());
+            flatten_protocol_use(&path.tree, stack, out);
+            stack.pop();
+        }
+        syn::UseTree::Name(name) => {
+            stack.push(name.ident.to_string());
+            out.push((stack.clone(), None));
+            stack.pop();
+        }
+        syn::UseTree::Rename(rename) => {
+            stack.push(rename.ident.to_string());
+            out.push((stack.clone(), Some(rename.rename.to_string())));
+            stack.pop();
+        }
+        syn::UseTree::Group(group) => {
+            for item in &group.items {
+                flatten_protocol_use(item, stack, out);
+            }
+        }
+        syn::UseTree::Glob(_) => {}
+    }
+}
+
+/// 旧载体别名判据（只认两类旧生成器产物，原生写法照常进协议声明集）：
+/// ① 函数类型别名 `pub type <F> = fn(…)`——文件里存在同名见证 `<F>` 时它就是旧 op 的伴随物；
+/// ② 跨元素转出别名 `pub type <A> = crate::…::<T>;`——右侧是 `crate::` / `super::` /
+///    `self::` 限定的多段路径（旧载体的真实形态）。本地类型别名（`pub type <A> = <本地类型>;`，
+///    如 `pub type Alias = u32;`）是原生协议声明，照常进协议声明集。
+fn is_legacy_alias(item_type: &syn::ItemType, witnesses: &BTreeMap<String, String>) -> bool {
+    match item_type.ty.as_ref() {
+        syn::Type::BareFn(_) => witnesses.contains_key(&item_type.ident.to_string()),
+        syn::Type::Path(path) => is_cross_element_path(&path.path),
+        _ => false,
+    }
+}
+
+/// 跨元素转出路径（`crate::` / `super::` / `self::` 起首的**多段**路径）——旧载体把别处
+/// 类型转出的写法；单段本地类型名（`u32` / `Item`）不是转出。
+fn is_cross_element_path(path: &syn::Path) -> bool {
+    let mut segments = path.segments.iter();
+    let Some(first) = segments.next() else {
+        return false;
+    };
+    let qualified = first.ident == "crate" || first.ident == "super" || first.ident == "self";
+    qualified && segments.next().is_some()
+}
+
+/// 旧载体签名见证：`const _: <别名> = <路径>::<名>;` → `<别名>` → 声明的 op 名 `<名>`。
+///
+/// 路径至少两段（单段是本地常量，不是签名见证）；非路径表达式不认。
+fn legacy_witness(item_const: &syn::ItemConst) -> Option<(String, String)> {
+    if item_const.ident != "_" {
+        return None;
+    }
+    let syn::Expr::Path(path) = item_const.expr.as_ref() else {
+        return None;
+    };
+    let segments = &path.path.segments;
+    if segments.len() < 2 {
+        return None;
+    }
+    let alias = item_const.ty.as_ref();
+    let syn::Type::Path(alias) = alias else {
+        return None;
+    };
+    Some((
+        alias.path.segments.last()?.ident.to_string(),
+        segments.last()?.ident.to_string(),
+    ))
+}
+
+/// 协议声明项（`pub struct/enum/type`）的符号形。
+fn protocol_type(file: &str, ident: &syn::Ident, kind: ApiSymbolKind) -> ApiSymbol {
+    ApiSymbol {
+        name: ident.to_string(),
+        owner: None,
+        kind,
+        face: SymbolFace::Type,
+        type_only: false,
+        params: Vec::new(),
+        returns: ApiType::Unknown(String::new()),
+        throw: None,
+        is_async: false,
+        line: line_of(ident.span()),
+        file: file.to_owned(),
+        visibility: Visibility::External,
+    }
+}
+
+/// 模块路径是否指向**别的元素的协议文件**（`…::api_gen::X` 的 `api_gen` 段）。
+fn is_protocol_module_path(segments: &[String]) -> bool {
+    segments.iter().any(|segment| segment == "api_gen")
+}
+
+/// `impl Future<Output = T>` / `-> impl Future<Output = T> + Send` 的 `T`（RPITIT 声明面）。
+fn future_output(ty: &syn::Type) -> Option<&syn::Type> {
+    match ty {
+        syn::Type::ImplTrait(impl_trait) => {
+            impl_trait.bounds.iter().find_map(|bound| match bound {
+                syn::TypeParamBound::Trait(trait_bound) => future_assoc(&trait_bound.path),
+                _ => None,
+            })
+        }
+        syn::Type::Path(path) => future_assoc(&path.path),
+        _ => None,
+    }
+}
+
+/// `Future<Output = T>` 路径的 `Output` 关联类型。
+fn future_assoc(path: &syn::Path) -> Option<&syn::Type> {
+    let segment = path.segments.last()?;
+    if segment.ident != "Future" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    arguments.args.iter().find_map(|argument| match argument {
+        syn::GenericArgument::AssocType(assoc) if assoc.ident == "Output" => Some(&assoc.ty),
+        _ => None,
+    })
+}
+
+/// `()` 判据（见证的接收者）。
+fn is_unit_type(ty: &syn::Type) -> bool {
+    matches!(ty, syn::Type::Tuple(tuple) if tuple.elems.is_empty())
 }

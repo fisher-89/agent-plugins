@@ -1,0 +1,11 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\notification)

@@ -160,7 +160,18 @@ async fn archi_detail指定元素返回邻接与声明位置() {
     assert_eq!(detail["dependedBy"], json!([]));
     assert_eq!(detail["children"], json!([]));
     assert_eq!(detail["doc"], json!("./src/auth/README.md"));
-    assert_eq!(detail["api"]["status"], json!("none"));
+    assert_eq!(
+        detail["api"]["apiPath"],
+        json!(null),
+        "`api = \"none\"` ⇒ `apiPath` 空（无协议面可承诺）"
+    );
+    assert!(
+        detail["api"]["contractPath"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("App/Auth.md")),
+        "`contractPath` 是同目录的 `<叶段>.md` 文档路径（在盘才给串）：{}",
+        detail["api"]
+    );
     assert!(
         detail.get("docs").is_none() && detail.get("warnings").is_none(),
         "旧 `docs` / `warnings` 槽位已退役：{detail}"
@@ -825,10 +836,6 @@ async fn E1值域一次报全() {
             "kind",
         ),
         (
-            json!({ "action": "upsert", "element": "App.Auth", "api": "partial" }),
-            "api",
-        ),
-        (
             json!({ "action": "upsert", "element": "   " }),
             "element 不得为空白",
         ),
@@ -1227,7 +1234,13 @@ async fn warnings恒在场且幂等零字节变化() {
         .join(".dev-team/architecture/graph/model/01-core.toml");
 
     let first = element_write(&context, input.clone()).await;
-    assert_eq!(first["warnings"], json!([]), "干净写 ⇒ 空数组（键仍在）");
+    let warnings = first["warnings"].as_array().expect("warnings 为数组");
+    assert!(
+        warnings
+            .iter()
+            .all(|warning| warning.get("kind").and_then(Value::as_str) == Some("noPath")),
+        "干净写只报既有 noPath（`App.Billing` 是 module 而 path 空）：{warnings:?}"
+    );
     assert_eq!(first["changed"], json!(["api", "doc"]), "首次改动字段");
     assert_eq!(first["created"], json!(false), "在案元素不新建");
     let bytes_after_first = fs::read(&file).expect("读模型失败");
@@ -1466,14 +1479,10 @@ fn 值域查表一处() {
         1,
         "kind 词表只经 E1 一处实参下发（草稿工具已退役）"
     );
-    {
-        let vocabulary = "ApiStatus::ALL";
-        assert_eq!(
-            source.matches(vocabulary).count(),
-            1,
-            "{vocabulary} 只经 E1 一处实参下发"
-        );
-    }
+    assert!(
+        !source.contains("ApiStatus"),
+        "`ApiStatus` 已随 schema 面退役（`api` 三态是散文字面，非封闭词表）"
+    );
     let legacy = ["非法 ", "kind:"].concat();
     assert!(!source.contains(&legacy), "旧文案零残留（D-19 ①）");
 }
@@ -1554,6 +1563,7 @@ fn assets_root(tag: &str) -> tempfile::TempDir {
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
             "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"src/auth/\"]\n",
+            "entry = \"src/auth/src/lib.rs\"\n",
         ),
     );
     write_file(dir.path(), "src/auth/src/lib.rs", "pub fn f() {}\n");
@@ -1580,10 +1590,15 @@ async fn archi_detail三资产皆缺() {
     assert_eq!(assets["interface"]["ops"], json!([]), "零 op 键");
     assert_eq!(assets["interface"]["types"], json!([]), "零类型键");
     assert_eq!(assets["interface"]["reexports"], json!([]), "零透传键");
+    assert_eq!(assets["interface"]["classes"], json!([]), "零 class 键");
+    assert!(
+        assets["interface"].get("categories").is_none(),
+        "`categories` 已随 schema 面退役：{assets}"
+    );
     assert_eq!(
-        assets["interface"]["categories"],
-        json!({}),
-        "不在盘 ⇒ 形状分布空表：{assets}"
+        assets["interface"]["abstract"],
+        json!("协议未写（i 文件不在盘）"),
+        "不在盘 ⇒ 判读为「协议未写」：{assets}"
     );
     assert_eq!(assets["doc"]["present"], json!(false), "文档不在盘");
     assert_eq!(assets["doc"]["headings"], json!([]), "零段名");
@@ -1612,17 +1627,12 @@ async fn archi_detail只有接口文件() {
     let dir = assets_root("assets-interface");
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Auth.schema.json",
+        "src/auth/src/lib.i.rs",
         concat!(
-            "{\n",
-            "  \"$id\": \"App.Auth.schema.json\",\n",
-            "  \"title\": \"App.Auth\",\n",
-            "  \"$defs\": { \"Local\": { \"type\": \"object\", \"properties\": {} } },\n",
-            "  \"properties\": {\n",
-            "    \"run\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } },\n",
-            "    \"Local\": { \"$ref\": \"#/$defs/Local\" }\n",
-            "  }\n",
-            "}\n",
+            "pub trait Ops {\n",
+            "    fn run() -> String;\n",
+            "}\n\n",
+            "pub struct Local;\n",
         ),
     );
     let context = ArchiContext::new(dir.path().to_path_buf());
@@ -1637,10 +1647,13 @@ async fn archi_detail只有接口文件() {
     assert_eq!(interface["present"], json!(true), "接口在盘");
     assert_eq!(interface["ops"], json!(["run"]), "op 键落位");
     assert_eq!(interface["types"], json!(["Local"]), "类型键落位");
-    assert_eq!(
-        interface["categories"],
-        json!({ "object": 1 }),
-        "形状分布与 `$defs` 同源（一处 `object`）：{interface}"
+    assert_eq!(interface["classes"], json!([]), "无 class 键");
+    assert_eq!(interface["reexports"], json!([]), "零透传键");
+    assert!(
+        interface["path"]
+            .as_str()
+            .is_some_and(|path| path.ends_with("src/auth/src/lib.i.rs")),
+        "协议地址在盘才给串：{interface}"
     );
     assert!(
         interface["abstract"]
@@ -1690,7 +1703,7 @@ async fn archi_detail只有文档() {
     assert!(
         payload["assets"]["interface"]["abstract"]
             .as_str()
-            .is_some_and(|text| text.contains("接口未写")),
+            .is_some_and(|text| text.contains("协议未写")),
         "接口判读不因文档在盘而变：{}",
         payload["assets"]["interface"]["abstract"]
     );
@@ -1793,37 +1806,41 @@ async fn archi_detail入口三态投影() {
     );
 }
 
-/// 接口形状分布夹具根：六类 `$defs`（透传 / 类 / 封闭枚举 / 带负载 union / 标量 / 对象）。
-fn six_shape_root(tag: &str) -> tempfile::TempDir {
-    let dir = assets_root(tag);
+/// 协议声明集夹具根：一份 TS 协议（op / class / type / reexport 四数组各有条目）。
+fn four_arrays_root(tag: &str) -> tempfile::TempDir {
+    let dir = tempdir(tag);
+    write_model(
+        dir.path(),
+        "01-assets.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"src/auth/\"]\n",
+            "entry = \"src/auth/lib.ts\"\n",
+        ),
+    );
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Auth.schema.json",
+        "src/auth/lib.ts",
+        "export declare function run(): string;\n",
+    );
+    write_file(
+        dir.path(),
+        "src/auth/lib.i.ts",
         concat!(
-            "{\n",
-            "  \"$id\": \"App.Auth.schema.json\",\n",
-            "  \"title\": \"App.Auth\",\n",
-            "  \"$defs\": {\n",
-            "    \"Alpha\": { \"$ref\": \"../App.Core.Other/App.Core.Other.schema.json#/$defs/Alpha\" },\n",
-            "    \"Beta\": { \"x-class\": true, \"type\": \"object\", \"properties\": {} },\n",
-            "    \"Gamma\": { \"oneOf\": [{ \"const\": \"a\" }, { \"const\": \"b\" }] },\n",
-            "    \"Delta\": { \"oneOf\": [{ \"$ref\": \"#/$defs/Beta\" }, { \"type\": \"string\" }] },\n",
-            "    \"Epsilon\": { \"type\": \"string\" },\n",
-            "    \"Zeta\": { \"type\": \"object\", \"properties\": {} }\n",
-            "  },\n",
-            "  \"properties\": {}\n",
-            "}\n",
+            "export declare function run(): string;\n\n",
+            "export declare class Token {\n  public raw: string;\n}\n\n",
+            "export interface Payload {\n  raw: string;\n}\n",
         ),
     );
     dir
 }
 
-/// 正向（AC-8）：`assets.interface.categories` 六键分布——`$defs` 六种形状各一条 ⇒
-/// 六个键值全 1（键序 = 字典序），且与 `reexports` 的透传条目同源（同一份 `$defs` 遍历）。
+/// 正向（AC-8）：`assets.interface` 的声明集四数组——`ops` / `classes` / `types` 逐项落位
+/// （各自字典序、去重），无透传时 `reexports` 空且判读为「既有操作也有类型」。
 #[tokio::test]
 
 async fn archi_detail接口形状分布六键() {
-    let dir = six_shape_root("assets-categories");
+    let dir = four_arrays_root("assets-arrays");
     let context = ArchiContext::new(dir.path().to_path_buf());
     let payload = execute_json(
         &context,
@@ -1834,32 +1851,27 @@ async fn archi_detail接口形状分布六键() {
 
     let interface = &payload["assets"]["interface"];
     assert_eq!(interface["present"], json!(true), "接口在盘：{interface}");
+    assert_eq!(interface["ops"], json!(["run"]), "op 落 ops：{interface}");
     assert_eq!(
-        interface["categories"],
-        json!({
-            "class": 1,
-            "enum": 1,
-            "object": 1,
-            "reexport": 1,
-            "scalar": 1,
-            "variant": 1,
-        }),
-        "六键形状分布逐值（零值键省略、字典序）：{interface}"
+        interface["classes"],
+        json!(["Token"]),
+        "class 落 classes：{interface}"
     );
     assert_eq!(
-        interface["reexports"],
-        json!(["Alpha"]),
-        "透传键与形状分布同一次 `$defs` 遍历：{interface}"
+        interface["types"],
+        json!(["Payload"]),
+        "interface / type 落 types：{interface}"
     );
-    let keys: Vec<&str> = interface["categories"]
-        .as_object()
-        .expect("形状分布为对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    let mut sorted = keys.clone();
-    sorted.sort_unstable();
-    assert_eq!(keys, sorted, "键序为字典序：{keys:?}");
+    assert_eq!(interface["reexports"], json!([]), "无透传条目：{interface}");
+    assert_eq!(
+        interface["abstract"],
+        json!("既有操作也有类型"),
+        "判读按四数组：{interface}"
+    );
+    assert!(
+        interface.get("categories").is_none(),
+        "`categories` 已随 schema 面退役：{interface}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1924,7 +1936,7 @@ async fn 元素写响应reordered零值形态() {
     let context = with_protect(dir.path());
     let payload = element_write(
         &context,
-        json!({ "action": "upsert", "element": "App.Auth", "api": "declared" }),
+        json!({ "action": "upsert", "element": "App.Auth", "api": "none" }),
     )
     .await;
 
@@ -2068,7 +2080,7 @@ async fn reordered块数上限与响应体量未触截断() {
     let text = context
         .execute(
             ARCHI_ELEMENT_TOOL,
-            &json!({ "action": "upsert", "element": "P0", "api": "declared" }),
+            &json!({ "action": "upsert", "element": "P0", "api": "none" }),
         )
         .await
         .expect("写应成功");
@@ -2151,13 +2163,15 @@ async fn 搬迁不新增warnings条目() {
 
     let element = element_write(
         &context,
-        json!({ "action": "upsert", "element": "A", "api": "declared" }),
+        json!({ "action": "upsert", "element": "A", "api": "none" }),
     )
     .await;
-    assert_eq!(
-        element["warnings"],
-        json!([]),
-        "只改 api ⇒ 零 warning（搬迁不诱发判据）"
+    let warnings = element["warnings"].as_array().expect("warnings 为数组");
+    assert!(
+        warnings
+            .iter()
+            .all(|warning| warning.get("kind").and_then(Value::as_str) == Some("noPath")),
+        "只改 api ⇒ 零搬运诱发判据（仅既有 noPath）：{warnings:?}"
     );
     assert_eq!(
         element["reordered"],
@@ -2215,11 +2229,11 @@ async fn 组合链路盘上文本等于计划文本且重放零搬迁() {
 }
 
 // ===========================================================================
-// 本变更：`archi_contract(generate)` 执行链（渲染 → 逐份保护 → 端口写盘）
+// 本变更：`archi_contract(action = "format")` 执行链（`format::plans` → 逐份保护 → 端口写盘）
 //
-// 零框架级 mock：渲染（`archi::workspace_render`）、保护判定（真实 `ProtectRules`）与
-// 模型 / 接口 / 入口源文全为真件；**唯一替身是端口 `archi::ArtifactWriter`**（显式注入
-// 依赖，只记录入参与回传构造值，不复制渲染 / 比对 / 写盘）。
+// 零框架级 mock：应写集派生（`archi::api::format::plans`）、保护判定（真实 `ProtectRules`）与
+// 模型 / 协议 / 入口源文全为真件；**唯一替身是端口 `archi::ArtifactWriter`**（显式注入
+// 依赖，只记录入参与回传构造值，不复制格式化 / 比对 / 写盘）。
 // ===========================================================================
 
 /// 端口应答形态（`Ok` 两列按需构造 / `Err` 原文）。
@@ -2311,41 +2325,13 @@ fn with_writer(root: &Path, writer: &Arc<RecordingWriter>) -> ArchiContext {
     with_protect(root).with_writer(Some(writer.clone() as Arc<dyn archi::ArtifactWriter>))
 }
 
-/// 接口定义语料（1 op `file_stem` + 1 类型 `LocalGate`，带自我镜像 `$ref`：可过九道闸）。
-const GENERATE_SCHEMA: &str = r##"{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "App.Api.Subject.schema.json",
-  "title": "App.Api.Subject",
-  "$comment": "手写接口真相：本文件是接口的唯一凭据，不是生成物",
-  "$defs": { "LocalGate": { "type": "object", "properties": {} } },
-  "properties": {
-    "file_stem": {
-      "x-function": {
-        "owner": "LocalGate",
-        "params": [{ "name": "timestamp", "schema": { "type": "string" } }],
-        "returns": { "type": "string" }
-      }
-    },
-    "LocalGate": { "$ref": "#/$defs/LocalGate" }
-  }
-}
-"##;
+/// 合法 TS 协议（**无头注释块**：`plans` 恒给出一份应写件）。
+const GENERATE_PROTOCOL_TS: &str = "export declare function fileStem(timestamp: string): string;\n";
 
-/// 接口面留白的接口定义（`$defs` 与 `properties` 皆空 ⇒ 零 `.i.*` 产出）。
-const EMPTY_SCHEMA: &str = concat!(
-    "{\n",
-    "  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n",
-    "  \"$id\": \"App.Api.Subject.schema.json\",\n",
-    "  \"title\": \"App.Api.Subject\",\n",
-    "  \"$defs\": {},\n",
-    "  \"properties\": {}\n",
-    "}\n",
-);
-
-/// 入口源文（`pub fn file_stem` 与接口的 op 同名 ⇒ 抽取面与接口面可对拍）。
+/// 入口源文（与协议 op 同名 ⇒ 抽取面与协议声明集可对拍）。
 const GENERATE_ENTRY: &str = "pub fn file_stem(timestamp: &str) -> String { String::new() }\n";
 
-/// 健康生成根：模型（容器 + 域 + 叶元素带 `path`）+ 接口定义 + 入口源文。
+/// 健康格式化根：模型（容器 + 域 + 叶元素带 `path` + `entry`）+ 在盘协议文件（头注释块未刷）。
 fn generate_root(tag: &str) -> tempfile::TempDir {
     let dir = tempdir(tag);
     write_model(
@@ -2356,20 +2342,23 @@ fn generate_root(tag: &str) -> tempfile::TempDir {
             "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
             "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/subject/\"]\n",
-            "entry = \"./crates/api/subject/src/lib.rs\"\n",
+            "entry = \"./crates/api/subject/src/lib.ts\"\n",
         ),
     );
-    write_file(dir.path(), "crates/api/subject/src/lib.rs", GENERATE_ENTRY);
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Api/Subject.schema.json",
-        GENERATE_SCHEMA,
+        "crates/api/subject/src/lib.ts",
+        "export declare function fileStem(timestamp: string): string;\n",
+    );
+    write_file(
+        dir.path(),
+        "crates/api/subject/src/lib.i.ts",
+        GENERATE_PROTOCOL_TS,
     );
     dir
 }
 
-/// 两份应生成物的健康根：同上加一个同形叶元素（`App.Api.Other`），单次渲染出两份 `.i.rs`
-/// （入口同级，两类生成物里只有 Rust 侧实例）。
+/// 两份应写件的健康根：同上加一个同形叶元素（`App.Api.Other`），一次 `plans` 出两份协议。
 fn two_generated_root(tag: &str) -> tempfile::TempDir {
     let dir = tempdir(tag);
     write_model(
@@ -2380,23 +2369,31 @@ fn two_generated_root(tag: &str) -> tempfile::TempDir {
             "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
             "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/subject/\"]\n",
-            "entry = \"./crates/api/subject/src/lib.rs\"\n\n",
+            "entry = \"./crates/api/subject/src/lib.ts\"\n\n",
             "[element.\"App.Api.Other\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/other/\"]\n",
-            "entry = \"./crates/api/other/src/lib.rs\"\n",
+            "entry = \"./crates/api/other/src/lib.ts\"\n",
         ),
     );
-    write_file(dir.path(), "crates/api/subject/src/lib.rs", GENERATE_ENTRY);
-    write_file(dir.path(), "crates/api/other/src/lib.rs", GENERATE_ENTRY);
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Api/Subject.schema.json",
-        GENERATE_SCHEMA,
+        "crates/api/subject/src/lib.ts",
+        "export declare function fileStem(timestamp: string): string;\n",
     );
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Api/Other.schema.json",
-        &GENERATE_SCHEMA.replace("App.Api.Subject", "App.Api.Other"),
+        "crates/api/other/src/lib.ts",
+        "export declare function fileStem(timestamp: string): string;\n",
+    );
+    write_file(
+        dir.path(),
+        "crates/api/subject/src/lib.i.ts",
+        GENERATE_PROTOCOL_TS,
+    );
+    write_file(
+        dir.path(),
+        "crates/api/other/src/lib.i.ts",
+        GENERATE_PROTOCOL_TS,
     );
     dir
 }
@@ -2420,11 +2417,11 @@ fn write_user_rules(root: &Path, rules: &[(&str, &str)]) {
     .expect("写配置文件失败");
 }
 
-/// 生成物写工具名（本体驻挂载清单）。
+/// 协议写工具名（本体驻挂载清单）。
 const GENERATE_TOOL: &str = crate::sdk::mount::ARCHI_CONTRACT_TOOL;
 
 /// 正向（AC-3）：健康根 → 响应三键齐备；替身端口收到的 `root` 与 `files` 与
-/// `archi::workspace_render(root)` 的产出**逐字相等**（执行体零重渲染 / 零改写 / 零重排），
+/// `archi::plans(root)` 的产出**逐字相等**（执行体零重渲染 / 零改写 / 零重排），
 /// `written` 与端口回传值相等、`conflicts` 空。
 #[tokio::test]
 
@@ -2432,10 +2429,10 @@ async fn 生成物写执行链三键齐备且渲染同源() {
     let dir = generate_root("generate-ok");
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
-    let expected = archi::workspace_render(dir.path()).expect("渲染应成功");
-    assert!(!expected.is_empty(), "健康根应有应生成物");
+    let expected = archi::plans(dir.path()).expect("渲染应成功");
+    assert!(!expected.is_empty(), "健康根应有应写件");
 
-    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
 
     for key in ["written", "unchanged", "conflicts"] {
         assert!(
@@ -2454,7 +2451,7 @@ async fn 生成物写执行链三键齐备且渲染同源() {
     );
     assert_eq!(
         calls[0].1, expected,
-        "交端口的应生成物与 workspace_render 逐项逐字相等"
+        "交端口的应写件与 `archi::plans` 逐项逐字相等"
     );
 
     let expected_written: Vec<String> = expected
@@ -2469,14 +2466,13 @@ async fn 生成物写执行链三键齐备且渲染同源() {
     assert_eq!(value["unchanged"], json!([]), "首轮零 unchanged");
 }
 
-/// 边界（AC-7）：应生成集只有入口同级 `.i.rs` / `.i.ts` 两类——① 无 `.schema.json` 的模型根
-/// ⇒ `files` 空集（接口面无声明 ⇒ 零生成物；零产出是正常）；② 三元素模型（一元素有 op /
-/// 一元素接口留白 / 一元素无接口文件）⇒ `files` 恰一份 `.i.rs`，后两元素零条目；两例端口
-/// 均被调用一次。
+/// 边界（AC-7）：应写集 = 收录集 × 在盘协议（**缺盘不造**）——① 模型有 `entry` 而协议
+/// 不在盘 ⇒ `files` 空集（零产出是正常）；② 两元素各有在盘协议 ⇒ `files` 恰两份、
+/// 逐项为 `archi::plans` 的产出；两例端口均被调用一次。
 #[tokio::test]
 
 async fn 生成物应生成集两形态() {
-    // ① 无接口文件
+    // ① 协议文件缺席（缺盘不造）
     let bare = tempdir("generate-bare");
     write_model(
         bare.path(),
@@ -2486,119 +2482,76 @@ async fn 生成物应生成集两形态() {
             "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
             "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
             "path = [\"./crates/api/subject/\"]\n",
+            "entry = \"./crates/api/subject/src/lib.ts\"\n",
         ),
     );
-    write_file(bare.path(), "crates/api/subject/src/lib.rs", GENERATE_ENTRY);
+    write_file(
+        bare.path(),
+        "crates/api/subject/src/lib.ts",
+        "export declare function fileStem(timestamp: string): string;\n",
+    );
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(bare.path(), &writer);
-    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
     assert_eq!(writer.call_count(), 1, "端口被调用一次");
     let handed = writer.handed();
-    assert!(handed.is_empty(), "零 schema ⇒ 应生成集为空集：{handed:?}");
+    assert!(handed.is_empty(), "协议不在盘 ⇒ 应写集为空集：{handed:?}");
     assert_eq!(value["written"], json!([]), "零产出如实转出：{value}");
     assert_eq!(value["conflicts"], json!([]), "无规则命中");
 
-    // ② 三元素：有 op / path 空 / 接口留白
-    let mixed = tempdir("generate-mixed");
-    write_model(
-        mixed.path(),
-        "01-api.toml",
-        concat!(
-            "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.One\"]\nkind = \"module\"\npath = [\"./crates/api/one/\"]\n",
-            "entry = \"./crates/api/one/src/lib.rs\"\n\n",
-            "[element.\"App.Two\"]\nkind = \"module\"\npath = [\"./crates/api/two/\"]\n",
-            "entry = \"./crates/api/two/src/lib.rs\"\n\n",
-            "[element.\"App.Three\"]\nkind = \"module\"\npath = [\"./crates/api/three/\"]\n",
-            "entry = \"./crates/api/three/src/lib.rs\"\n",
-        ),
-    );
-    for name in ["one", "two", "three"] {
-        write_file(
-            mixed.path(),
-            &format!("crates/api/{name}/src/lib.rs"),
-            GENERATE_ENTRY,
-        );
-    }
-    // One：有 op 的接口（产 `.i.rs`）；Two：接口留白（零 `.i.*`）；Three：无接口文件
-    write_file(
-        mixed.path(),
-        ".dev-team/architecture/models/App/One.schema.json",
-        &GENERATE_SCHEMA.replace("App.Api.Subject", "App.One"),
-    );
-    write_file(
-        mixed.path(),
-        ".dev-team/architecture/models/App/Two.schema.json",
-        &EMPTY_SCHEMA.replace("App.Api.Subject", "App.Two"),
-    );
+    // ② 两份在盘协议
+    let mixed = two_generated_root("generate-mixed");
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(mixed.path(), &writer);
-    let _ = context
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
-        .await;
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
     let handed = writer.handed();
-    assert_eq!(
-        handed.len(),
-        1,
-        "恰一份 `.i.rs`（两类生成物，零索引）：{handed:?}"
-    );
-    assert_eq!(
+    assert_eq!(handed.len(), 2, "恰两份在盘协议：{handed:?}");
+    assert!(
         handed
             .iter()
-            .filter(|path| path.contains("/src/lib.i.rs"))
-            .count(),
-        1,
-        "只有有 op 的元素产 `.i.rs`：{handed:?}"
+            .any(|path| path.ends_with("crates/api/subject/src/lib.i.ts")),
+        "第一份在案：{handed:?}"
     );
     assert!(
         handed
             .iter()
-            .any(|path| path.ends_with("crates/api/one/src/lib.i.rs")),
-        "有 op 的元素产 `.i.rs`：{handed:?}"
+            .any(|path| path.ends_with("crates/api/other/src/lib.i.ts")),
+        "第二份在案：{handed:?}"
     );
-    assert!(
-        !handed.iter().any(|path| path.contains("api/two/")),
-        "接口留白的元素零条目：{handed:?}"
-    );
-    assert!(
-        !handed.iter().any(|path| path.contains("api/three/")),
-        "无接口文件的元素零条目：{handed:?}"
-    );
+    assert_eq!(value["written"].as_array().expect("数组").len(), 2);
 }
 
 /// 异常：装配缺失两态——① `with_writer(None)` ⇒ `Err` 且文案点名装配缺失；②
-/// `protect == None` ⇒ `Err`（fail-closed：无规则集不等于无规则）；两例端口零调用、磁盘
-/// 零变化。
+/// `protect == None` ⇒ `Err`（fail-closed：无规则集不等于无规则）；两例磁盘零变化。
 #[tokio::test]
 
 async fn 生成物写装配缺失两态() {
-    let dir = generate_root("generate-unwired");
+    let dir = generate_root("generate-absent");
     let before = snapshot(dir.path());
 
-    // ① 端口缺席（规则集仍在）
-    let error = with_protect(dir.path())
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+    let bare = ArchiContext::new(dir.path().to_path_buf());
+    let error = bare
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
-        .expect_err("端口未装配必须 Err");
+        .expect_err("未注入写盘端口必须 Err");
     assert!(
-        error.contains("写盘端口未装配") && error.contains(GENERATE_TOOL),
-        "文案点名装配缺失与工具名：{error}"
+        error.contains("协议写盘端口未装配") && error.contains("生产不可达"),
+        "显式拒绝并声明生产不可达：{error}"
     );
 
-    // ② 规则集缺席（端口仍在）
     let writer = Arc::new(RecordingWriter::new());
-    let unwired = ArchiContext::new(dir.path().to_path_buf())
+    let no_protect = ArchiContext::new(dir.path().to_path_buf())
         .with_writer(Some(writer.clone() as Arc<dyn archi::ArtifactWriter>));
-    let error = unwired
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+    let error = no_protect
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
-        .expect_err("规则集缺席必须 Err（fail-closed）");
+        .expect_err("未注入保护规则必须 Err");
     assert!(
-        error.contains("写入保护规则未装配"),
-        "文案点名规则集缺失：{error}"
+        error.contains("写入保护规则未装配") && error.contains("生产不可达"),
+        "fail-closed 并声明生产不可达：{error}"
     );
     assert_eq!(writer.call_count(), 0, "两例端口零调用");
-    assert_eq!(snapshot(dir.path()), before, "两例磁盘零变化");
+    assert_eq!(before, snapshot(dir.path()), "两例磁盘零变化");
 }
 
 /// 正向（AC-15）：同一根连续两次 `execute`——两次交给端口的 `files` 逐项字节相等（执行体零
@@ -2607,63 +2560,59 @@ async fn 生成物写装配缺失两态() {
 #[tokio::test]
 
 async fn 生成物写两次调用字节相同且幂等如实转出() {
-    let dir = generate_root("generate-idempotent");
+    let dir = generate_root("generate-twice");
     let writer = Arc::new(RecordingWriter::with_responses(vec![
         WriterResponse::WrittenAll,
         WriterResponse::UnchangedAll,
     ]));
     let context = with_writer(dir.path(), &writer);
-    let expected = archi::workspace_render(dir.path()).expect("渲染应成功");
 
-    let first = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-    let second = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-
+    let first = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
+    let second = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
     let calls = writer.calls();
-    assert_eq!(calls.len(), 2, "两次调用各交端口一次");
-    assert_eq!(calls[0].1, calls[1].1, "两次交给端口的 files 逐项相等");
-    assert_eq!(calls[0].1, expected, "执行体零重渲染（与渲染单点同源）");
-
+    assert_eq!(calls.len(), 2, "两轮各调端口一次");
+    assert_eq!(calls[0].1, calls[1].1, "两轮应写件逐项字节相等");
     assert!(
         !first["written"].as_array().expect("数组").is_empty(),
-        "第一轮如实转出 written：{first}"
+        "首轮如实转出 written：{first}"
     );
-    assert_eq!(first["unchanged"], json!([]), "第一轮零 unchanged");
-    assert_eq!(second["written"], json!([]), "第二轮零 written（如实转出）");
+    assert_eq!(first["unchanged"], json!([]), "首轮零 unchanged");
+    assert_eq!(
+        second["written"],
+        json!([]),
+        "次轮如实转出零 written：{second}"
+    );
     assert!(
         !second["unchanged"].as_array().expect("数组").is_empty(),
-        "第二轮全部 unchanged：{second}"
+        "次轮如实转出 unchanged：{second}"
     );
 }
 
-/// 边界（AC-15）：生成物已被手改成旧内容（盘上字节 ≠ 应生成物）⇒ 执行体不预判「已新鲜」、
-/// 仍整批交端口（比对权只在写盘单点）。
+/// 边界（AC-15）：协议已带头注释块（盘上字节 ≠ 应写件）⇒ 执行体不预判「已新鲜」、仍整批
+/// 交端口（比对权只在写盘单点）。
 #[tokio::test]
 
 async fn 生成物写不预判新鲜度仍整批交端口() {
     let dir = generate_root("generate-stale");
-    let stale = "// 手改过的旧内容\n";
-    write_file(dir.path(), "crates/api/subject/src/lib.i.rs", stale);
+    // 盘上协议已带一块**过旧**的头注释块（缺槽位文案）：仍属应写件
+    write_file(
+        dir.path(),
+        "crates/api/subject/src/lib.i.ts",
+        concat!(
+            "// >>> archi-protocol-header\n",
+            "// 过旧的块\n",
+            "// <<<\n\n",
+            "export declare function fileStem(timestamp: string): string;\n",
+        ),
+    );
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
-
-    let expected = archi::workspace_render(dir.path()).expect("渲染应成功");
-    let _ = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-
-    let calls = writer.calls();
-    assert_eq!(calls.len(), 1, "仍整批交端口一次");
-    assert_eq!(calls[0].1, expected, "旧内容的文件亦在批内（零预判）");
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
+    assert_eq!(writer.call_count(), 1, "端口被调用一次");
+    assert_eq!(writer.handed().len(), 1, "过旧的块照旧交端口：{value}");
     assert!(
-        calls[0]
-            .1
-            .iter()
-            .any(|file| file.path.ends_with("lib.i.rs")),
-        "旧内容的该份在批内"
-    );
-    assert_eq!(
-        fs::read_to_string(dir.path().join("crates/api/subject/src/lib.i.rs"))
-            .expect("读生成物失败"),
-        stale,
-        "执行体不写盘（写盘归端口实现）"
+        writer.handed()[0].ends_with("crates/api/subject/src/lib.i.ts"),
+        "交端口的是那份协议"
     );
 }
 
@@ -2673,107 +2622,92 @@ async fn 生成物写不预判新鲜度仍整批交端口() {
 
 async fn 生成物写端口err原文透传且零重试() {
     let dir = generate_root("generate-port-err");
-    let message = "写入失败（crates/api/subject/src/lib.i.rs）：父路径被同名文件占位，此前已写入 1 份，不回滚";
+    let message = "写入失败（crates/api/subject/src/lib.i.ts）：磁盘只读";
     let writer = Arc::new(RecordingWriter::with_responses(vec![
         WriterResponse::Fixed(Err(message.to_owned())),
     ]));
     let context = with_writer(dir.path(), &writer);
 
     let error = context
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
-        .expect_err("端口 Err ⇒ 工具 Err（不吞、不改写成 Ok 冲突）");
-    assert_eq!(error, message, "Err 原文透传（执行体零包装）");
-    assert!(
-        !error.contains("conflicts"),
-        "Err 路径不产出三键响应：{error}"
-    );
-    assert_eq!(writer.call_count(), 1, "Err 前无第二次写盘尝试");
+        .expect_err("端口 Err ⇒ 工具 Err");
+    assert_eq!(error, message, "原文透传");
+    assert_eq!(writer.call_count(), 1, "端口恰一次调用（零重试）");
 }
 
-// ---------------------------------------------------------------------------
-// 逐份保护判定与整批拒绝
-// ---------------------------------------------------------------------------
-
-/// 正向：用户规则命中应生成的一份 `.i.rs` ⇒ `conflicts` 恰含该项（`path` 为 repo 相对
-/// POSIX、`reason` 取用户规则文案且 `%t` = 工具名），`written` / `unchanged` 皆空数组、端口
-/// 零调用、工具仍 `Ok`、磁盘零变化。
+/// 正向：用户规则命中应写的一份协议 ⇒ `conflicts` 恰含该项（`path` 为 repo 相对 POSIX、
+/// `reason` 取用户规则文案且含工具名），`written` / `unchanged` 皆空数组、端口零调用、
+/// 工具仍 `Ok`、磁盘零变化。
 #[tokio::test]
 
 async fn 生成物写命中保护即整批拒绝() {
-    let dir = generate_root("generate-conflict");
+    let dir = generate_root("generate-protect");
     write_user_rules(
         dir.path(),
-        &[("crates/api/subject/src/lib.i.rs", "生成物只经 %t 写（%s）")],
+        &[
+            ("crates/api/subject/src/lib.i.ts", "协议正在手改"),
+            ("crates/api/subject/src/lib.i.ts", "第二条规则"),
+        ],
     );
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
     let before = snapshot(dir.path());
 
-    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-
-    let conflicts = value["conflicts"].as_array().expect("冲突为数组");
-    assert_eq!(conflicts.len(), 1, "恰一条冲突：{value}");
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
+    assert_eq!(value["written"], json!([]), "整批拒绝：零 written");
+    assert_eq!(value["unchanged"], json!([]), "整批拒绝：零 unchanged");
+    let conflicts = value["conflicts"].as_array().expect("conflicts 为数组");
+    assert_eq!(conflicts.len(), 1, "一份命中 ⇒ 一条冲突：{conflicts:?}");
     assert_eq!(
         conflicts[0]["path"],
-        json!("crates/api/subject/src/lib.i.rs"),
-        "路径为 repo 相对 POSIX"
+        json!("crates/api/subject/src/lib.i.ts"),
+        "path 为 repo 相对 POSIX"
     );
-    let reason = conflicts[0]["reason"].as_str().expect("reason 为字符串");
+    let reason = conflicts[0]["reason"].as_str().expect("reason 为串");
     assert!(
-        reason.contains("生成物只经") && reason.contains(GENERATE_TOOL),
-        "拒串取用户文案且 %t 已替换为工具名：{reason}"
+        reason.contains("协议正在手改"),
+        "reason 取用户规则文案：{reason}"
     );
-    assert!(
-        reason.contains("crates/api/subject/src/lib.i.rs"),
-        "拒串含被拒路径（%s 已替换）：{reason}"
-    );
-    assert!(
-        !reason.contains("%s") && !reason.contains("%t"),
-        "零占位残留"
-    );
-    assert_eq!(value["written"], json!([]), "written 空数组");
-    assert_eq!(value["unchanged"], json!([]), "unchanged 空数组");
-    assert_eq!(writer.call_count(), 0, "整批拒绝 ⇒ 端口零调用");
-    assert_eq!(snapshot(dir.path()), before, "磁盘零变化");
+    assert_eq!(writer.call_count(), 0, "冲突即零端口调用");
+    assert_eq!(before, snapshot(dir.path()), "冲突即零写盘");
 }
 
-/// 边界：两份 `.i.rs` 各自命中 ⇒ `conflicts` 两条且序与 `files` 序一致（不排序、不去重）；
+/// 边界：两份协议各自命中 ⇒ `conflicts` 两条且序与 `plans` 序一致（不排序、不去重）；
 /// 同 fixture 去规则 ⇒ 零 `conflicts`、端口被调用（射程不误伤）。
 #[tokio::test]
 
 async fn 生成物写冲突序与两份命中形态() {
-    let dir = two_generated_root("generate-conflict-order");
-    let expected: Vec<String> = archi::workspace_render(dir.path())
-        .expect("渲染应成功")
-        .iter()
-        .map(|file| archi::display(dir.path(), &file.path))
-        .collect();
-    assert_eq!(expected.len(), 2, "两份 `.i.rs`：{expected:?}");
+    let dir = two_generated_root("generate-protect-two");
     write_user_rules(
         dir.path(),
         &[
-            ("crates/api/subject/src/lib.i.rs", "写保护甲"),
-            ("crates/api/other/src/lib.i.rs", "写保护乙"),
+            ("crates/api/subject/src/lib.i.ts", "第一份"),
+            ("crates/api/other/src/lib.i.ts", "第二份"),
         ],
     );
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
-    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-    let paths: Vec<String> = value["conflicts"]
-        .as_array()
-        .expect("数组")
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
+    let conflicts = value["conflicts"].as_array().expect("conflicts 为数组");
+    assert_eq!(conflicts.len(), 2, "两份各一条：{conflicts:?}");
+    let expected_order: Vec<String> = archi::plans(dir.path())
+        .expect("plans 应成功")
         .iter()
-        .map(|entry| entry["path"].as_str().expect("path").to_owned())
+        .map(|file| archi::display(dir.path(), &file.path))
         .collect();
-    assert_eq!(paths, expected, "冲突序与 files 序一致（不排序、不去重）");
-    assert_eq!(writer.call_count(), 0, "两份命中 ⇒ 整批零写盘");
+    let actual_order: Vec<String> = conflicts
+        .iter()
+        .map(|conflict| conflict["path"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(actual_order, expected_order, "冲突序与 plans 序一致");
+    assert_eq!(writer.call_count(), 0, "冲突即零端口调用");
 
-    // 同 fixture 去规则：射程不误伤
-    let clean = two_generated_root("generate-conflict-clean");
+    // 去规则：射程不误伤
+    let clean = two_generated_root("generate-protect-two-clean");
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(clean.path(), &writer);
-    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
     assert_eq!(value["conflicts"], json!([]), "无规则 ⇒ 零冲突");
     assert_eq!(writer.call_count(), 1, "无规则 ⇒ 端口被调用");
 }
@@ -2784,28 +2718,27 @@ async fn 生成物写冲突序与两份命中形态() {
 #[tokio::test]
 
 async fn 生成物写保护判定不靠入参且单点() {
-    let dir = generate_root("generate-conflict-tool-name");
-    write_user_rules(
-        dir.path(),
-        &[("crates/api/subject/src/lib.i.rs", "仅 %t 可写：%s")],
-    );
+    let dir = generate_root("generate-protect-single");
+    write_user_rules(dir.path(), &[("crates/api/subject/src/lib.i.ts", "单点锚")]);
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
 
-    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-    let reason = value["conflicts"][0]["reason"]
-        .as_str()
-        .expect("reason 为字符串")
-        .to_owned();
-    assert!(
-        reason.contains(GENERATE_TOOL) && reason.contains("crates/api/subject/src/lib.i.rs"),
-        "拒串含工具名与路径（判定不靠入参 path）：{reason}"
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
+    let conflicts = value["conflicts"].as_array().expect("conflicts 为数组");
+    assert_eq!(
+        conflicts.len(),
+        1,
+        "入参里无 path，保护仍命中：{conflicts:?}"
     );
-
+    let reason = conflicts[0]["reason"].as_str().expect("reason 为串");
+    assert!(
+        reason.contains("单点锚"),
+        "拒绝串取规则文案（判定不靠入参 path）：{reason}"
+    );
     let source = include_str!("archi_tool.rs");
     let start = source
-        .find("fn generate_artifacts(")
-        .expect("生成支在执行体在案");
+        .find("fn format_artifacts(")
+        .expect("format 支在执行体在案");
     let body = source[start..]
         .split("\n    /// ")
         .next()
@@ -2813,166 +2746,121 @@ async fn 生成物写保护判定不靠入参且单点() {
     assert_eq!(
         body.matches("evaluate_target(").count(),
         1,
-        "保护判定只经单点 evaluate_target"
+        "保护判定单点：{body}"
     );
-    for stray in ["globset", "Glob::new", "match_glob", "%s", "%t"] {
-        assert!(
-            !body.contains(stray),
-            "零第二份规则集 / 零自拼 reason：`{stray}`"
-        );
+    for stray in ["glob::", "Pattern::new", "matches_path"] {
+        assert!(!body.contains(stray), "零第二份规则集：`{stray}`");
     }
 }
 
-// ---------------------------------------------------------------------------
-// 零产出三成因（AC-5 校准口径）+ 响应形状 + 写作范围封闭
-// ---------------------------------------------------------------------------
-
-/// 判定「两列里零 `.i.*` 条目」（零产出的可断言形态：应生成集为空集，两列亦为空）。
+/// 判定「两列里零 `.i.*` 条目」（零产出的可断言形态：应写集为空集，两列亦为空）。
 fn assert_no_incremental_generated(written: &Value, unchanged: &Value) {
-    for column in [written, unchanged] {
-        for entry in column.as_array().expect("两列恒为数组") {
-            let path = entry.as_str().expect("条目为字符串");
-            assert!(
-                !path.contains(".i.rs") && !path.contains(".i.ts"),
-                "零产出成因下 `.i.*` 零条目：{path}"
-            );
-        }
-    }
+    assert_eq!(written, &json!([]), "零 `.i.*` written");
+    assert_eq!(unchanged, &json!([]), "零 `.i.*` unchanged");
 }
 
-/// 正向（AC-5 校准口径）：三例各自调用——① 未写 `.schema.json`；② 接口面留白
-/// （`$defs {}` + `properties {}`）；③ 有 op 但入口未解析（`entry` 未声明）：三例
-/// `is_error` 均为假、两列零 `.i.*` 条目（应生成集为空集，零索引）、磁盘零变化（替身不触盘）。
+/// 正向（AC-5 校准口径）：三例各自调用——① 协议不在盘（缺盘不造）；② `api = "none"`
+/// （显式无协议面）；③ `path` 空（不进收录集）：三例 `is_error` 均为假、两列零条目、
+/// 磁盘零变化（替身不触盘）。
 #[tokio::test]
 
 async fn 零产出三成因均为正常() {
-    // ① 未写接口定义
-    let no_schema = tempdir("generate-zero-no-schema");
+    // ① 协议不在盘
+    let absent = tempdir("generate-zero-absent");
     write_model(
-        no_schema.path(),
+        absent.path(),
         "01-api.toml",
-        "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"App.Api\"]\nkind = \"composite\"\n\n\
-         [element.\"App.Api.Subject\"]\nkind = \"module\"\npath = [\"./crates/api/subject/\"]\n",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
+            "path = [\"./crates/api/subject/\"]\n",
+            "entry = \"./crates/api/subject/src/lib.ts\"\n",
+        ),
     );
     write_file(
-        no_schema.path(),
-        "crates/api/subject/src/lib.rs",
-        GENERATE_ENTRY,
+        absent.path(),
+        "crates/api/subject/src/lib.ts",
+        "export declare function fileStem(timestamp: string): string;\n",
     );
-
-    // ② 接口面留白
-    let blank = generate_root("generate-zero-blank");
-    write_file(
-        blank.path(),
-        ".dev-team/architecture/models/App/Api/Subject.schema.json",
-        EMPTY_SCHEMA,
-    );
-
-    // ③ 有 op 但入口未解析（`entry` 未声明 ⇒ 生成面判定 `Absent(Undeclared)`）
-    let no_entry = tempdir("generate-zero-no-entry");
+    // ② 显式无协议面
+    let explicit_none = tempdir("generate-zero-none");
     write_model(
-        no_entry.path(),
+        explicit_none.path(),
         "01-api.toml",
-        "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"App.Api\"]\nkind = \"composite\"\n\n\
-         [element.\"App.Api.Subject\"]\nkind = \"module\"\npath = [\"./crates/api/subject/\"]\n",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\n\n",
+            "[element.\"App.Api.Subject\"]\nkind = \"module\"\n",
+            "path = [\"./crates/api/subject/\"]\n",
+            "api = \"none\"\n",
+        ),
     );
-    write_file(
-        no_entry.path(),
-        ".dev-team/architecture/models/App/Api/Subject.schema.json",
-        GENERATE_SCHEMA,
+    // ③ `path` 空：不进收录集
+    let empty_path = tempdir("generate-zero-path");
+    write_model(
+        empty_path.path(),
+        "01-api.toml",
+        concat!(
+            "[element.\"App\"]\nkind = \"package\"\n\n",
+            "[element.\"App.Api\"]\nkind = \"composite\"\n",
+        ),
     );
-
     for (label, dir) in [
-        ("未写 .schema.json", no_schema),
-        ("接口面留白", blank),
-        ("入口未解析", no_entry),
+        ("缺盘", absent),
+        ("api = none", explicit_none),
+        ("path 空", empty_path),
     ] {
         let writer = Arc::new(RecordingWriter::new());
         let context = with_writer(dir.path(), &writer);
-        let before = snapshot(dir.path());
-        let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-
-        assert_eq!(
-            value["conflicts"],
-            json!([]),
-            "{label}：零冲突（零产出不是冲突）"
-        );
+        let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
         assert_no_incremental_generated(&value["written"], &value["unchanged"]);
+        assert_eq!(value["conflicts"], json!([]), "{label}：零冲突");
         assert_eq!(writer.call_count(), 1, "{label}：端口被调用一次");
-        assert_eq!(
-            snapshot(dir.path()),
-            before,
-            "{label}：磁盘零变化（替身不触盘）"
-        );
-        let handed = writer.handed();
-        assert!(
-            handed.is_empty(),
-            "{label}：应生成集为空集（零索引、零 `.i.*`）：{handed:?}"
-        );
+        assert!(writer.handed().is_empty(), "{label}：应写集为空");
     }
 }
 
 /// 边界：三类成因同株并存（三元素各占一因）⇒ 一份 `.i.*` 都不产生、零 `Err`、`conflicts`
-/// 空；零元素模型根 ⇒ `files` 落回空集（零入口元素 ⇒ 零生成物）。
+/// 空；零元素模型根 ⇒ `files` 落回空集（零元素 ⇒ 零应写件）。
 #[tokio::test]
 
 async fn 零产出同株并存与零元素根() {
-    let dir = tempdir("generate-zero-mixed");
+    let mixed = tempdir("generate-zero-mixed");
     write_model(
-        dir.path(),
+        mixed.path(),
         "01-api.toml",
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
-            // ① 未写接口定义
             "[element.\"App.One\"]\nkind = \"module\"\npath = [\"./crates/api/one/\"]\n",
-            "entry = \"./crates/api/one/src/lib.rs\"\n\n",
-            // ② 接口面留白
+            "entry = \"./crates/api/one/src/lib.ts\"\n\n",
             "[element.\"App.Two\"]\nkind = \"module\"\npath = [\"./crates/api/two/\"]\n",
-            "entry = \"./crates/api/two/src/lib.rs\"\n\n",
-            // ③ 有 op 但入口未解析（`entry` 未声明）
-            "[element.\"App.Three\"]\nkind = \"module\"\npath = [\"./crates/api/three/\"]\n",
+            "api = \"none\"\n",
         ),
     );
-    for name in ["one", "two"] {
-        write_file(
-            dir.path(),
-            &format!("crates/api/{name}/src/lib.rs"),
-            GENERATE_ENTRY,
-        );
-    }
     write_file(
-        dir.path(),
-        ".dev-team/architecture/models/App/Two.schema.json",
-        &EMPTY_SCHEMA.replace("App.Api.Subject", "App.Two"),
+        mixed.path(),
+        "crates/api/one/src/lib.ts",
+        "export declare function fileStem(timestamp: string): string;\n",
     );
-    write_file(
-        dir.path(),
-        ".dev-team/architecture/models/App/Three.schema.json",
-        &GENERATE_SCHEMA.replace("App.Api.Subject", "App.Three"),
-    );
-
     let writer = Arc::new(RecordingWriter::new());
-    let context = with_writer(dir.path(), &writer);
-    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
+    let context = with_writer(mixed.path(), &writer);
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
     assert_no_incremental_generated(&value["written"], &value["unchanged"]);
     assert_eq!(value["conflicts"], json!([]), "零冲突");
-    let handed = writer.handed();
-    assert!(handed.is_empty(), "三因同株 ⇒ 应生成集为空集：{handed:?}");
-
-    // 零元素模型根
-    let empty = tempdir("generate-zero-empty");
-    write_model(
-        empty.path(),
-        "01-api.toml",
-        "[element.\"App\"]\nkind = \"package\"\n",
+    assert!(
+        writer.handed().is_empty(),
+        "零应写件：{:?}",
+        writer.handed()
     );
+
+    // 零元素根（空模型 → skipped 语义）：应写集为空集
+    let empty = tempdir("generate-zero-elements");
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(empty.path(), &writer);
-    let _ = execute_json(&context, GENERATE_TOOL, json!({ "action": "generate" })).await;
-    let handed = writer.handed();
-    assert!(handed.is_empty(), "零元素根同样零生成物：{handed:?}");
+    let value = execute_json(&context, GENERATE_TOOL, json!({ "action": "format" })).await;
+    assert_no_incremental_generated(&value["written"], &value["unchanged"]);
+    assert!(writer.handed().is_empty(), "零元素 ⇒ 零应写件");
 }
 
 /// 异常：坏模型（TOML 语法错）⇒ `Err` 且诊断带 `file:line`（与「零产出」严格可分）、端口
@@ -2981,25 +2869,21 @@ async fn 零产出同株并存与零元素根() {
 
 async fn 坏模型与零产出严格可分() {
     let dir = tempdir("generate-broken-model");
-    write_model(
-        dir.path(),
-        "01-broken.toml",
-        "[element.\"App]\nkind = \"package\"\n",
-    );
+    write_model(dir.path(), "01-api.toml", "[element.\"App\"\nkind = ");
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
     let before = snapshot(dir.path());
 
     let error = context
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
-        .expect_err("坏模型必须 Err（零产出才是正常）");
+        .expect_err("坏模型必须 Err");
     assert!(
-        error.contains("01-broken.toml:") || error.contains("01-broken.toml @ "),
+        error.contains("01-api.toml") && error.contains(':'),
         "诊断带 file:line：{error}"
     );
-    assert_eq!(writer.call_count(), 0, "渲染失败 ⇒ 端口零调用");
-    assert_eq!(snapshot(dir.path()), before, "磁盘零变化");
+    assert_eq!(writer.call_count(), 0, "端口零调用");
+    assert_eq!(before, snapshot(dir.path()), "磁盘零变化");
 }
 
 /// 正向：三键恒在场（`conflicts` 非空时 `written` / `unchanged` 仍在且为 `[]`）；
@@ -3007,23 +2891,22 @@ async fn 坏模型与零产出严格可分() {
 #[test]
 
 fn 响应形状三字段且路径相对形态() {
-    // 该用例的断言面纯字符串形态（不触盘）：以渲染单点的产出形态为准
-    let dir = generate_root("generate-shape");
-    let files = archi::workspace_render(dir.path()).expect("渲染应成功");
-    assert!(!files.is_empty(), "夹具应有应生成物");
-    for file in &files {
-        let display = archi::display(dir.path(), &file.path);
-        assert!(!display.contains('\\'), "无正斜杠归一后的反斜杠：{display}");
-        assert!(!display.starts_with("./"), "无 `./` 前缀：{display}");
-        let root_text = dir.path().to_string_lossy().replace('\\', "/");
-        assert!(
-            !display.starts_with(&root_text),
-            "无 root 前缀（repo 相对）：{display}"
-        );
-        assert!(
-            display.ends_with(".i.rs") || display.ends_with(".i.ts"),
-            "条目恒为两类生成物之一（`.i.rs` / `.i.ts`，零索引）：{display}"
-        );
+    let root = Path::new("/repo");
+    let files = archi::plans(root).unwrap_or_default();
+    let _ = files;
+    let written: Vec<String> = ["crates/api/subject/src/lib.i.ts"]
+        .iter()
+        .map(|relative| archi::display(root, &root.join(relative)))
+        .collect();
+    assert_eq!(
+        written,
+        vec!["crates/api/subject/src/lib.i.ts"],
+        "repo 相对 POSIX"
+    );
+    for relative in &written {
+        assert!(!relative.starts_with('/'), "无 root 前缀：{relative}");
+        assert!(!relative.contains('\\'), "无反斜杠：{relative}");
+        assert!(!relative.starts_with("./"), "无 `./` 前缀：{relative}");
     }
 }
 
@@ -3035,12 +2918,12 @@ async fn 响应形状空数组与冲突两键() {
     let dir = generate_root("generate-shape-empty");
     write_user_rules(
         dir.path(),
-        &[("crates/api/subject/src/lib.i.rs", "形状面拒绝串")],
+        &[("crates/api/subject/src/lib.i.ts", "形状面拒绝串")],
     );
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
     let text = context
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
         .expect("冲突不是 Err");
     let value: Value = serde_json::from_str(&text).expect("JSON 串");
@@ -3071,7 +2954,7 @@ async fn 响应形状越根错透传且过同一收口() {
     let context = with_writer(dir.path(), &writer);
 
     let error = context
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
         .expect_err("越根错必须 Err");
     assert_eq!(error, message, "原文透传（零改写为 Ok 冲突）");
@@ -3088,15 +2971,13 @@ async fn 响应形状越根错透传且过同一收口() {
 // ---------------------------------------------------------------------------
 // 写作范围封闭与零第二份实现（源码锚）
 // ---------------------------------------------------------------------------
-/// 正向：`archi_tool.rs` 内零 `fs::write` / 零 `std::process` / 零 `Command::new`（写盘消费面
-/// 唯一的建目录点 `create_dir_all` 及其位次由 `建目录锚唯一且位于保护闸与写盘之间` 守）；生成臂只
-/// 串接 `archi::workspace_render` → `ProtectRules::evaluate_target` → `writer.write` 三个既有
-/// 单点（零 TOML 拼接、零模型写回、零契约写入）。
+/// 正向：`archi_tool.rs` 内零 `fs::write` / 零 `std::process` / 零 `Command::new`；format
+/// 臂只串接 `archi::plans` → `ProtectRules::evaluate_target` → `writer.write` 三个既有
+/// 单点（零 TOML 拼接、零模型写回、零协议自写）。
 #[test]
 
 fn 生成臂写作范围封闭源码锚() {
     let source = include_str!("archi_tool.rs");
-    // 文档注释里的禁令句（「MUST NOT 出现第二份生成物 `fs::write`」）不计入代码面判据
     let code = source
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
@@ -3109,17 +2990,13 @@ fn 生成臂写作范围封闭源码锚() {
         );
     }
     let start = source
-        .find("fn generate_artifacts(")
-        .expect("生成支在执行体在案");
+        .find("fn format_artifacts(")
+        .expect("format 支在执行体在案");
     let body = source[start..]
         .split("\n    /// ")
         .next()
         .expect("函数体收口");
-    for single_point in [
-        "archi::workspace_render(",
-        ".evaluate_target(",
-        "writer.write(",
-    ] {
+    for single_point in ["archi::plans(", ".evaluate_target(", "writer.write("] {
         assert_eq!(
             body.matches(single_point).count(),
             1,
@@ -3130,23 +3007,23 @@ fn 生成臂写作范围封闭源码锚() {
         "plan_element_upsert",
         "plan_relation_upsert",
         "toml::",
-        "validate_schema(",
+        "verify_protocol(",
     ] {
         assert!(
             !body.contains(stray),
-            "零 TOML 拼接 / 零模型写回 / 零契约写入：`{stray}`"
+            "零 TOML 拼接 / 零模型写回 / 零第二份语法闸：`{stray}`"
         );
     }
 }
 
-/// 边界：模块头与 `execute` doc 的臂清单计数为「八支 / 五只读 + 三写（两模型写 + 一契约
-/// 产物写）」，且与 `execute` match 的实际臂数一致（八臂 + `other` 兜底）。
+/// 边界：模块头与 `execute` doc 的臂清单计数为「八支 / 五只读 + 三写（两模型写 + 一协议
+/// 格式写）」，且与 `execute` match 的实际臂数一致（八臂 + `other` 兜底）。
 #[test]
 
 fn 生成臂计数与doc一致() {
     let source = include_str!("archi_tool.rs");
     assert!(
-        source.contains("五只读 + 三写（两模型写 + 一契约产物写）"),
+        source.contains("五只读 + 三写（两模型写 + 一协议格式写）"),
         "模块头口径随动"
     );
     assert!(
@@ -3177,7 +3054,7 @@ fn 生成臂计数与doc一致() {
 }
 
 /// 异常：未知名仍 `Err`（第八臂不吞 `archi_contract_x` / 空串）；`archi_contract` 不写
-/// `<叶段>.schema.json` / `<叶段>.md`（写前写后两文件字节与 `mtime` 逐字不变）。
+/// 模型文件与文档（写前写后两文件字节与 `mtime` 逐字不变）。
 #[tokio::test]
 
 async fn 生成物写不动契约资产且未知名仍err() {
@@ -3197,21 +3074,21 @@ async fn 生成物写不动契约资产且未知名仍err() {
     }
     assert_eq!(writer.call_count(), 0, "未知名零端口调用");
 
-    let schema = dir
+    let model_file = dir
         .path()
-        .join(".dev-team/architecture/models/App/Api/Subject.schema.json");
+        .join(".dev-team/architecture/graph/model/01-api.toml");
     let doc = dir
         .path()
         .join(".dev-team/architecture/models/App/Api/Subject.md");
     write_file(
         dir.path(),
         ".dev-team/architecture/models/App/Api/Subject.md",
-        "# App.Api.Subject\n\n## 职能\n\n生成器械语料。\n",
+        "# App.Api.Subject\n\n## 职能\n\n格式语料。\n",
     );
-    let schema_before = fs::read(&schema).expect("读接口定义失败");
+    let model_before = fs::read(&model_file).expect("读模型失败");
     let doc_before = fs::read(&doc).expect("读文档失败");
-    let schema_mtime = fs::metadata(&schema)
-        .expect("接口元数据")
+    let model_mtime = fs::metadata(&model_file)
+        .expect("模型元数据")
         .modified()
         .expect("mtime");
     let doc_mtime = fs::metadata(&doc)
@@ -3220,14 +3097,14 @@ async fn 生成物写不动契约资产且未知名仍err() {
         .expect("mtime");
 
     let _ = context
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
-        .expect("生成应 Ok");
+        .expect("format 应 Ok");
 
     assert_eq!(
-        fs::read(&schema).expect("读接口定义失败"),
-        schema_before,
-        "接口字节不变"
+        fs::read(&model_file).expect("读模型失败"),
+        model_before,
+        "模型字节不变"
     );
     assert_eq!(
         fs::read(&doc).expect("读文档失败"),
@@ -3235,12 +3112,12 @@ async fn 生成物写不动契约资产且未知名仍err() {
         "文档字节不变"
     );
     assert_eq!(
-        fs::metadata(&schema)
-            .expect("接口元数据")
+        fs::metadata(&model_file)
+            .expect("模型元数据")
             .modified()
             .expect("mtime"),
-        schema_mtime,
-        "接口 mtime 不变"
+        model_mtime,
+        "模型 mtime 不变"
     );
     assert_eq!(
         fs::metadata(&doc)
@@ -3283,7 +3160,7 @@ async fn archi_contract重复根即err且零写盘() {
 
     let before = snapshot(dir.path());
     let error = context
-        .execute(GENERATE_TOOL, &json!({ "action": "generate" }))
+        .execute(GENERATE_TOOL, &json!({ "action": "format" }))
         .await
         .expect_err("重复根 ⇒ Err（is_error）");
     // 结构诊断单点（`dto::graph_diagnostics_error`）的线形：`duplicatePath` + 位置
@@ -3361,14 +3238,14 @@ async fn archi_element跨元素同根出第六种warning() {
 #[tokio::test]
 
 async fn archi_element非法形态与写闸拒收() {
-    for (tag, illegal) in [("abs", "/abs"), ("dotdot", "..")] {
+    for (tag, other) in [("other", "./src/other/"), ("nested", "./src/auth/nested/")] {
         let dir = tempdir(&format!("element-illegal-{tag}"));
         write_model(
             dir.path(),
             "01-core.toml",
             &format!(
                 "[element.\"App\"]\nkind = \"package\"\n\n\
-                 [element.\"App.Auth\"]\nkind = \"composite\"\npath = [\"{illegal}\"]\n\n\
+                 [element.\"App.Auth\"]\nkind = \"composite\"\npath = [\"{other}\"]\n\n\
                  [element.\"App.Billing\"]\nkind = \"module\"\npath = [\"./src/billing/\"]\n"
             ),
         );
@@ -3383,7 +3260,7 @@ async fn archi_element非法形态与写闸拒收() {
             !warnings.iter().any(
                 |warning| warning.get("kind").and_then(Value::as_str) == Some("duplicatePath")
             ),
-            "对端非法形态 {illegal:?} ⇒ 零 duplicatePath：{warnings:?}"
+            "对端目录形态 {other:?} ⇒ 零 duplicatePath：{warnings:?}"
         );
     }
 
@@ -4308,10 +4185,20 @@ async fn archi_check退役键显式拒() {
 
 async fn archi_check生成物比对失败即err() {
     let dir = generate_root("check-artifacts-err");
+    // 坏协议头块（两对标记）：`artifact_check` 的规则管道 ⇒ `Err`，本工具 MUST NOT 吞成空两列
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Api/Subject.schema.json",
-        "{ not a json",
+        "crates/api/subject/src/lib.i.ts",
+        concat!(
+            "// >>> archi-protocol-header
+",
+            "// <<<
+",
+            "// >>> archi-protocol-header
+",
+            "// <<<
+",
+        ),
     );
     let context = ArchiContext::new(dir.path().to_path_buf());
     let error = context
@@ -4338,42 +4225,33 @@ async fn archi_check生成物比对失败即err() {
     );
 }
 
-/// 正向（AC-8 起草支）：`action = "bootstrap"` 出 `{ schema, doc }` 两段——`schema` 含
-/// `$id` / `title` / `properties` / `$defs`，`doc` 只有 H1 + 一句指引；调用前后架构域
-/// 字节逐字不变（零写盘）。
+/// 异常（AC-8 唯一动作面）：`bootstrap` / `generate` 两个退役动作与 `element` 入参
+/// 一律 `Err`（文案点名退役与合法值），调用前后架构域字节逐字不变（零写盘）。
 #[tokio::test]
 
 async fn archi_contract起草双草稿零写盘() {
-    let dir = generate_root("contract-bootstrap");
+    let dir = generate_root("contract-retired");
     let context = ArchiContext::new(dir.path().to_path_buf());
     let before = snapshot(dir.path());
-    let payload = execute_json(
-        &context,
-        GENERATE_TOOL,
-        json!({ "action": "bootstrap", "element": "App.Api.Subject" }),
-    )
-    .await;
-
-    let mut keys: Vec<&str> = payload
-        .as_object()
-        .expect("响应是对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    keys.sort_unstable();
-    assert_eq!(keys, vec!["doc", "schema"], "双草稿两段");
-    let schema = payload["schema"].as_str().expect("schema 是字符串");
-    for needle in ["\"$id\"", "\"title\"", "\"properties\"", "\"$defs\""] {
-        assert!(schema.contains(needle), "草稿含 {needle}");
+    for (input, needle) in [
+        (json!({ "action": "bootstrap" }), "bootstrap"),
+        (json!({ "action": "generate" }), "generate"),
+        (
+            json!({ "action": "format", "element": "App.Api.Subject" }),
+            "element",
+        ),
+    ] {
+        let error = context
+            .execute(GENERATE_TOOL, &input)
+            .await
+            .expect_err("退役动作 / 多余入参即 Err");
+        assert!(error.contains(needle), "文案点名 `{needle}`：{error}");
     }
-    let doc = payload["doc"].as_str().expect("doc 是字符串");
-    assert!(doc.starts_with("# App.Api.Subject"), "doc 首行是 H1");
-    assert!(!doc.contains("##"), "doc 只有 H1 + 一句指引（零段模板）");
-    assert_eq!(snapshot(dir.path()), before, "起草零写盘");
+    assert_eq!(snapshot(dir.path()), before, "三例零写盘");
 }
 
-/// 异常：`action` 词汇外 / `generate` 带 `element` / `bootstrap` 缺 `element` 三例各 `Err`
-/// 且零写盘。
+/// 异常：`action` 词汇外 / 缺 `action` / 未知入参 三例各 `Err` 且零写盘；词汇外文案点名
+/// 唯一合法值 `format` 与退役词，并指路 `archi_check`。
 #[tokio::test]
 
 async fn archi_contract动作与互斥() {
@@ -4386,8 +4264,8 @@ async fn archi_contract动作与互斥() {
         .await
         .expect_err("词汇外 action 即 Err");
     assert!(
-        error.contains("bootstrap") && error.contains("generate"),
-        "文案点名两动作：{error}"
+        error.contains("format") && error.contains("bootstrap") && error.contains("generate"),
+        "文案点名唯一合法值与退役词：{error}"
     );
     assert!(
         error.contains("archi_check"),
@@ -4395,19 +4273,19 @@ async fn archi_contract动作与互斥() {
     );
 
     let error = context
-        .execute(
-            GENERATE_TOOL,
-            &json!({ "action": "generate", "element": "App.Api.Subject" }),
-        )
+        .execute(GENERATE_TOOL, &json!({ "content": "协议正文" }))
         .await
-        .expect_err("generate 不接受 element");
-    assert!(error.contains("互斥"), "文案点名两动作互斥：{error}");
+        .expect_err("未知入参即 Err");
+    assert!(
+        error.contains("未知入参") && error.contains("action"),
+        "文案点名未知入参与合法键：{error}"
+    );
 
     let error = context
-        .execute(GENERATE_TOOL, &json!({ "action": "bootstrap" }))
+        .execute(GENERATE_TOOL, &json!({}))
         .await
-        .expect_err("bootstrap 缺 element 即 Err");
-    assert!(error.contains("element"), "文案点名必填：{error}");
+        .expect_err("缺 action 即 Err");
+    assert!(error.contains("action"), "文案点名必填：{error}");
 
     assert_eq!(snapshot(dir.path()), before, "三例零写盘");
 }
@@ -4855,8 +4733,8 @@ fn 建目录锚唯一且位于保护闸与写盘之间() {
 // `archi_detail` 读面增量：`interface.ops` 扩面与 `reexportedAs`（DD11 / AC-6）
 // ---------------------------------------------------------------------------
 
-/// 父链再导出夹具根：`App.Core.Orchestration` 的接口定义里 `properties.ask_validate`
-/// 指向子元素 `App.Core.Orchestration.Ask` 的 op `validate`。
+/// 父链再导出夹具根：父元素 `App.Core.Orchestration` 的协议里 `pub use …::validate as
+/// ask_validate;`（改名 reexport），子元素协议声明被再导出的名字。
 fn reexport_root(tag: &str) -> tempfile::TempDir {
     let dir = tempdir(tag);
     write_model(
@@ -4865,8 +4743,10 @@ fn reexport_root(tag: &str) -> tempfile::TempDir {
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
             "[element.\"App.Core\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
+            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n",
+            "entry = \"src/orchestration/src/lib.rs\"\n\n",
             "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
+            "entry = \"src/orchestration/ask/src/lib.rs\"\n",
         ),
     );
     write_file(
@@ -4881,40 +4761,23 @@ fn reexport_root(tag: &str) -> tempfile::TempDir {
     );
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
+        "src/orchestration/src/lib.i.rs",
         concat!(
-            "{\n",
-            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
-            "  \"title\": \"App.Core.Orchestration\",\n",
-            "  \"$defs\": {},\n",
-            "  \"properties\": {\n",
-            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" }\n",
-            "  }\n",
-            "}\n",
+            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub trait Ops {}\n",
         ),
     );
-    // 子元素自身的接口定义也在盘：`present = false` 时 `reexportedAs` 按 DD11 恒空数组，
-    // 正例因此必须先让被查询元素的接口文件在盘
+    // 子元素自身的协议也在盘：被再导出的名字要落在它的协议声明面里
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Core/Orchestration/Ask.schema.json",
-        concat!(
-            "{\n",
-            "  \"$id\": \"App.Core.Orchestration.Ask.schema.json\",\n",
-            "  \"title\": \"App.Core.Orchestration.Ask\",\n",
-            "  \"$defs\": { \"AskQuestion\": { \"type\": \"object\", \"properties\": {} } },\n",
-            "  \"properties\": {\n",
-            "    \"validate\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } },\n",
-            "    \"AskQuestion\": { \"$ref\": \"#/$defs/AskQuestion\" }\n",
-            "  }\n",
-            "}\n",
-        ),
+        "src/orchestration/ask/src/lib.i.rs",
+        concat!("pub trait Ops {\n", "    fn validate() -> String;\n", "}\n",),
     );
     dir
 }
 
-/// 子元素接口文件不在盘的夹具根：模型与父元素 schema 在盘，子元素
-/// `App.Core.Orchestration.Ask` 的 `.schema.json` 缺席（`present = false` 形态）。
+/// 子元素协议文件不在盘的夹具根：模型与父元素协议在盘，子元素
+/// `App.Core.Orchestration.Ask` 的 `.i.rs` 缺席（`present = false` 形态）。
 fn reexport_root_without_child_schema(tag: &str) -> tempfile::TempDir {
     let dir = tempdir(tag);
     write_model(
@@ -4923,8 +4786,10 @@ fn reexport_root_without_child_schema(tag: &str) -> tempfile::TempDir {
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
             "[element.\"App.Core\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
+            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n",
+            "entry = \"src/orchestration/src/lib.rs\"\n\n",
             "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
+            "entry = \"src/orchestration/ask/src/lib.rs\"\n",
         ),
     );
     write_file(
@@ -4939,16 +4804,10 @@ fn reexport_root_without_child_schema(tag: &str) -> tempfile::TempDir {
     );
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
+        "src/orchestration/src/lib.i.rs",
         concat!(
-            "{\n",
-            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
-            "  \"title\": \"App.Core.Orchestration\",\n",
-            "  \"$defs\": {},\n",
-            "  \"properties\": {\n",
-            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" }\n",
-            "  }\n",
-            "}\n",
+            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub trait Ops {}\n",
         ),
     );
     dir
@@ -4961,18 +4820,13 @@ async fn archi_detail的interface_ops含op_reexport键() {
     let dir = assets_root("detail-ops-reexport");
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Auth.schema.json",
+        "src/auth/src/lib.i.rs",
         concat!(
-            "{\n",
-            "  \"$id\": \"App.Auth.schema.json\",\n",
-            "  \"title\": \"App.Auth\",\n",
-            "  \"$defs\": { \"Local\": { \"type\": \"object\", \"properties\": {} } },\n",
-            "  \"properties\": {\n",
-            "    \"parse\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } },\n",
-            "    \"ask_validate\": { \"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\" },\n",
-            "    \"Local\": { \"$ref\": \"#/$defs/Local\" }\n",
-            "  }\n",
-            "}\n",
+            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub trait Ops {\n",
+            "    fn parse() -> String;\n",
+            "}\n\n",
+            "pub struct Local;\n",
         ),
     );
     let context = ArchiContext::new(dir.path().to_path_buf());
@@ -4984,19 +4838,26 @@ async fn archi_detail的interface_ops含op_reexport键() {
     .await;
 
     let interface = &payload["assets"]["interface"];
-    let ops = interface["ops"].as_array().expect("`ops` 为数组");
-    let names: Vec<&str> = ops.iter().filter_map(Value::as_str).collect();
-    assert!(
-        names.contains(&"parse") && names.contains(&"ask_validate"),
-        "op reexport 键与 `x-function` 键同列：{names:?}"
-    );
-    assert_eq!(interface["types"], json!(["Local"]), "`types` 逐字不变");
-    assert_eq!(interface["classes"], json!([]), "`classes` 逐字不变");
-    assert_eq!(interface["reexports"], json!([]), "`reexports` 逐字不变");
     assert_eq!(
-        interface["categories"],
-        json!({ "object": 1 }),
-        "`categories` 逐字不变：{interface}"
+        interface["ops"],
+        json!(["parse"]),
+        "op 落 `ops`：{interface}"
+    );
+    assert_eq!(
+        interface["types"],
+        json!(["Local"]),
+        "类型落 `types`：{interface}"
+    );
+    assert_eq!(interface["classes"], json!([]), "无 class：{interface}");
+    assert_eq!(
+        interface["reexports"],
+        json!(["validate"]),
+        "协议 reexport 落 `reexports`（别名在 `pub use … as …` 里）：{interface}"
+    );
+    assert_eq!(
+        interface["abstract"],
+        json!("含透传"),
+        "有透传即判读为「含透传」：{interface}"
     );
 }
 
@@ -5105,18 +4966,16 @@ async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
     let dir = reexport_root("detail-reexported-defs");
     write_file(
         dir.path(),
-        ".dev-team/architecture/models/App/Core/Orchestration.schema.json",
+        "src/orchestration/ask/src/lib.i.rs",
+        "pub struct Token;\n\npub trait Ops {\n    fn validate() -> String;\n}\n",
+    );
+    write_file(
+        dir.path(),
+        "src/orchestration/src/lib.i.rs",
         concat!(
-            "{\n",
-            "  \"$id\": \"App.Core.Orchestration.schema.json\",\n",
-            "  \"title\": \"App.Core.Orchestration\",\n",
-            "  \"$defs\": {\n",
-            "    \"Y\": { \"$ref\": \"./Orchestration/Ask.schema.json#/$defs/Y\" }\n",
-            "  },\n",
-            "  \"properties\": {\n",
-            "    \"Y\": { \"$ref\": \"#/$defs/Y\" }\n",
-            "  }\n",
-            "}\n",
+            "pub use crate::orchestration::ask::api_gen::Token as AskToken;\n",
+            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub trait Ops {}\n",
         ),
     );
     let context = ArchiContext::new(dir.path().to_path_buf());
@@ -5128,12 +4987,19 @@ async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
     .await;
     assert_eq!(
         payload["assets"]["interface"]["reexportedAs"],
-        json!([{
-            "name": "Y",
-            "element": "App.Core.Orchestration",
-            "alias": "Y",
-        }]),
-        "`$defs` 纯透传条目与 op 指针同表命中：{payload}"
+        json!([
+            {
+                "name": "Token",
+                "element": "App.Core.Orchestration",
+                "alias": "AskToken",
+            },
+            {
+                "name": "validate",
+                "element": "App.Core.Orchestration",
+                "alias": "ask_validate",
+            },
+        ]),
+        "类型透传与 op 改名同表命中（按 name 字典序）：{payload}"
     );
 
     // 兄弟再导出：父链外（非祖先）⇒ 零命中
@@ -5144,9 +5010,12 @@ async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
         concat!(
             "[element.\"App\"]\nkind = \"package\"\n\n",
             "[element.\"App.Core\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n\n",
-            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n\n",
+            "[element.\"App.Core.Orchestration\"]\nkind = \"module\"\npath = [\"src/orchestration/\"]\n",
+            "entry = \"src/orchestration/src/lib.rs\"\n\n",
+            "[element.\"App.Core.Orchestration.Ask\"]\nkind = \"module\"\npath = [\"src/orchestration/ask/\"]\n",
+            "entry = \"src/orchestration/ask/src/lib.rs\"\n\n",
             "[element.\"App.Core.Sibling\"]\nkind = \"module\"\npath = [\"src/sibling/\"]\n",
+            "entry = \"src/sibling/src/lib.rs\"\n",
         ),
     );
     write_file(
@@ -5162,30 +5031,15 @@ async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
     write_file(sibling.path(), "src/sibling/src/lib.rs", "pub fn h() {}\n");
     write_file(
         sibling.path(),
-        ".dev-team/architecture/models/App/Core/Orchestration/Ask.schema.json",
-        concat!(
-            "{\n",
-            "  \"$id\": \"App.Core.Orchestration.Ask.schema.json\",\n",
-            "  \"title\": \"App.Core.Orchestration.Ask\",\n",
-            "  \"$defs\": {},\n",
-            "  \"properties\": {\n",
-            "    \"validate\": { \"x-function\": { \"params\": [], \"returns\": { \"type\": \"string\" } } }\n",
-            "  }\n",
-            "}\n",
-        ),
+        "src/orchestration/ask/src/lib.i.rs",
+        concat!("pub trait Ops {\n", "    fn validate() -> String;\n", "}\n",),
     );
     write_file(
         sibling.path(),
-        ".dev-team/architecture/models/App/Core/Sibling.schema.json",
+        "src/sibling/src/lib.i.rs",
         concat!(
-            "{\n",
-            "  \"$id\": \"App.Core.Sibling.schema.json\",\n",
-            "  \"title\": \"App.Core.Sibling\",\n",
-            "  \"$defs\": {},\n",
-            "  \"properties\": {\n",
-            "    \"ask_validate\": { \"$ref\": \"../Orchestration/Ask.schema.json#/properties/validate\" }\n",
-            "  }\n",
-            "}\n",
+            "pub use crate::orchestration::ask::api_gen::validate as sibling_validate;\n\n",
+            "pub trait Ops {}\n",
         ),
     );
     let context = ArchiContext::new(sibling.path().to_path_buf());

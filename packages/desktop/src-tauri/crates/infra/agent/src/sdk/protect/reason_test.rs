@@ -389,7 +389,7 @@ const CONTRACT_PATH: &str = "/repo/archi/models/App/Auth.schema.json";
 const CONTRACT_TOOL: &str = "edit";
 
 /// 正向（AC-7）：以中性路径与工具名展开后四要素逐个在场——① 事实串（相位锁 + 路径原文 +
-/// 工具名）；② 政策（接口定义与模块文档在本会话相位不可写）；③ **三条出路**；④ 不得绕过。
+/// 工具名）；② 政策（架构契约资产在本会话相位不可写）；③ **三条出路**；④ 不得绕过。
 #[test]
 fn 契约锁模板四要素齐备() {
     let text = reason::deny_reason(&contract_reason(), CONTRACT_PATH, CONTRACT_TOOL);
@@ -400,10 +400,7 @@ fn 契约锁模板四要素齐备() {
     assert!(text.contains(CONTRACT_TOOL), "工具名替换到位：{text}");
 
     // ② 政策
-    for piece in [
-        "接口定义（.schema.json）与模块文档（.md）",
-        "在本会话相位不可写",
-    ] {
+    for piece in ["架构契约资产（模块文档 .md）", "在本会话相位不可写"] {
         assert!(text.contains(piece), "政策句含 `{piece}`：{text}");
     }
 

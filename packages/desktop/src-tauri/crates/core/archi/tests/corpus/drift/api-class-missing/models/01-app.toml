@@ -1,9 +1,9 @@
-# 契约判据语料：公共 class 缺实现 → `apiMissing` 非空金样。
+# 协议判据语料：协议声明 `build` 而实现无 → `apiUnfulfilled` 一条（error 档：元素有代码）
+# ⇒ `status = errors`。
 #
-# 契约声明顶层内联 class `Widget`（构造 + 静态 + 方法）；代码只有生成的 struct 占位，
-# 没有 `impl WidgetProtocol for Widget` → `apiMissing` 一条。契约在案且元素有代码
-# ⇒ error 档纳管进 `status`（errors）。成员 / 签名由编译器（E0046 / E0053）判，
-# 判据面只验实现存在。
+# 协议 `src/mod/mod.i.rs` 在盘且已接线（`#[path] mod api_gen`）并有见证（`impl Ops for ()`）
+# ⇒ `protocolUnlinked` 零条；`App.Mod` 的派生文档（`contracts/App/Mod.md`）在盘 ⇒
+# `docMissing` 零条。交集 = 恰一条 `apiUnfulfilled`。
 #
 # `App` 为容器元素（`path = []`）——容器天然无入口，故不进 `apiEntryMissing`。
 [element."App"]

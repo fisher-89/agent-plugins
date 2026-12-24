@@ -6516,10 +6516,10 @@ async fn archive_preflight执行根越界_探测不读域外且出线原值() {
 }
 
 // ---------------------------------------------------------------------------
-// 契约生成臂（AC-6）：装配缝在位 / 缺席显式 Err / 零审计行 / Err 原样上抛
+// 协议格式整理臂（AC-6）：装配缝在位 / 缺席显式 Err / 零审计行 / Err 原样上抛
 // ---------------------------------------------------------------------------
 
-/// 记录 `(root, cancel)` 并吐出预录产出的假契约生成 runner。
+/// 记录 `(root, cancel)` 并吐出预录产出的假协议格式 runner。
 struct FakeGenerateRunner {
     calls: Mutex<Vec<(String, foundation::cancel::CancelFlag)>>,
     result: Result<ArtifactGenerateOutcome, String>,
@@ -6644,12 +6644,16 @@ async fn 契约生成臂装配缺席显式err且不静默成功() {
         })
         .await
         .expect_err("装配缺席 MUST 显式 Err（不静默成功）");
-    for needle in ["契约生成 runner 未装配", "ArtifactGenerateRunner"] {
+    for needle in ["协议格式 runner 未装配", "ArtifactGenerateRunner"] {
         assert!(
             error.contains(needle),
             "错误文案点名装配缺失「{needle}」：{error}"
         );
     }
+    assert!(
+        !error.contains("契约生成"),
+        "旧文案「契约生成 runner 未装配」零命中：{error}"
+    );
     assert!(
         db.store
             .list_steps(CHANGE_ID, Some("run-api-absent"))

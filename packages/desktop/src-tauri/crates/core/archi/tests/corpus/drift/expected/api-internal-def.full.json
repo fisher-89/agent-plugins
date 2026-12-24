@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-internal-def",
-  "modelHash": "sha256:43747a376b028e6c73e467f9749852053962293affc789f42437b5fdcc7bef25",
+  "modelHash": "sha256:6d20773f61717a9737834834fb014e114ee00784b6ea7af25dac9c8fc4ba34fb",
   "model": {
     "elements": 3,
     "relations": 1,
@@ -15,25 +15,11 @@
         "to": null,
         "message": "元素 App 未声明 path（不参与归属；依赖提取会把它视作无主）",
         "occurrences": []
-      },
-      {
-        "kind": "apiWithoutPath",
-        "from": "App",
-        "to": null,
-        "message": "元素 App（kind = package）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 `.dev-team/architecture/models/App.schema.json` 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
-        "occurrences": [
-          {
-            "file": ".dev-team/architecture/models/App.schema.json",
-            "line": 0,
-            "specifier": null,
-            "typeOnly": false
-          }
-        ]
       }
     ]
   },
   "scan": {
-    "scannedFiles": 2,
+    "scannedFiles": 3,
     "excluded": [],
     "unmatchedFiles": [],
     "matched": [
@@ -46,6 +32,7 @@
       {
         "element": "App.Mod",
         "files": [
+          "src/mod/mod.i.ts",
           "src/mod/mod.ts"
         ]
       }
@@ -53,7 +40,22 @@
     "unresolved": []
   },
   "errors": [],
-  "warnings": [],
+  "warnings": [
+    {
+      "kind": "unfulfilledDeclaration",
+      "from": "App.Consumer",
+      "to": "App.Mod",
+      "message": "声明未兑现（提示档）：App.Consumer → App.Mod——依赖事实取不到（元素 App.Consumer 在本次扫描里零跨元素 import 事实）；本判据只看得见扫描事实，缺证据 MUST NOT 被读成缺实现",
+      "occurrences": []
+    },
+    {
+      "kind": "unusedDeclaration",
+      "from": "App.Consumer",
+      "to": "App.Mod",
+      "message": "声明没用（提示档）：App.Consumer → App.Mod 的 apis 中 Hidden 未出现在扫描事实里——依赖事实取不到（元素 App.Consumer 在本次扫描里零跨元素 import 事实）",
+      "occurrences": []
+    }
+  ],
   "suppressed": [],
   "apiFindings": [
     {
@@ -61,7 +63,15 @@
       "category": "relation",
       "element": "App.Consumer",
       "target": "App.Mod",
-      "message": "关系 App.Consumer → App.Mod 的 `apis` 名单 `Hidden` 不在目标元素接口协议的公共导出面（`properties` 键）——先在目标接口导出，或改引公共导出名",
+      "message": "关系 App.Consumer → App.Mod 的 `apis` 名单 `Hidden` 不在目标元素的协议声明集（`pub trait Ops` 方法 / `pub` 类型 / 协议 reexport）——先在目标协议声明，或改引已声明的名字",
+      "occurrences": []
+    },
+    {
+      "kind": "protocolUnlinked",
+      "category": "protocol",
+      "element": "App.Mod",
+      "target": null,
+      "message": "元素 App.Mod 的协议 src/mod/mod.i.ts 缺见证（S2）：Rust 写 `impl Ops for ()`（转发 `super::…`）；TS 写 `<名> satisfies typeof apiGen.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
       "occurrences": []
     }
   ],

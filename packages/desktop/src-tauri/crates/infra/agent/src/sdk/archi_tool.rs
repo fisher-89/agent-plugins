@@ -1,22 +1,22 @@
-//! 架构工具执行体：五只读 + 三写（两模型写 + 一契约产物写）。
+//! 架构工具执行体：五只读 + 三写（两模型写 + 一协议格式写）。
 //!
 //! 只读面：`archi_detail`（定位：纯 FQN，三份资产一次给全）、`archi_search`（发现：三 scope）、
 //! `archi_resolve`（坐标：文件 / 目录 / 集合 → 归属 · 区域 · 资产在盘 · 缺口 · 邻居汇总组）、
 //! `archi_trace`（拓扑：多跳 / 最短路 / 子树聚合 / 元素对边事实）与 `archi_check`（判定：问题 +
-//! 位置 + 原因，含三类生成物差异）。
+//! 位置 + 原因，含两列对账：`unformatted` / `orphaned`）。
 //!
 //! 写面：`archi_element`（元素 upsert / delete，可内联出边）、`archi_relation`（单条关系
-//! upsert / delete）与 `archi_contract`（契约产物两阶段：`bootstrap` 起草 / `generate` 渲染
+//! upsert / delete）与 `archi_contract`（协议格式整理：`format` 唯一动作
 //! 写盘）。两模型写的落盘链固定为「E1 入参解析与硬闸 → E2 结构诊断前置 → `plan_*`（零写盘）
 //! → 目标文件过 `ProtectRules` → `write_atomic` 落盘 → 三通道响应装配」，任一前置失败即零落盘。
 //! 写面 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（`path` 形态 / `kind × path` 基数 /
 //! `apis` / `types` 值面全归 parser 与 `archi::edit` 的自证链）。
 //!
-//! 契约产物写面：`archi_contract(action = "generate")` 串接三个既有单点——
-//! `archi::workspace_render`（渲染，纯读）→ 逐份 `ProtectRules::evaluate_target`（同一规则集，
+//! 协议写面：`archi_contract(action = "format")` 串接三个既有单点——
+//! `archi::plans`（规则管道，纯读）→ 逐份 `ProtectRules::evaluate_target`（同一规则集，
 //! 任一份命中即整批零写盘）→ `archi::ArtifactWriter` 端口（壳层注入的唯一实现委托
-//! `write_artifacts` 写盘单点）。执行体 MUST NOT 重实现渲染、比对或写盘，MUST NOT 出现第二份
-//! 生成物 `fs::write`。
+//! `write_artifacts` 写盘单点）。执行体 MUST NOT 重实现格式化、比对或写盘，MUST NOT 出现第二份
+//! 协议 `fs::write`。
 //!
 //! 八支共用同一 per-turn 上下文（组合根铸造，轮 root = 会话 cwd；change 会话即 worktree），
 //! 经 `LoopTurn` 携带。响应经 `archi::dto` / `archi::resolve` / `archi::trace_*` /
@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use archi::dto::{ApiStatus, ElementKind, SearchScope};
+use archi::dto::{ElementKind, SearchScope};
 use archi::edit::{ElementSpec, RelationSpec, WriteAction, WriteOutcome};
 use serde_json::Value;
 
@@ -42,12 +42,12 @@ use crate::sdk::{atomic, tools};
 /// `archi_trace` 的动作词表（工具面的封闭四值；领域面是四个独立 op）。
 const TRACE_ACTIONS: [&str; 4] = ["expand", "path", "subtree", "edge"];
 
-/// 架构工具执行上下文（per-turn 铸造：轮 root + 写入保护规则 + 生成物写盘端口）。
+/// 架构工具执行上下文（per-turn 铸造：轮 root + 写入保护规则 + 协议写盘端口）。
 pub(crate) struct ArchiContext {
     root: PathBuf,
-    /// 写入保护规则（写臂在落点解析后判定、契约产物臂在写盘前逐份判定；读臂零消费）
+    /// 写入保护规则（写臂在落点解析后判定、协议写盘臂在写盘前逐份判定；读臂零消费）
     protect: Option<ProtectRules>,
-    /// 生成物写盘端口（`archi_contract(generate)` 的唯一写盘通路；读臂零消费）
+    /// 协议写盘端口（`archi_contract(action = "format")` 的唯一写盘通路；读臂零消费）
     writer: Option<Arc<dyn archi::ArtifactWriter>>,
 }
 
@@ -76,7 +76,7 @@ impl ArchiContext {
         }
     }
 
-    /// 接线生成物写盘端口（与 `with_protect` 同型：同一处装配、同一次铸造）。
+    /// 接线协议写盘端口（与 `with_protect` 同型：同一处装配、同一次铸造）。
     pub(crate) fn with_writer(self, writer: Option<Arc<dyn archi::ArtifactWriter>>) -> Self {
         Self { writer, ..self }
     }
@@ -359,22 +359,19 @@ impl ArchiContext {
             cancel: foundation::cancel::CancelFlag::never(),
         })
         .map_err(|error| error.message())?;
-        // 生成物比对与 IPC `archi_api_check` 同源；它失败即本工具 `Err`
-        // （MUST NOT `.ok()` 吞成空三列——那会把「比对坏了」说成「三列都干净」）
-        let artifacts = archi::api::artifact_check(&self.root).map_err(|error| error.message())?;
+        // 两列对账与 IPC `archi_api_check` 同源；它失败即本工具 `Err`
+        // （MUST NOT `.ok()` 吞成空两列——那会把「对账坏了」说成「两列都干净」）
+        let artifacts = archi::artifact_check(&self.root).map_err(|error| error.message())?;
         let scope =
             (!elements.is_empty() || !files.is_empty()).then_some(CheckScope { elements, files });
         Ok(check_problems(&report, &artifacts, scope.as_ref()))
     }
 
-    /// `archi_contract`：两阶段（`bootstrap` 起草 / `generate` 渲染写盘）。
+    /// `archi_contract`：唯一动作 `format`（按 TOML 收录集刷规则管道到在盘协议文件）。
     ///
-    /// - `bootstrap`：`element` 必填，出**双草稿** `{ schema, doc }`（零写盘；形态归
-    ///   `desktop-archi-api`）。
-    /// - `generate`：渲染（纯读）→ 逐份过同一 `ProtectRules` → 端口委托写盘。三步任一步失败
-    ///   即零写盘；端口 / `protect` 缺席即 `Err`（装配缺失，生产不可达）。任一份命中保护即
-    ///   整批零写盘、冲突进 `conflicts`（工具仍 `Ok`：冲突要 agent 转告用户处置）；零产出是
-    ///   正常（`render_all` 对无 schema / 接口面留白 / 入口未解析的元素一律跳过）。
+    /// 三步任一步失败即零写盘；端口 / `protect` 缺席即 `Err`（装配缺失，生产不可达）。
+    /// 任一份命中保护即整批零写盘、冲突进 `conflicts`（工具仍 `Ok`：冲突要 agent 转告用户
+    /// 处置）；**缺盘不造**、**孤儿不动**、零产出是正常。
     fn contract_payload(&self, input: &Value) -> Result<Value, String> {
         let object = input
             .as_object()
@@ -382,11 +379,11 @@ impl ArchiContext {
         let unknown: Vec<&str> = object
             .keys()
             .map(String::as_str)
-            .filter(|key| !matches!(*key, "action" | "element"))
+            .filter(|key| *key != "action")
             .collect();
         if !unknown.is_empty() {
             return Err(format!(
-                "未知入参 {}（合法键：action / element）",
+                "未知入参 {}（合法键：action）",
                 unknown.join(" / ")
             ));
         }
@@ -395,49 +392,24 @@ impl ArchiContext {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|action| !action.is_empty())
-            .ok_or_else(|| "入参缺失: action（合法值：bootstrap / generate）".to_owned())?;
-        let element = object
-            .get("element")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|element| !element.is_empty());
+            .ok_or_else(|| "入参缺失: action（合法值：format）".to_owned())?;
         match action {
-
-            "bootstrap" => {
-                let element = element.ok_or_else(|| {
-                    "入参缺失: element（bootstrap 必填：元素 FQN）".to_owned()
-                })?;
-                let drafts = archi::api::bootstrap(&self.root, element)
-                    .map_err(|error| error.message())?;
-                Ok(serde_json::json!({
-                    "schema": drafts.schema,
-                    "doc": drafts.doc,
-                }))
-            }
-            "generate" => {
-                if element.is_some() {
-                    return Err(
-                        "generate 不接受 element（root 取本会话 cwd）——两动作互斥：bootstrap 要 element、generate 不要"
-                            .to_owned(),
-                    );
-                }
-                self.generate_artifacts()
-            }
+            "format" => self.format_artifacts(),
             other => Err(format!(
-                "未知 action: {other}（合法值：bootstrap / generate；要读判据与生成物差异用 archi_check）"
+                "未知 action: {other}（合法值：format——`bootstrap` / `generate` 已退役；要读判据与孤儿用 archi_check）"
             )),
         }
     }
 
-    /// `generate` 支：渲染 → 逐份保护 → 端口写盘（三步任一失败即零写盘）。
-    fn generate_artifacts(&self) -> Result<Value, String> {
+    /// `format` 支：`format::plans` → 逐份保护 → 端口写盘（三步任一失败即零写盘）。
+    fn format_artifacts(&self) -> Result<Value, String> {
         let writer = self.writer.as_deref().ok_or_else(|| {
             format!(
-                "生成物写盘端口未装配（{} 仅在装配侧接线后可用；生产不可达）",
+                "协议写盘端口未装配（{} 仅在装配侧接线后可用；生产不可达）",
                 tools::ARCHI_CONTRACT_TOOL
             )
         })?;
-        let files = archi::workspace_render(&self.root).map_err(|error| error.message())?;
+        let files = archi::plans(&self.root).map_err(|error| error.message())?;
         let rules = self.protect.as_ref().ok_or_else(|| {
             format!(
                 "写入保护规则未装配（{} 仅在装配侧接线后可用；生产不可达）",
@@ -579,7 +551,7 @@ struct ElementWriteInput {
     action: WriteAction,
     element: String,
     kind: Option<ElementKind>,
-    api: Option<ApiStatus>,
+    api: Option<Option<String>>,
     entry: Option<Option<String>>,
     path: Option<Vec<String>>,
     doc: Option<Option<String>>,
@@ -610,11 +582,12 @@ impl ElementWriteInput {
             ElementKind::as_str,
             &mut problems,
         );
-        let api = optional_domain(
+        // `api` 三态（省略 / `null` 清键 / `"none"` ∨ 单个 repo 相对源文件路径）——散文字面，
+        // 非封闭词表
+        let api = optional_nullable_text(
             object.get("api"),
             "api",
-            &ApiStatus::ALL,
-            ApiStatus::as_str,
+            WRITE_LIMITS.pointer,
             &mut problems,
         );
         let entry = optional_nullable_text(
@@ -679,7 +652,7 @@ impl ElementWriteInput {
         ElementSpec {
             fqn: self.element.clone(),
             kind: self.kind,
-            api: self.api,
+            api: self.api.clone(),
             entry: self.entry.clone(),
             path: self.path.clone(),
             doc: self.doc.clone(),

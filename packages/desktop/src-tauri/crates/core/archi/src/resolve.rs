@@ -5,15 +5,15 @@
 //! 文件落在哪、邻居汇总组是谁」——是 proposal 锁范围与「文件 → 模块」的原语。
 //!
 //! 边界四条：
-//! 1. **零解析、零扫代码、零 walk**：不读 schema 内容、不读 doc 正文、不遍历目录树
+//! 1. **零解析、零扫代码、零 walk**：不读协议正文、不读 doc 正文、不遍历目录树
 //!    （`region` 是纯前缀比较；`includeFiles` 才读 `path` 下的源文件清单）；
 //! 2. **判据全部复用既有单点**：归属走 [`OwnerIndex::owner_match`]、`entry` 三态走
 //!    [`crate::api::paths::entry_state`]、范围包含走 [`crate::api::paths::range_covers`]、
 //!    `path` 基数走 [`ElementKind::requires_path`]——本模块只拼投影，MUST NOT 写第二份
 //!    「什么算缺」；
 //! 3. **只出事实不出政策**：`gaps` 是事实数组，零相位政策位；
-//! 4. **响应类型由契约拥有**：`Resolve*` / `Region*` 一族是 `$defs` 生成的 struct（见
-//!    `lib.i.rs`），本文件只填值，MUST NOT 另写同名类型；`entry` 走镜像 [`ResolveEntry`]
+//! 4. **响应类型由协议拥有**：`Resolve*` / `Region*` 一族是协议文件（`lib.i.rs`）声明的
+//!    struct，本文件只填值，MUST NOT 另写同名类型；`entry` 走镜像 [`ResolveEntry`]
 //!    （wire 与 `ArchiResolvedEntry` 逐字相同，映射在本文件）。
 //!
 //! 上限与截断单点在本文件：输入超限置 `truncated = true` 并保留计数位，MUST NOT 交给
@@ -133,14 +133,12 @@ pub fn resolve(root: &str, input: ResolveInput) -> Result<ResolveReport, String>
         paths: Vec::new(),
         entries: Vec::new(),
         docs: Vec::new(),
-        schemas: Vec::new(),
-        generated: Vec::new(),
+        protocols: Vec::new(),
     };
     let mut asset_files = ResolveAssetFiles {
         model: Vec::new(),
         doc: Vec::new(),
-        schema: Vec::new(),
-        generated: Vec::new(),
+        protocol: Vec::new(),
     };
     for fqn in &selected {
         let Some(element) = by_fqn.get(fqn.as_str()) else {
@@ -154,8 +152,7 @@ pub fn resolve(root: &str, input: ResolveInput) -> Result<ResolveReport, String>
                 "path" => gaps.paths.push(fqn.clone()),
                 "entry" => gaps.entries.push(fqn.clone()),
                 "doc" => gaps.docs.push(fqn.clone()),
-                "schema" => gaps.schemas.push(fqn.clone()),
-                "generated" => gaps.generated.push(fqn.clone()),
+                "protocol" => gaps.protocols.push(fqn.clone()),
                 _ => {}
             }
         }
@@ -282,14 +279,9 @@ fn element_facts(
     if assets.applicable && !assets.doc.present {
         element_gaps.push("doc".to_owned());
     }
-    if assets.applicable
-        && matches!(element.api, crate::dto::ApiStatus::Declared)
-        && !assets.schema.present
-    {
-        element_gaps.push("schema".to_owned());
-    }
-    if entry_usable && !assets.generated.present {
-        element_gaps.push("generated".to_owned());
+    // 有协议地址（非 `api = "none"` / 派生得出）而协议不在盘 ⇒ 缺口一条
+    if assets.applicable && paths::api_rel(element).is_some() && !assets.protocol.present {
+        element_gaps.push("protocol".to_owned());
     }
     // 邻域走整棵子树的汇总组（与 `archi_detail` / IPC `rollup` 同源）；上限切的是组数
     let rollup = crate::graph::subtree_rollup(graph.model(), &element.fqn);
@@ -364,39 +356,18 @@ fn asset_facts(root: &Path, element: &ArchiElement) -> ResolveAssets {
                 path: None,
                 present: false,
             },
-            schema: ResolveAsset {
-                path: None,
-                present: false,
-            },
-            generated: ResolveAsset {
+            protocol: ResolveAsset {
                 path: None,
                 present: false,
             },
         };
     }
     let doc = asset_of(paths::contract_path(root, &element.fqn), root);
-    let schema = asset_of(paths::schema_path(root, &element.fqn), root);
-    let generated = match paths::entry_state(root, element) {
-        EntryState::Resolved { entry, .. } => {
-            let kind = paths::generated_kind(paths::language_of(&entry));
-            match kind.and_then(|kind| paths::generated_path(root, &entry, kind)) {
-                Some(path) => asset_of(Some(path), root),
-                None => ResolveAsset {
-                    path: None,
-                    present: false,
-                },
-            }
-        }
-        _ => ResolveAsset {
-            path: None,
-            present: false,
-        },
-    };
+    let protocol = asset_of(paths::api_rel(element).map(|rel| root.join(rel)), root);
     ResolveAssets {
         applicable: true,
         doc,
-        schema,
-        generated,
+        protocol,
     }
 }
 
@@ -449,8 +420,7 @@ fn push_asset_files(asset_files: &mut ResolveAssetFiles, element: &ResolveElemen
     });
     for (bucket, asset) in [
         (&mut asset_files.doc, &element.assets.doc),
-        (&mut asset_files.schema, &element.assets.schema),
-        (&mut asset_files.generated, &element.assets.generated),
+        (&mut asset_files.protocol, &element.assets.protocol),
     ] {
         let Some(path) = asset.path.clone() else {
             continue;

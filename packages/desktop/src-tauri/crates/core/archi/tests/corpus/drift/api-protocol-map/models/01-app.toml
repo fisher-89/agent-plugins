@@ -1,8 +1,5 @@
-# 判定语料：伴生名映射（`<C>Protocol` → `<C>`）正向。
-#
-# `App.Consumer` 的 import 用了目标公共 class 的 trait 名 `WidgetProtocol`，关系 `apis`
-# 写的是公共名 `Widget`；映射后 `used == declared` ⇒ 两桶皆空、`status = clean`。
-# 映射只覆盖 `public_classes`：未导出的内部 class trait 不在此列。
+# 协议判据语料：关系 `apis` 写的名字与目标元素协议声明集逐字一致（`widget`）
+# ⇒ 零判据、`status = clean`。
 #
 # `App` 为容器元素（`path = []`）；`Consumer` 明说无接口面（`api = "none"`）与无入口。
 [element."App"]
@@ -22,4 +19,4 @@ path = ["./src/consumer/"]
 [[relation]]
 from = "App.Consumer"
 to = "App.Mod"
-apis = ["Widget"]
+apis = ["widget"]

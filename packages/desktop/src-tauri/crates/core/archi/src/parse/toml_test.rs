@@ -923,28 +923,24 @@ fn 行列换算按_char_计列_cjk_与_emoji() {
 }
 
 // ===========================================================================
-// `RawElement.api`（`module-api-contract-format` / AC-10）
+// `RawElement.api`（`retire-schema-json-for-native-protocol` / AC-3）
 //
-// `#[serde(default)] api: ApiStatus`——缺省 `declared`；拼写错经既有 `classify` 归
-// `invalidValue` 并列出全合法值（`classify()` 本身零改动）。
+// `#[serde(default)] api: Option<String>`——三态：省略 / `"none"` / repo 相对源文件
+// 路径（形态判据与 `entry` 同一份）；非法值经既有 `classify` 归 `invalidValue`。
 // ===========================================================================
 
-/// 正向（AC-10）：未写 `api` 键 → 元素 `api == Declared`（`serde(default)` 生效）；
-/// 显式两值 → 模型字段逐值相等。
+/// 正向（AC-3）：未写 `api` 键 → `None`（`serde(default)` 生效）；显式两态（`"none"` /
+/// 路径）→ 模型字段逐值相等。
 #[test]
 fn 解析api键缺省与显式两值() {
     let default_outcome = parse("[element.\"App\"]\nkind = \"package\"\n");
     assert!(default_outcome.diagnostics.is_empty(), "缺省形态零诊断");
     let element = default_outcome.model.element("App").expect("元素在案");
-    assert_eq!(
-        element.api,
-        crate::dto::ApiStatus::Declared,
-        "未写 api 键即缺省 declared"
-    );
+    assert_eq!(element.api, None, "未写 api 键即缺省（未声明）");
 
     for (word, expected) in [
-        ("declared", crate::dto::ApiStatus::Declared),
-        ("none", crate::dto::ApiStatus::None),
+        ("none", Some("none".to_owned())),
+        ("src/mod/mod.i.rs", Some("src/mod/mod.i.rs".to_owned())),
     ] {
         let source = format!("[element.\"App\"]\nkind = \"package\"\napi = \"{word}\"\n");
         let outcome = parse(&source);
@@ -957,11 +953,20 @@ fn 解析api键缺省与显式两值() {
     }
 }
 
-/// 异常（Enum N+1）：非法 `api` 值（大小写变体 / 空串 / 其他词 / 非字符串类型）→
-/// `invalidValue` 且文案列出全合法值（`declared` + `none`）。
+/// 异常（Enum N+1）：非法 `api` 值（大小写变体 / 空串 / 旧的二值字面量 / 无扩展名的
+/// 路径 / `..` 段 / 盘符 / 非字符串类型）→ `invalidValue` 且文案并列三态与扩展名白名单。
 #[test]
 fn 解析非法api值归invalid_value并列出合法值() {
-    for word in ["Declared", "NONE", "non", "off", ""] {
+    for word in [
+        "NONE",
+        "non",
+        "off",
+        "",
+        "declared",
+        "src/mod/mod",
+        "../src/mod/mod.i.rs",
+        "C:/src/mod/mod.i.rs",
+    ] {
         let source = format!("[element.\"App\"]\nkind = \"package\"\napi = \"{word}\"\n");
         let diagnostic = single_diagnostic(&source);
         assert_eq!(
@@ -969,10 +974,10 @@ fn 解析非法api值归invalid_value并列出合法值() {
             DiagnosticKind::InvalidValue,
             "非法 api 值 {word:?} 归 invalidValue：{diagnostic:?}"
         );
-        for legal in ["declared", "none"] {
+        for legal in ["none", "repo 相对路径", "rs", "ts", "tsx", "js", "jsx"] {
             assert!(
                 diagnostic.message.contains(legal),
-                "错误文案应列出合法值 {legal}（{word:?}）：{}",
+                "错误文案应并列三态与扩展名 {legal}（{word:?}）：{}",
                 diagnostic.message
             );
         }
@@ -980,7 +985,7 @@ fn 解析非法api值归invalid_value并列出合法值() {
 
     // 非字符串类型：toml 层直接拒绝（`wanted string or table` → parser 免费语法错，
     // 不进 serde 分类学），仍须产出非零诊断并点名位置
-    for literal in ["1", "true", "[\"declared\"]"] {
+    for literal in ["1", "true", "[\"none\"]"] {
         let source = format!("[element.\"App\"]\nkind = \"package\"\napi = {literal}\n");
         let outcome = parse(&source);
         assert_eq!(
@@ -1016,7 +1021,7 @@ fn 解析api与其余字段正交() {
     let outcome = parse(source);
     assert!(outcome.diagnostics.is_empty(), "全字段合法源零诊断");
     let element = outcome.model.element("App.Auth").expect("元素在案");
-    assert_eq!(element.api, crate::dto::ApiStatus::None, "api 值保留");
+    assert_eq!(element.api, Some("none".to_owned()), "api 值保留");
     assert_eq!(
         element.path,
         vec!["./src/auth/".to_owned()],
@@ -1046,11 +1051,7 @@ fn 解析metadata的api键不当状态指针() {
     let outcome = parse(source);
     assert!(outcome.diagnostics.is_empty(), "metadata 未知键被接受");
     let element = outcome.model.element("App").expect("元素在案");
-    assert_eq!(
-        element.api,
-        crate::dto::ApiStatus::Declared,
-        "metadata 的 api 键不改变 Element.api"
-    );
+    assert_eq!(element.api, None, "metadata 的 api 键不改变 Element.api");
     assert_eq!(
         element.metadata.get("api").map(String::as_str),
         Some("non"),
@@ -1063,7 +1064,11 @@ fn 解析metadata的api键不当状态指针() {
 fn 解析api规模面三百元素() {
     let mut source = String::new();
     for index in 0..300 {
-        let word = if index % 2 == 0 { "declared" } else { "none" };
+        let word = if index % 2 == 0 {
+            "none".to_owned()
+        } else {
+            format!("src/e{index:03}/mod.i.rs")
+        };
         source.push_str(&format!(
             "[element.\"App.E{index:03}\"]\nkind = \"composite\"\napi = \"{word}\"\n\n"
         ));
@@ -1075,16 +1080,29 @@ fn 解析api规模面三百元素() {
         .model
         .elements
         .iter()
-        .filter(|element| element.api == crate::dto::ApiStatus::Declared)
+        .filter(|element| element.api.is_none())
         .count();
     let blank = outcome
         .model
         .elements
         .iter()
-        .filter(|element| element.api == crate::dto::ApiStatus::None)
+        .filter(|element| element.api == Some("none".to_owned()))
         .count();
-    assert_eq!(declared, 150, "declared 半量");
+    assert_eq!(declared, 0, "省略半量（本语料无省略项）");
     assert_eq!(blank, 150, "none 半量");
+    assert_eq!(
+        outcome
+            .model
+            .elements
+            .iter()
+            .filter(|element| element
+                .api
+                .as_deref()
+                .is_some_and(|api| api.ends_with(".i.rs")))
+            .count(),
+        150,
+        "显式路径半量"
+    );
 }
 
 // ===========================================================================
@@ -1126,7 +1144,7 @@ fn 拼错键appi被拒而api正确拼写被接受() {
     assert!(accepted.diagnostics.is_empty(), "正确拼写零诊断");
     assert_eq!(
         accepted.model.element("App").expect("元素在案").api,
-        crate::dto::ApiStatus::None,
+        Some("none".to_owned()),
         "api = \"none\" 逐值相等"
     );
 }
@@ -1212,15 +1230,14 @@ fn 协议正文键defs_operations_signature被拒() {
 // ===========================================================================
 // `RawElement.api` 内联子表形态补面
 //
-// 既有 `解析非法api值归invalid_value并列出合法值` 覆盖 `1` / `true` / `[\"declared\"]`
+// 既有 `解析非法api值归invalid_value并列出合法值` 覆盖 `1` / `true` / `[\"none\"]`
 // 三形态；本组补 `api = { v = \"none\" }` 内联表（serde 的 `invalid type: map` → 既有
 // `classify` 归 `InvalidValue`，零分类改动）。
 // ===========================================================================
 
-/// 异常（AC-10 / `classify` 零改动）：`api = { v = "none" }` 内联表 → `InvalidValue`
-/// 一条。表形态被 serde 读成外部标记枚举的变体名（`v`）→ parser 报 `unknown variant`
-/// 并列出全合法值；两种归类标记（`unknown variant` / `invalid type`）同落既有
-/// `classify` 的 `InvalidValue` 臂，此处并置断言。位置在案、模型空。
+/// 异常（AC-3 / `classify` 零改动）：`api = { v = "none" }` 内联表 → `InvalidValue`
+/// 一条。`api` 是 `Option<String>`（三态值面在 `validate_api` 判），故表形态由 serde
+/// 报 `invalid type: map` 并落既有 `classify` 的 `InvalidValue` 臂。位置在案、模型空。
 #[test]
 fn api子表形态与标量形态同归invalid_value() {
     let table_source = "[element.\"App\"]\nkind = \"package\"\napi = { v = \"none\" }\n";
@@ -1228,21 +1245,13 @@ fn api子表形态与标量形态同归invalid_value() {
     assert_eq!(
         table_diagnostic.kind,
         DiagnosticKind::InvalidValue,
-        "内联表形态归 invalidValue（variant / type 两类标记均落既有 classify）: {table_diagnostic:?}"
+        "内联表形态归 invalidValue（type 类标记落既有 classify）: {table_diagnostic:?}"
     );
     assert!(
-        table_diagnostic.message.contains("unknown variant")
-            || table_diagnostic.message.contains("invalid type"),
+        table_diagnostic.message.contains("invalid type"),
         "parser 原文留痕（归类标记零加工）: {}",
         table_diagnostic.message
     );
-    for legal in ["declared", "none"] {
-        assert!(
-            table_diagnostic.message.contains(legal),
-            "错误文案应列出合法值 {legal}: {}",
-            table_diagnostic.message
-        );
-    }
     assert!(table_diagnostic.line > 0, "位置在案（表形态）");
     assert!(
         parse(table_source).model.elements.is_empty(),
@@ -1308,7 +1317,7 @@ fn 千行注释前缀下行号仍准确() {
     );
     assert_eq!(
         element.api,
-        crate::dto::ApiStatus::None,
+        Some("none".to_owned()),
         "跨千行距后 api 值仍逐值相等"
     );
     assert_eq!(outcome.model.relations.len(), 1, "1 条关系");
@@ -1319,8 +1328,8 @@ fn 千行注释前缀下行号仍准确() {
     assert_ne!(element.line, 0, "行号非「位置未知」哨兵");
 }
 
-/// 边界（AC-10）：300 元素混合形态（每三个一循环：显式 `declared` / 显式 `none` /
-/// 省略 `api`）→ 零诊断，三形态各 100 个，省略形态全部落到缺省 `Declared`。
+/// 边界（AC-3）：300 元素混合形态（每三个一循环：显式协议地址 / 显式 `none` /
+/// 省略 `api`）→ 零诊断，三形态各 100 个，省略形态落到 `None`（由 `entry` 派生）。
 #[test]
 fn 三百元素混合api形态逐元素可判() {
     let mut source = String::with_capacity(32 * 1024);
@@ -1329,7 +1338,7 @@ fn 三百元素混合api形态逐元素可判() {
             "[element.\"App.E{index:03}\"]\nkind = \"composite\"\n"
         ));
         match index % 3 {
-            0 => source.push_str("api = \"declared\"\n"),
+            0 => source.push_str(&format!("api = \"src/e{index:03}/mod.i.rs\"\n")),
             1 => source.push_str("api = \"none\"\n"),
             _ => {}
         }
@@ -1344,7 +1353,7 @@ fn 三百元素混合api形态逐元素可判() {
     );
     assert_eq!(outcome.model.elements.len(), 300, "300 元素");
 
-    let mut declared_explicit = 0;
+    let mut address_explicit = 0;
     let mut blank = 0;
     let mut omitted = 0;
     for index in 0..300 {
@@ -1356,26 +1365,22 @@ fn 三百元素混合api形态逐元素可判() {
             0 => {
                 assert_eq!(
                     element.api,
-                    crate::dto::ApiStatus::Declared,
-                    "显式 declared"
+                    Some(format!("src/e{index:03}/mod.i.rs")),
+                    "显式协议地址"
                 );
-                declared_explicit += 1;
+                address_explicit += 1;
             }
             1 => {
-                assert_eq!(element.api, crate::dto::ApiStatus::None, "显式 none");
+                assert_eq!(element.api, Some("none".to_owned()), "显式 none");
                 blank += 1;
             }
             _ => {
-                assert_eq!(
-                    element.api,
-                    crate::dto::ApiStatus::Declared,
-                    "省略 api 键 → 缺省 declared"
-                );
+                assert_eq!(element.api, None, "省略 api 键 → 缺省（由 entry 派生）");
                 omitted += 1;
             }
         }
     }
-    assert_eq!(declared_explicit, 100, "显式 declared 一百");
+    assert_eq!(address_explicit, 100, "显式协议地址一百");
     assert_eq!(blank, 100, "显式 none 一百");
     assert_eq!(omitted, 100, "省略形态一百");
 }
@@ -1510,13 +1515,13 @@ fn 解析entry特殊字符两路皆不panic() {
     }
 }
 
-/// 边界（正交四组合）：`entry` 有值 ↔ 缺省，`api = none` ↔ `declared`，`path`
+/// 边界（正交四组合）：`entry` 有值 ↔ 缺省，`api` 显式地址 ↔ `none`，`path`
 /// 各自保留——两指针互不吞并，`entry` 不改变其它字段的解析结果。
 #[test]
 fn 解析entry与api_path正交() {
     let cases: [(&str, Option<&str>); 4] = [
-        ("declared", None),
-        ("declared", Some("src/a/lib.rs")),
+        ("src/a/mod.i.rs", None),
+        ("src/a/mod.i.rs", Some("src/a/lib.rs")),
         ("none", None),
         ("none", Some("src/a/main.rs")),
     ];
@@ -1535,15 +1540,7 @@ fn 解析entry与api_path正交() {
             outcome.diagnostics
         );
         let element = outcome.model.element("App.Core.X").expect("元素在案");
-        assert_eq!(
-            element.api,
-            if api == "none" {
-                crate::dto::ApiStatus::None
-            } else {
-                crate::dto::ApiStatus::Declared
-            },
-            "api 逐值可读"
-        );
+        assert_eq!(element.api, Some(api.to_owned()), "api 逐值可读");
         assert_eq!(element.entry, entry.map(str::to_owned), "entry 逐值可读");
         assert_eq!(element.path, vec!["./src/a/".to_owned()], "path 原文保留");
     }
@@ -1570,8 +1567,6 @@ fn 解析metadata的entry键不当入口指针() {
         "该键原样进 metadata"
     );
 }
-
-use crate::dto::ApiStatus;
 
 // ===========================================================================
 // `doc` 键（单值入口文档指针）与 `deny_unknown_fields` 白名单同步
@@ -1604,7 +1599,11 @@ fn 解析doc单值逐字进模型() {
             Some(expected),
             "原文逐字保留（解析面零改写）"
         );
-        assert_eq!(element.api, ApiStatus::None, "`api` 与 `doc` 并存合法");
+        assert_eq!(
+            element.api.as_deref(),
+            Some("none"),
+            "`api` 与 `doc` 并存合法"
+        );
     }
 }
 
@@ -2328,7 +2327,7 @@ fn 字段面清单过滤规则只留逗号收尾行() {
         "    #[serde(default)]\n",
         "\n",
         "    kind: ElementKind,\n",
-        "    api: ApiStatus,\n",
+        "    api: Option<String>,\n",
     );
     assert_eq!(
         field_names_in(block),
@@ -2447,7 +2446,7 @@ fn 字段面清单定位锚缺失即点名定位串() {
 /// 泛型参数由字段面唯一合法形状决定，不逐字钉死 `::toml::Spanned<…>`。
 const RAW_ELEMENT_FIELD_TYPES: [&str; 7] = [
     "ElementKind",
-    "ApiStatus",
+    "Option<String>",
     "Option<String>",
     "Vec<",
     "Option<String>",
@@ -2457,7 +2456,7 @@ const RAW_ELEMENT_FIELD_TYPES: [&str; 7] = [
 
 /// 正向（回归，表驱动 7 行）：字段面零改动——真实源文件 `RawElement` 块的七字段类型逐项
 /// 在位，常量与字段定义同批维护不改变任何字段类型（`kind: ElementKind` /
-/// `api: ApiStatus` / `entry: Option<String>` / `path: Vec<…>` / `doc: Option<String>` /
+/// `api: Option<String>` / `entry: Option<String>` / `path: Vec<…>` / `doc: Option<String>` /
 /// `summary: Option<String>` / `metadata: BTreeMap<String, String>`）。
 #[test]
 fn 字段面清单七字段类型逐项在位() {
@@ -2517,13 +2516,10 @@ fn 字段面清单不参与解析且既有值面判据不变() {
         DiagnosticKind::InvalidValue,
         "非法 api 值仍归 invalidValue"
     );
-    for status in crate::dto::ApiStatus::ALL {
-        assert!(
-            api.message.contains(status.as_str()),
-            "文案仍列出合法值 {}（词表源是 ApiStatus::ALL）",
-            status.as_str()
-        );
-    }
+    assert!(
+        api.message.contains("none"),
+        "文案仍列出合法值 none（三态之一）"
+    );
 
     let apis =
         single_diagnostic("[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Billing\"\napis = []\n");

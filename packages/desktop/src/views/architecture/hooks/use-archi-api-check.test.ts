@@ -25,9 +25,8 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 function apiCheck(overrides: Partial<ArchiApiCheck> = {}): ArchiApiCheck {
   return {
     meta: { toolVersion: '0.6.40', commonDigest: `sha256:${'a'.repeat(64)}` },
-    mismatched: [],
+    unformatted: [],
     orphaned: [],
-    missing: [],
     ...overrides,
   };
 }
@@ -196,9 +195,9 @@ describe('useArchiApiCheck 失败面与竞态', () => {
     expect(result.current.check).toBeNull();
 
     await act(async () => {
-      pending.resolvers[0]?.(apiCheck({ mismatched: ['beta.i.rs'] }));
+      pending.resolvers[0]?.(apiCheck({ unformatted: ['beta.i.rs'] }));
     });
-    await waitFor(() => expect(result.current.check?.mismatched).toEqual(['beta.i.rs']));
+    await waitFor(() => expect(result.current.check?.unformatted).toEqual(['beta.i.rs']));
   });
 
   it('应在旧 root 迟到应答时保留新 root 的结果（cancelled 旗标拦旧应答）', async () => {
@@ -213,14 +212,14 @@ describe('useArchiApiCheck 失败面与竞态', () => {
     await waitFor(() => expect(checkCalls()).toHaveLength(2));
 
     await act(async () => {
-      pending.resolvers[1]?.(apiCheck({ mismatched: ['beta.i.rs'] }));
+      pending.resolvers[1]?.(apiCheck({ unformatted: ['beta.i.rs'] }));
     });
-    await waitFor(() => expect(result.current.check?.mismatched).toEqual(['beta.i.rs']));
+    await waitFor(() => expect(result.current.check?.unformatted).toEqual(['beta.i.rs']));
 
     await act(async () => {
-      pending.resolvers[0]?.(apiCheck({ mismatched: ['alpha.i.rs'] }));
+      pending.resolvers[0]?.(apiCheck({ unformatted: ['alpha.i.rs'] }));
     });
-    expect(result.current.check?.mismatched).toEqual(['beta.i.rs']);
+    expect(result.current.check?.unformatted).toEqual(['beta.i.rs']);
   });
 
   it('应在卸载后丢弃挂起应答（不写状态、不报错）', async () => {
@@ -267,11 +266,10 @@ describe('useArchiApiCheck 透传边界', () => {
   it.each([
     ['空差异（成功态）', apiCheck()],
     [
-      '三列各 1000 条',
+      '两列各 1000 条',
       apiCheck({
-        mismatched: Array.from({ length: 1000 }, (_, index) => `m${index}.i.rs`),
+        unformatted: Array.from({ length: 1000 }, (_, index) => `m${index}.i.rs`),
         orphaned: Array.from({ length: 1000 }, (_, index) => `o${index}.i.ts`),
-        missing: Array.from({ length: 1000 }, (_, index) => `x${index}.schema.json`),
       }),
     ],
   ])('应原样透传 %s（零裁剪）', async (_tag, fixture) => {
@@ -280,9 +278,8 @@ describe('useArchiApiCheck 透传边界', () => {
     await waitFor(() => expect(result.current.check).not.toBeNull());
 
     expect(result.current.check).toEqual(fixture);
-    expect(result.current.check?.mismatched).toHaveLength(fixture.mismatched.length);
+    expect(result.current.check?.unformatted).toHaveLength(fixture.unformatted.length);
     expect(result.current.check?.orphaned).toHaveLength(fixture.orphaned.length);
-    expect(result.current.check?.missing).toHaveLength(fixture.missing.length);
   });
 
   it.each([
@@ -314,13 +311,13 @@ describe('useArchiApiCheck 零 enabled 取数面', () => {
     return readFileSync(resolve(process.cwd(), relative), 'utf8');
   }
 
-  it('应在挂载后透传恰四键 DTO（meta + 三列，键序与后端一致）', async () => {
+  it('应在挂载后透传恰三键 DTO（meta + 两列，键序与后端一致）', async () => {
     const { result } = renderHook(() => useArchiApiCheck('/ws/alpha'));
     await waitFor(() => expect(result.current.check).not.toBeNull());
 
     const check = result.current.check!;
-    expect(Object.keys(check)).toEqual(['meta', 'mismatched', 'orphaned', 'missing']);
-    expect(Object.keys(check)).toHaveLength(4);
+    expect(Object.keys(check)).toEqual(['meta', 'unformatted', 'orphaned']);
+    expect(Object.keys(check)).toHaveLength(3);
     expect('enabled' in check).toBe(false);
     expect(check.meta.toolVersion).toBe('0.6.40');
   });

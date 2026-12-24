@@ -60,7 +60,7 @@ fn is_change_chat(provenance: &SessionProvenance) -> bool {
 /// 不命中矩阵，收口档位不得随矩阵 `None` 一并丢）：
 /// - `explore` 来源 = 六工具名（write 移除）+ `create_explore_note` + 两只只读
 ///   DB 工具（单源见 desktop-agent-db-tools）；
-/// - `archi` 来源 = 七工具名 + 八 archi 名（读五 + 三写：两模型写 + 一生成物写）+ 架构
+/// - `archi` 来源 = 七工具名 + 八 archi 名（读五 + 三写：两模型写 + 一协议格式写）+ 架构
 ///   会话知识 preamble；该臂以 `source` 短路命中，零 `source_ref` 读取（不碰相位解析，
 ///   `source_ref` 取任意值下发面不变）；
 /// - `config` 来源 = 六工具名（只读探测面 + 唯一提案出口，**无** `write` / `edit`、
@@ -268,7 +268,7 @@ fn change_phase_role(source_ref: &str) -> Option<(&str, &str)> {
 ///
 /// 五层分工：`detail`（详情层，纯 FQN）· `search`（发现层）· `resolve`（坐标层，文件 /
 /// 目录 / 集合）· `trace`（拓扑层，多跳 / 子树）· `check`（判定层，问题 + 位置 + 原因）·
-/// `contract`（契约产物两阶段）· 两模型写。
+/// `contract`（协议格式整理，契约写权相位与 archi 臂）· 两模型写。
 ///
 /// 两条不变量（`compose_test` 各有一条断言）：
 /// 1. **`detail ⇒ resolve`**（单向）：凡下发 `archi_detail` 的格必同时下发 `archi_resolve`
@@ -278,7 +278,7 @@ fn change_phase_role(source_ref: &str) -> Option<(&str, &str)> {
 ///
 /// `trace` 只给两处登记相位的 executor（多跳 / 子树聚合只在「分析本身就是职责」的相位给；
 /// evaluator 拿它做影响面分析即评估范围蔓延——C8 / CA2 的判据是「diff ⊆ 清单」）。`contract`
-/// 同两处 + archi 臂（生成物的渲染输入只有 schema，而 schema 只在这两个相位写）。
+/// 同两处 + archi 臂（协议文件在这两个契约写权相位起草，整理格式与起草同权）。
 fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
     match (phase, role) {
         ("proposal", "executor") => Some(vec![
@@ -321,8 +321,8 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
     }
 }
 
-/// 模型与契约写权的装配单点（相位锁）：`None` = 不挂锁（允许写模型与契约资产），
-/// `Some(两条)` = 挂会话级禁区规则（模型声明目录 + 契约资产目录，两串模板各自单源）。
+/// 模型与文档写权的装配单点（相位锁）：`None` = 不挂锁（允许写模型与模块文档），
+/// `Some(两条)` = 挂会话级禁区规则（模型声明目录 + 模块文档目录，两串模板各自单源）。
 ///
 /// 政策：可写 ⟺ 架构页会话（`source = "archi"`） ∨ change 通用会话
 /// （`source = "change"` ∧ 单段 change id `source_ref`） ∨ (`source = "change"` ∧
@@ -337,14 +337,15 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// 维护接口协议）；它与 `proposal` / `dev-design` 同权，不因相位名不同而收窄。
 ///
 /// **锁面恰两条：`graph/model/**` 与 `models/**`**（规则序 = 优先级，模型目录在前）。
-/// 契约资产（`.schema.json` + `.md`）入锁的理由：`apiMissing` 是「声明有、实现无」的
-/// `error` 档判据（能阻断归档），若实现相位能改契约，最省事的修法恒为「改 schema
-/// 迎合代码」，`error` 档随即名不副实。**代价如实记账**：判据在 `implement` 内不再可自愈
-/// ——实现相位发现契约写错或不可实现的唯一出路是 `backtrack` 回契约写权相位修订（或请
-/// 用户改用架构页会话），「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏。
+/// 模型声明与模块文档入锁的理由：`apiMissing` 是「应有协议地址而协议文件不在盘」的
+/// `warn` 档判据（协议地址由模型给出），若实现相位能改契约面，最省事的修法恒为
+/// 「改声明迎合代码」，判据随即名不副实。**代价如实记账**：判据在 `implement` 内
+/// 不再可自愈——实现相位发现契约写错或不可实现的唯一出路是 `backtrack` 回契约写权相位
+/// 修订（或请用户改用架构页会话），「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏。
 ///
-/// 两类生成物（`.i.rs` / `.i.ts`）与架构域看护配置**不在锁面**
-/// （「MUST NOT 手改」已足够；生成物由 `archi_contract` 写，配置不是模型也不是契约）。
+/// 协议文件（`.i.rs` / `.i.ts`）与架构域看护配置**不在锁面**
+/// （协议文件随实现入口同级、是手写真相，实现相位不许改它是提示词纪律而非相位锁；
+/// 写闸按语法 + 命名校验它；配置不是模型也不是契约）。
 fn model_write_lock(provenance: &SessionProvenance) -> Option<Vec<agent::SessionProtectRule>> {
     if provenance.source == ARCHI_SOURCE {
         return None;
@@ -430,7 +431,7 @@ pub struct ComposedTurn {
 /// `ask_registry` 为壳层托管的 ask 应答注册表（透传内核 + 门面，两侧同一张表）；
 /// `steer_registry` 为壳层托管的 steer 注入注册表（两张会话级注册表成组注入
 /// 内核；引擎门面不参与——登记发生在内核）；`ask_port` 仅门面（编排侧状态面的
-/// 实现方是壳层 sink，内核侧不需要它）。`artifact_writer` 是生成物写盘端口（仅门面）：
+/// 实现方是壳层 sink，内核侧不需要它）。`artifact_writer` 是协议写盘端口（仅门面）：
 /// 唯一实现由组合根给出、经门面 → runner → per-turn 上下文透传，`agent-runtime` 仍不依赖
 /// `archi-runtime`（写盘单点对 agent 面不可达，只持 `core/archi` 的端口类型）。
 #[allow(clippy::too_many_arguments)]

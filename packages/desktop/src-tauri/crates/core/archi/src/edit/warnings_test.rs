@@ -4,7 +4,7 @@
 //! `created` 视为全字段、两类归因互不串门）、跨元素根冲突的写后视图双向取事实、
 //! `message` 形态，以及「零 `drift::check` 零写盘」的源码锚。
 //!
-//! 真值面：`api::paths::{contract_path, schema_path}` 与真实盘上文件——「派生 md 在 / 不在」
+//! 真值面：`api::paths::{contract_path, api_rel}` 与真实盘上文件——「派生 md 在 / 不在」
 //! 与「`path` 条目在 / 不在盘」正是被测判据，替身会把它抹掉；`Element` 由真实
 //! `TomlParser::parse` 解析合成源取得（不手搓残形）。临时根由 std 自建（本 crate 零
 //! dev-dependency），沿 `edit/mod_test.rs` 的 `TempDir` RAII + 计数器先例。
@@ -13,12 +13,38 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::api::paths::{contract_path, schema_path};
+use crate::api::paths::contract_path;
 use crate::drift::report::{ApiFindingSeverity, ArchiApiFindingKind, ArchiDriftKind};
+use crate::dto::ElementKind;
 use crate::model::{Element, Model};
 use crate::parse::{SourceParser, TomlParser};
 
 use super::warnings::{delete_warnings, upsert_warnings, EditWarning};
+
+/// 协议地址（测试用约定落点）：由 `entry` 派生 `<入口目录>/<入口主干>.i.<ext>`（`entry`
+/// 须是源文件路径）。
+fn protocol_path(root: &Path, entry: &str) -> PathBuf {
+    let language = crate::api::paths::language_of(entry);
+    let kind = crate::api::paths::generated_kind(language).expect("源文件入口可派生协议种类");
+    root.join(crate::api::paths::generated_rel(entry, kind).expect("合法入口可派生协议地址"))
+}
+
+/// 删除面调用（按 FQN + `entry` 造元素后走 `delete_warnings`；协议地址由 `entry` 派生）。
+fn delete_of(root: &Path, fqn: &str, entry: Option<&str>) -> Vec<EditWarning> {
+    let element = Element {
+        fqn: fqn.to_owned(),
+        kind: ElementKind::Module,
+        api: None,
+        entry: entry.map(str::to_owned),
+        path: Vec::new(),
+        doc: None,
+        summary: None,
+        metadata: std::collections::BTreeMap::new(),
+        file: "01-test.toml".to_owned(),
+        line: 1,
+    };
+    delete_warnings(root, &element)
+}
 
 // ---------------------------------------------------------------------------
 // 合成源与临时根
@@ -52,18 +78,23 @@ const PATH_MISSING: &str = concat!(
     "path = [\"src/absent-a\", \"src/absent-b\"]\n",
 );
 
-/// `api = declared` 且派生契约 md 缺席（第 3 条形态）。
-const DECLARED_NO_CONTRACT: &str = concat!(
+/// 三态省略 `api` 且派生契约 md 缺席（第 3 条形态）。
+const OMITTED_API_NO_CONTRACT: &str =
+    concat!("[element.\"App.Core\"]\n", "kind = \"composite\"\n",);
+
+/// `api` 省略且 `entry` 可派生协议地址（对照组：协议在盘是常态）。
+const DERIVED_API: &str = concat!(
     "[element.\"App.Core\"]\n",
     "kind = \"composite\"\n",
-    "api = \"declared\"\n",
+    "entry = \"src/core/core.rs\"\n",
 );
 
-/// `api = none` 且 `doc` 未声明（第 4 条形态）。
+/// `api = none` 且 `entry` 可派生协议地址（第 4 条 `apiUnexpected` 的触发形态）。
 const NONE_WITHOUT_DOC: &str = concat!(
     "[element.\"App.Core\"]\n",
     "kind = \"composite\"\n",
     "api = \"none\"\n",
+    "entry = \"src/core/core.rs\"\n",
 );
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -180,8 +211,9 @@ fn 纯分组容器外的空path报noPath() {
     }
 }
 
-/// 边界（矩阵 2 形态）：`noPath` 只由 `changed ∋ path` 或 `changed ∋ kind` 诱发；
-/// 只改 `api` / `doc` 时零条。
+/// 边界（矩阵 2 形态）：`noPath` 只由 `changed ∋ path` / `kind` / `entry` / `api` 诱发
+/// （后两者改的是协议地址，与路径类四条同批重算）；只改 `doc` / `summary` / `metadata`
+/// 时零条。
 #[test]
 #[allow(non_snake_case)]
 fn noPath只由path或kind诱发() {
@@ -189,7 +221,7 @@ fn noPath只由path或kind诱发() {
     temp.contract("App.Core");
     let element = element_of(PACKAGE_EMPTY_PATH, "App.Core");
 
-    for fields in [&["api"][..], &["doc"][..]] {
+    for fields in [&["doc"][..], &["summary"][..], &["metadata"][..]] {
         let warnings = upsert_warnings(
             temp.root(),
             &Model::empty(),
@@ -202,7 +234,7 @@ fn noPath只由path或kind诱发() {
             "{fields:?} 不诱发 noPath：{warnings:?}"
         );
     }
-    for fields in [&["path"][..], &["kind"][..]] {
+    for fields in [&["path"][..], &["kind"][..], &["entry"][..], &["api"][..]] {
         let warnings = upsert_warnings(
             temp.root(),
             &Model::empty(),
@@ -283,11 +315,12 @@ fn path缺席逐条报pathNotFound() {
 
 #[test]
 #[allow(non_snake_case)]
-/// 正向：`created` 且派生 `<叶段>.md` 缺席 ⇒ `docMissing` / `warn` 且尾句指向 `bootstrap`；
-/// 文档在盘 ⇒ 零条；非 `created` 的 upsert 恒零条（存量债不在写面复读）。
+/// 正向：`created` 且派生 `<叶段>.md` 缺席 ⇒ `docMissing` / `warn` 且尾句指向
+/// `archi_contract` 的 `format`；文档在盘 ⇒ 零条；非 `created` 的 upsert 恒零条（存量债
+/// 不在写面复读）。
 fn declared缺契约报docMissing() {
     let temp = TempDir::new("declared-missing");
-    let element = element_of(DECLARED_NO_CONTRACT, "App.Core");
+    let element = element_of(OMITTED_API_NO_CONTRACT, "App.Core");
 
     // `docMissing` 只由 `created` 诱发（派生 md 的存在性与字段值无关）
     let warnings = upsert_warnings(
@@ -300,8 +333,8 @@ fn declared缺契约报docMissing() {
     assert_eq!(warnings.len(), 1, "只此一条：{warnings:?}");
     assert_eq!(pair(&warnings[0]), ("docMissing", "warn"));
     assert!(
-        warnings[0].message.contains("bootstrap"),
-        "下一步指向 bootstrap：{}",
+        warnings[0].message.contains("archi_contract") && warnings[0].message.contains("format"),
+        "下一步指向 `archi_contract` 的 `format`：{}",
         warnings[0].message
     );
 
@@ -460,15 +493,15 @@ fn kind与severity逐值取自既有单点() {
     produced.extend(upsert_warnings(
         temp.root(),
         &Model::empty(),
-        &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+        &element_of(OMITTED_API_NO_CONTRACT, "App.Core"),
         &changed(&["api"]),
         true,
     ));
     // `api = none` + 接口文件在盘 ⇒ `apiUnexpected`
     let temp_none = TempDir::new("vocabulary-none");
-    let schema = schema_path(temp_none.root(), "App.Core").expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    let protocol = protocol_path(temp_none.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
     produced.extend(upsert_warnings(
         temp_none.root(),
         &Model::empty(),
@@ -476,8 +509,12 @@ fn kind与severity逐值取自既有单点() {
         &changed(&["api"]),
         false,
     ));
-    // 删除后的孤儿接口文件同批纳入词汇面
-    produced.extend(delete_warnings(temp_none.root(), "App.Core"));
+    // 删除后的孤儿协议文件同批纳入词汇面
+    produced.extend(delete_of(
+        temp_none.root(),
+        "App.Core",
+        Some("src/core/core.rs"),
+    ));
 
     let vocabulary: Vec<&'static str> = ArchiDriftKind::ALL
         .iter()
@@ -531,7 +568,7 @@ fn message只写判据句事实与下一步() {
     let cases: [(&str, &[&str], bool); 3] = [
         (PACKAGE_EMPTY_PATH, &["path"], false),
         (PATH_MISSING, &["path"], false),
-        (DECLARED_NO_CONTRACT, &["api"], true),
+        (OMITTED_API_NO_CONTRACT, &["api"], true),
     ];
     for (source, fields, created) in cases {
         let element = element_of(source, "App.Core");
@@ -575,16 +612,17 @@ fn message只写判据句事实与下一步() {
 // 删除面（第 7 条）与恒进场
 // ---------------------------------------------------------------------------
 
-/// 正向：元素删除后派生 `<叶段>.schema.json` 仍在盘 ⇒ 恰一条 `apiUnexpected` / `error` 且
-/// 尾句为「一并清理」；接口文件不在盘 ⇒ 零条（文档 `md` 不构成孤儿——它是理由资产）。
+/// 正向：元素删除后由其 `entry` 派生的协议 i 文件仍在盘 ⇒ 恰一条 `apiUnexpected` /
+/// `error` 且尾句为「一并清理」；协议文件不在盘 ⇒ 零条（文档 `md` 不构成孤儿——它是理由
+/// 资产）。
 #[test]
 fn 删除后孤儿契约报一条() {
     let temp = TempDir::new("delete-orphan");
-    let schema = schema_path(temp.root(), "App.Core").expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    let protocol = protocol_path(temp.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
 
-    let warnings = delete_warnings(temp.root(), "App.Core");
+    let warnings = delete_of(temp.root(), "App.Core", Some("src/core/core.rs"));
     assert_eq!(warnings.len(), 1, "只此一条：{warnings:?}");
     assert_eq!(
         pair(&warnings[0]),
@@ -599,47 +637,51 @@ fn 删除后孤儿契约报一条() {
 
     let empty = TempDir::new("delete-clean");
     assert!(
-        delete_warnings(empty.root(), "App.Core").is_empty(),
-        "接口文件不在盘 ⇒ 零条"
+        delete_of(empty.root(), "App.Core", Some("src/core/core.rs")).is_empty(),
+        "协议文件不在盘 ⇒ 零条"
     );
 }
 
-/// 异常（矩阵 2 形态）：元素已从模型消失（只传 FQN）仍返回；`root` 不存在 / 空模型
-/// 目录 ⇒ 零条且不 panic（不读模型）。
+/// 异常（矩阵 2 形态）：元素已从模型消失（只传 FQN + `entry`）仍返回；`root` 不存在 /
+/// 空模型目录 ⇒ 零条且不 panic（不读模型）。
 #[test]
 fn 不读模型恒可调用() {
     let temp = TempDir::new("delete-no-model");
     let absent_root = temp.root().join("no-such-root");
     assert!(
-        delete_warnings(&absent_root, "App.Legacy").is_empty(),
+        delete_of(&absent_root, "App.Legacy", Some("src/legacy/lib.rs")).is_empty(),
         "root 不存在 ⇒ 零条"
     );
     let empty = TempDir::new("delete-empty-model");
     assert!(
-        delete_warnings(empty.root(), "App.Legacy").is_empty(),
+        delete_of(empty.root(), "App.Legacy", Some("src/legacy/lib.rs")).is_empty(),
         "空模型目录 ⇒ 零条"
     );
-    // FQN 形态派生不出路径 ⇒ 按「不在盘」处理（零条，不 panic）。
+    // 无协议地址（`entry` 缺席 / 形态非法）⇒ 按「不在盘」处理（零条，不 panic）。
     assert!(
-        delete_warnings(temp.root(), "..").is_empty(),
-        "非法 FQN 形态 ⇒ 零条"
+        delete_of(temp.root(), "..", None).is_empty(),
+        "无协议地址 ⇒ 零条"
+    );
+    assert!(
+        delete_of(temp.root(), "..", Some("..")).is_empty(),
+        "非法入口形态 ⇒ 派生不出协议地址 ⇒ 零条"
     );
 }
 
 #[test]
 fn 删除动作只允许孤儿契约一条() {
     let temp = TempDir::new("delete-only-one");
-    let schema = schema_path(temp.root(), "App.Core").expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
-    let warnings = delete_warnings(temp.root(), "App.Core");
+    let protocol = protocol_path(temp.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
+    let warnings = delete_of(temp.root(), "App.Core", Some("src/core/core.rs"));
     assert_eq!(kinds(&warnings), vec!["apiUnexpected"], "只此一条");
 
-    // 接口文件缺席而文档在盘 ⇒ 零条（删除面只解释接口文件这一条）
+    // 协议文件缺席而文档在盘 ⇒ 零条（删除面只解释协议文件这一条）
     let doc_only = TempDir::new("delete-only-one-doc");
     doc_only.contract("App.Legacy");
     assert!(
-        delete_warnings(doc_only.root(), "App.Legacy").is_empty(),
+        delete_of(doc_only.root(), "App.Legacy", Some("src/legacy/lib.rs")).is_empty(),
         "只剩文档 ⇒ 零条"
     );
 }
@@ -732,15 +774,15 @@ const NONE_WITH_DOC: &str = concat!(
 );
 
 /// 边界（只改 `doc` 恒空，三形态）：写值 / 清键 / 指向不存在文件——事实面同时具备可触发
-/// `docMissing`（派生 md 缺）与 `apiUnexpected`（`api = none` ∧ schema 在盘）的条件，
+/// `docMissing`（派生 md 缺）与 `apiUnexpected`（`api = none` ∧ 协议文件在盘）的条件，
 /// 但 `changed` 只含 `doc` ⇒ `warnings == []`（`doc` 是零判据读者）。
 #[test]
 fn 只改doc恒空() {
     let temp = TempDir::new("doc-only");
     // 接口文件在盘：若 `doc` 能诱发 api 面，这里必出 `apiUnexpected`
-    let schema = schema_path(temp.root(), "App.Core").expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    let protocol = protocol_path(temp.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
 
     // ① 写值（指向不存在的文件）
     let written = upsert_warnings(
@@ -829,20 +871,20 @@ fn 写面不再有该值() {
     );
 }
 
-/// 正向（第 4 条 `apiUnexpected`，三形态）：`api = none` ∧ schema 在盘 + `changed ∋ api`
-/// ⇒ 一条 `apiUnexpected` / `warn`，尾句给「删 schema / 改 declared」两条出路；
-/// `declared` ∧ schema 在盘 ⇒ 零条；`none` ∧ schema 缺（md 在盘）⇒ 零条。
+/// 正向（第 4 条 `apiUnexpected`，三形态）：`api = none` ∧ `entry` 派生的协议文件在盘 +
+/// `changed ∋ api` ⇒ 一条 `apiUnexpected` / `error`，尾句给「删协议文件 / 改 `api`」两条
+/// 出路；`api` 省略（由 `entry` 派生）∧ 协议在盘 ⇒ 零条；`none` ∧ 协议缺（md 在盘）⇒ 零条。
 #[test]
 fn 留白不该有接口文件() {
     let fqn = "App.Core";
-    let with_schema = TempDir::new("api-unexpected-on");
-    let schema = schema_path(with_schema.root(), fqn).expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
-    with_schema.contract(fqn);
+    let with_protocol = TempDir::new("api-unexpected-on");
+    let protocol = protocol_path(with_protocol.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
+    with_protocol.contract(fqn);
 
     let warnings = upsert_warnings(
-        with_schema.root(),
+        with_protocol.root(),
         &Model::empty(),
         &element_of(NONE_WITHOUT_DOC, fqn),
         &changed(&["api"]),
@@ -852,25 +894,25 @@ fn 留白不该有接口文件() {
     assert_eq!(
         pair(&warnings[0]),
         ("apiUnexpected", "error"),
-        "P1 与元素事实无关（`api = none` 遇 schema 恒 error）"
+        "P1 与元素事实无关（`api = none` 遇协议文件恒 error）"
     );
     assert!(
-        warnings[0].message.contains("删该 schema") && warnings[0].message.contains("改 declared"),
+        warnings[0].message.contains("删该协议文件") && warnings[0].message.contains("改 `api`"),
         "尾句给两条出路：{}",
         warnings[0].message
     );
 
-    // `declared` ∧ schema 在盘 ⇒ 合法形态，零条
-    let declared = upsert_warnings(
-        with_schema.root(),
+    // `api` 省略（由 `entry` 派生协议地址）∧ 协议在盘 ⇒ 合法形态，零条
+    let derived = upsert_warnings(
+        with_protocol.root(),
         &Model::empty(),
-        &element_of(DECLARED_NO_CONTRACT, fqn),
+        &element_of(DERIVED_API, fqn),
         &changed(&["api"]),
         false,
     );
-    assert!(declared.is_empty(), "declared 有接口是常态：{declared:?}");
+    assert!(derived.is_empty(), "派生地址有协议是常态：{derived:?}");
 
-    // `none` ∧ schema 缺（md 在盘）⇒ 零条
+    // `none` ∧ 协议缺（md 在盘）⇒ 零条
     let clean = TempDir::new("api-unexpected-off");
     clean.contract(fqn);
     let quiet = upsert_warnings(
@@ -880,7 +922,7 @@ fn 留白不该有接口文件() {
         &changed(&["api"]),
         false,
     );
-    assert!(quiet.is_empty(), "留白且无接口 ⇒ 零条：{quiet:?}");
+    assert!(quiet.is_empty(), "留白且无协议 ⇒ 零条：{quiet:?}");
 }
 
 // ---------------------------------------------------------------------------
@@ -888,7 +930,7 @@ fn 留白不该有接口文件() {
 // ---------------------------------------------------------------------------
 
 /// 正向（D-10 单源锚）：写面只报两条与元素事实无关的判据——`docMissing`（`created` 且派生
-/// md 缺 → P4 `warn`）与 `apiUnexpected`（`api = none` 且 schema 在盘 → P1 `error`）的
+/// md 缺 → P4 `warn`）与 `apiUnexpected`（`api = none` 且协议文件在盘 → P1 `error`）的
 /// `severity` 都取 `report::severity(kind, true)` 单点，与判据面两事实值下的档位逐字相等
 /// （写面零第二张档位表）。
 #[test]
@@ -897,7 +939,7 @@ fn 写面档位与判据面同源() {
     let warnings = upsert_warnings(
         doc.root(),
         &Model::empty(),
-        &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+        &element_of(OMITTED_API_NO_CONTRACT, "App.Core"),
         &changed(&["path"]),
         true,
     );
@@ -912,9 +954,9 @@ fn 写面档位与判据面同源() {
     );
 
     let api = TempDir::new("severity-api-unexpected");
-    let schema = schema_path(api.root(), "App.Core").expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    let protocol = protocol_path(api.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
     let warnings = upsert_warnings(
         api.root(),
         &Model::empty(),
@@ -925,7 +967,7 @@ fn 写面档位与判据面同源() {
     let unexpected = warnings
         .iter()
         .find(|warning| warning.kind == ArchiApiFindingKind::ApiUnexpected.as_str())
-        .unwrap_or_else(|| panic!("留白遇 schema 在盘 ⇒ apiUnexpected：{warnings:?}"));
+        .unwrap_or_else(|| panic!("留白遇协议文件在盘 ⇒ apiUnexpected：{warnings:?}"));
     assert_eq!(
         unexpected.severity,
         ApiFindingSeverity::Error.as_str(),
@@ -977,9 +1019,9 @@ fn 写面档位单源源码锚() {
 /// 异常（跨族判据不得进写面）：写面只报四条与元素事实无关的判据——
 /// ① 全量产出的 `kind` 集合 ⊆ `{noPath, pathNotFound, docMissing, apiUnexpected}`，
 /// P3 族（`apiMissing` / `unfulfilledDeclaration` / `unusedDeclaration`）与
-/// `schemaMissing` / `apiUndeclared` 零命中；
-/// ② 变异夹具：`api = declared` 元素接口文件被删（`api` 改动但非 `created`）⇒ 写面零
-/// warning（缺 schema 归门禁步，不归写面）；关系面零判据（写面不读 import 事实）；
+/// `apiMissing` / `apiUndeclared` 零命中；
+/// ② 变异夹具：`api` 省略的元素其协议文件缺席（`api` 改动但非 `created`）⇒ 写面零
+/// warning（缺协议归门禁步，不归写面）；关系面零判据（写面不读 import 事实）；
 /// ③ 档位与元素事实无关：`severity(kind, false)` 与 `severity(kind, true)` 同值，
 /// 而写面恒传 `true`（源码锚单处，`false` 零命中）。
 #[test]
@@ -1005,15 +1047,15 @@ fn 跨族判据不得进写面() {
     produced.extend(upsert_warnings(
         temp.root(),
         &Model::empty(),
-        &element_of(DECLARED_NO_CONTRACT, "App.Core"),
+        &element_of(OMITTED_API_NO_CONTRACT, "App.Core"),
         &changed(&["api"]),
         true,
     ));
     // `api = none` + 接口文件在盘 ⇒ `apiUnexpected`（P1 的唯一写面触发形态）
     let none_root = TempDir::new("cross-family-api-unexpected");
-    let schema = schema_path(none_root.root(), "App.Core").expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    let protocol = protocol_path(none_root.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
     produced.extend(upsert_warnings(
         none_root.root(),
         &Model::empty(),
@@ -1040,7 +1082,7 @@ fn 跨族判据不得进写面() {
     for forbidden in [
         ArchiApiFindingKind::ApiMissing.as_str(),
         ArchiApiFindingKind::ApiRelationMismatch.as_str(),
-        ArchiApiFindingKind::SchemaMissing.as_str(),
+        ArchiApiFindingKind::ProtocolForeignDep.as_str(),
         ArchiApiFindingKind::ApiUndeclared.as_str(),
         ArchiDriftKind::UnfulfilledDeclaration.as_str(),
         ArchiDriftKind::UnusedDeclaration.as_str(),
@@ -1051,14 +1093,12 @@ fn 跨族判据不得进写面() {
         );
     }
 
-    // ② 变异夹具一：`api = declared` 且接口文件被删（`api` 改动、非 `created`）
+    // ② 变异夹具一：`api` 省略且协议文件不在盘（`api` 改动、非 `created`）
     let mutated = TempDir::new("cross-family-mutated");
-    let element = element_of(DECLARED_NO_CONTRACT, "App.Core");
+    let element = element_of(OMITTED_API_NO_CONTRACT, "App.Core");
     assert!(
-        schema_path(mutated.root(), &element.fqn)
-            .map(|path| !path.is_file())
-            .unwrap_or(true),
-        "前置：接口文件不在盘"
+        !protocol_path(mutated.root(), "src/core/core.rs").is_file(),
+        "前置：协议文件不在盘"
     );
     assert!(
         upsert_warnings(
@@ -1069,7 +1109,7 @@ fn 跨族判据不得进写面() {
             false
         )
         .is_empty(),
-        "缺 schema 归门禁步：写面零 warning（不是 `created`，也不产 `schemaMissing`）"
+        "缺协议归门禁步：写面零 warning（不是 `created`，也不产 `apiMissing`）"
     );
     // 变异夹具二：关系面（零 import 事实）零判据——写面入口不吃关系，也不读 import
     let own = include_str!("warnings.rs");
@@ -1213,13 +1253,17 @@ fn 跨元素同入口报一条duplicatePath() {
         .iter()
         .filter(|warning| warning.kind == "duplicatePath")
         .collect();
-    assert_eq!(duplicated.len(), 1, "同入口恰一条：{warnings:?}");
-    assert_eq!(duplicated[0].severity, "warn", "写面只提示不阻断");
-    let message = &duplicated[0].message;
-    assert!(
-        message.contains("entry 同值"),
-        "message 走「entry 同值」口径（与同根句可分）：{message}"
+    assert_eq!(
+        duplicated.len(),
+        2,
+        "同入口一条 + 由 `entry` 派生的协议地址撞车一条：{warnings:?}"
     );
+    let same_entry = duplicated
+        .iter()
+        .find(|warning| warning.message.contains("entry 同值"))
+        .unwrap_or_else(|| panic!("应有「entry 同值」一条：{warnings:?}"));
+    assert_eq!(same_entry.severity, "warn", "写面只提示不阻断");
+    let message = &same_entry.message;
     assert!(
         !message.contains("重复的根"),
         "入口冲突不借用同根措辞：{message}"
@@ -1296,16 +1340,19 @@ fn 非path字段不诱发duplicatePath() {
     let element = element_of(SELF_SHARED_ROOT, "App.Core");
     let model = model_of(OTHER_SHARED_ROOT);
 
-    for fields in [
-        &["summary"][..],
-        &["metadata"][..],
-        &["doc"][..],
-        &["api"][..],
-    ] {
+    for fields in [&["summary"][..], &["metadata"][..], &["doc"][..]] {
         let warnings = upsert_warnings(temp.root(), &model, &element, &changed(fields), false);
         assert!(
             !kinds(&warnings).contains(&"duplicatePath"),
             "{fields:?} 不诱发 duplicatePath：{warnings:?}"
+        );
+    }
+    // `api` / `entry` 改的是协议地址：与 `path` / `kind` 同批重算（第 6 条含协议地址槽）
+    for fields in [&["api"][..], &["entry"][..]] {
+        let warnings = upsert_warnings(temp.root(), &model, &element, &changed(fields), false);
+        assert!(
+            kinds(&warnings).contains(&"duplicatePath"),
+            "{fields:?} 诱发 duplicatePath（同根槽）：{warnings:?}"
         );
     }
 }
@@ -1490,22 +1537,26 @@ fn 超长与特殊字符根可装配() {
 }
 
 /// 回归锚（删除面）：第 6 条不覆盖 `delete` 动作——删掉一侧根即解法，`delete_warnings` 的
-/// 签名与判据逐字不变；只有孤儿接口一条，三形态各零 `duplicatePath`。
+/// 签名与判据逐字不变；只有孤儿协议文件一条，三形态各零 `duplicatePath`。
 #[test]
 #[allow(non_snake_case)]
 fn 删除面零duplicatePath() {
     let temp = TempDir::new("root-ambiguous-delete");
-    let schema = schema_path(temp.root(), "App.Core").expect("接口路径可派生");
-    fs::create_dir_all(schema.parent().expect("接口有父目录")).expect("建接口目录失败");
-    fs::write(&schema, "{\"$defs\": {}, \"properties\": {}}\n").expect("写接口失败");
+    let protocol = protocol_path(temp.root(), "src/core/core.rs");
+    fs::create_dir_all(protocol.parent().expect("协议有父目录")).expect("建协议目录失败");
+    fs::write(&protocol, "pub trait Ops {}\n").expect("写协议失败");
 
-    let warnings = delete_warnings(temp.root(), "App.Core");
-    assert_eq!(kinds(&warnings), vec!["apiUnexpected"], "只此一条孤儿接口");
-    for fqn in ["App.NoSchema", "", ".."] {
-        let empty = delete_warnings(temp.root(), fqn);
+    let warnings = delete_of(temp.root(), "App.Core", Some("src/core/core.rs"));
+    assert_eq!(
+        kinds(&warnings),
+        vec!["apiUnexpected"],
+        "只此一条孤儿协议文件"
+    );
+    for fqn in ["App.NoProtocol", "", ".."] {
+        let empty = delete_of(temp.root(), fqn, Some("src/other/mod.rs"));
         assert!(
             empty.is_empty(),
-            "{fqn:?}：无在盘接口 ⇒ 零条且零 panic（含空串 / 非法形态）"
+            "{fqn:?}：无在盘协议 ⇒ 零条且零 panic（含空串 / 非法形态）"
         );
     }
 }

@@ -83,3 +83,111 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
         "session_tool_surface 在登记面恰一处（无重复登记）"
     );
 }
+
+/// 正向 / 边界（C3 / AC-5）：`all_commands!` 登记面 archi 段仍 7 条、`archi_api_format`
+/// 接位且 `archi_api_generate` 零命中；命令总数不变、写命令恰 1 条（`ArchiApiWriteOutcome`
+/// 返回类型单点）；archi 段尾部追加序持衡。
+#[test]
+fn all_commands登记_archi段七条且换名不增条() {
+    let names: Vec<&str> = crate::all_commands!(command_path_names);
+    let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
+    assert_eq!(compact.len(), 74, "登记面条目数持衡（换名不增条）");
+
+    let archi: Vec<&String> = compact
+        .iter()
+        .filter(|name| name.contains("commands::archi::"))
+        .collect();
+    assert_eq!(archi.len(), 7, "archi 段仍 7 条：{archi:?}");
+    for expected in [
+        "commands::archi::archi_graph",
+        "commands::archi::archi_module",
+        "commands::archi::archi_change_summary",
+        "commands::archi::archi_drift",
+        "commands::archi::archi_file_tree",
+        "commands::archi::archi_api_check",
+        "commands::archi::archi_api_format",
+    ] {
+        assert!(
+            archi.iter().any(|name| name.ends_with(expected)),
+            "archi 段含 `{expected}`：{archi:?}"
+        );
+    }
+    assert!(
+        !compact
+            .iter()
+            .any(|name| name.ends_with("archi_api_generate")),
+        "登记面零退役命令 `archi_api_generate`"
+    );
+    let api_format = compact
+        .iter()
+        .position(|name| name.ends_with("commands::archi::archi_api_format"))
+        .expect("archi_api_format 在册");
+    assert!(
+        compact[api_format + 1].ends_with("commands::fs::read_file"),
+        "尾部追加序不变：archi_api_format 后紧跟 read_file，实际 {:?}",
+        compact[api_format + 1]
+    );
+
+    let command_source = include_str!("commands/archi/mod.rs");
+    assert_eq!(
+        command_source
+            .matches("-> Result<ArchiApiWriteOutcome, String>")
+            .count(),
+        2,
+        "写命令恰 1 条（包装 + inner 各一处 `ArchiApiWriteOutcome` 返回类型）"
+    );
+}
+
+/// 正向 / 边界（D-10 ② · 未接线协议两行最小对齐）：`src/lib.i.rs` 只做两行 op 名对齐
+/// ——`ArchiApiFormat` 类型别名与 `const _: ArchiApiFormat = super::archi_api_format;`
+/// 两行在场；本文件代码面 `ArchiApiGenerate` 零命中；其余类型段逐字不动；未接线（零新增
+/// `#[path]`）；与 `all_commands!` 登记名同源（旧声明清零 ⇒ `apiUnfulfilled` 归零锚）。
+#[test]
+fn src_lib_i两行对齐且旧名零命中() {
+    let source = include_str!("lib.i.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let body = code.join("\n");
+
+    for line in [
+        "pub type ArchiApiFormat = fn(&str) -> Result<serde_json::Value, String>;",
+        "const _: ArchiApiFormat = super::archi_api_format;",
+    ] {
+        assert_eq!(body.matches(line).count(), 1, "对齐行恰一处：{line}");
+    }
+    assert!(
+        !body.contains("ArchiApiGenerate"),
+        "代码面零旧类型名 `ArchiApiGenerate`"
+    );
+
+    // 其余类型段逐字不动（两邻锚：`ArchiApiCheck` 与紧邻其后的 `ChangeFlowStart`）
+    for anchor in [
+        "pub type ArchiApiCheck = fn(&str) -> Result<serde_json::Value, String>;",
+        "const _: ArchiApiCheck = super::archi_api_check;",
+        "pub type ChangeFlowStart = fn(serde_json::Value, serde_json::Value, &str, &str, bool) -> Result<serde_json::Value, String>;",
+        "const _: ChangeFlowStart = super::change_flow_start;",
+    ] {
+        assert_eq!(
+            body.matches(anchor).count(),
+            1,
+            "其余类型段逐字不动：{anchor}"
+        );
+    }
+
+    // 未接线：本文件不进编译（零 `#[path]` / 零 `mod api_gen`），零新增接线
+    assert!(!body.contains("#[path"), "零新增 `#[path]` 接线");
+    assert!(!body.contains("mod api_gen"), "未接线（零 `mod api_gen`）");
+
+    // 归零锚：`all_commands!` 登记面与协议对齐后同名（`archi_api_format` 在册、旧名零命中）
+    let registry = include_str!("commands/mod.rs");
+    assert!(
+        registry.contains("commands::archi::archi_api_format"),
+        "`all_commands!` 登记名 `archi_api_format` 在册"
+    );
+    assert!(
+        !registry.contains("archi_api_generate"),
+        "`all_commands!` 登记面零 `archi_api_generate`"
+    );
+}

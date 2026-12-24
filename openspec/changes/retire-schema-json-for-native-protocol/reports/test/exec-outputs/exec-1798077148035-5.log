@@ -1,0 +1,23 @@
+[33m09:52:29 (5236) WARN ProjectReader[39m Glob pattern "src/views/architecture/lib/interface-detail.ts" did not result in any files.
+[32m09:52:29 (5236) INFO ProjectReader[39m Found 14 of 357 file(s) to be mutated.
+[32m09:52:30 (5236) INFO Instrumenter[39m Instrumented 14 source file(s) with 1074 mutant(s)
+[32m09:52:30 (5236) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m09:52:32 (5236) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[91m09:54:52 (5236) ERROR DryRunExecutor[39m One or more tests failed in the initial test run:
+	bindings.zod.ts schema 换面（生成物观察面） 重导出幂等锚：生成物带生成头、自检桩在场（生成物不得手改）
+		expected false to be true // Object.is equality
+[91m09:54:52 (5236) ERROR Stryker[39m There were failed tests in the initial test run.
+file:///D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65
+                    throw new ConfigError('There were failed tests in the initial test run.');
+                          ^
+
+ConfigError: There were failed tests in the initial test run.
+    at DryRunExecutor.validateResultCompleted (file:///D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:65:27)
+    at DryRunExecutor.executeDryRun (file:///D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/packages/desktop/node_modules/@stryker-mutator/core/dist/src/process/3-dry-run-executor.js:100:14)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async WorkItem.execute (file:///D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:32:28)
+    at async file:///D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/packages/desktop/node_modules/@stryker-mutator/core/dist/src/concurrent/pool.js:69:13 {
+  innerError: undefined
+}
+
+Node.js v26.15.1

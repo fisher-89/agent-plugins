@@ -5807,7 +5807,7 @@ fn 锁面覆盖模型与契约且生成物放行() {
     );
     assert!(blocked.is_some(), "模型声明文件被拒");
 
-    // 契约资产两面（接口定义 + 模块文档）皆在锁面
+    // 契约资产面（模块文档与遗留 schema 文件）皆在锁面——锁面按目录、不按文件名
     for relative in [
         format!(
             "{}/App/Auth.schema.json",
@@ -7326,7 +7326,7 @@ fn 相位锁端到端拒契约写且起草相位放行() {
                 .unwrap_or_else(|| panic!("{tool} 落 {path} 应被拒"));
             for piece in [
                 path.as_str(),
-                "接口定义（.schema.json）与模块文档（.md）",
+                "架构契约资产（模块文档 .md）",
                 "在本会话相位不可写",
                 "契约对就改代码追上它",
                 "等待后续裁决",
@@ -7553,7 +7553,7 @@ fn 锁函数零文案副本() {
     );
     for stray in [
         "该路径受相位锁保护",
-        "接口定义（.schema.json）",
+        "架构契约资产（模块文档",
         "架构模型只允许",
     ] {
         assert!(!body.contains(stray), "零第二份文案字面 `{stray}`");
@@ -7814,10 +7814,10 @@ fn 注入矩阵其余七行与矩阵外形态不变() {
 // 三处「索引是生成物」陈述随动（C13 / AC-7）：`compose.rs` 一面
 // ===========================================================================
 
-/// 正常（源码锚）：`model_write_lock` 的锁面 doc 只述「两类生成物（`.i.rs` / `.i.ts`）」，
+/// 正常（源码锚）：`model_write_lock` 的锁面 doc 只述「协议文件（`.i.rs` / `.i.ts`）」，
 /// `INDEX.toml` 在整个 `compose.rs` 零命中；两条 glob 与 fail-closed 判定逐字不变。
 #[test]
-fn 锁面陈述只述两类生成物且零索引字面() {
+fn 锁面陈述只述协议文件且零索引字面() {
     let source = include_str!("compose.rs");
     assert!(
         !source.contains("INDEX"),
@@ -7831,8 +7831,8 @@ fn 锁面陈述只述两类生成物且零索引字面() {
         .next()
         .expect("锁面 doc 段收口");
     assert!(
-        doc.contains("两类生成物（`.i.rs` / `.i.ts`）"),
-        "生成物陈述换面为两类：{doc}"
+        doc.contains("协议文件（`.i.rs` / `.i.ts`）"),
+        "协议文件陈述换面为两类：{doc}"
     );
     assert!(
         doc.contains("锁面恰两条"),

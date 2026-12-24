@@ -182,19 +182,15 @@ function WarningsSection({
   );
 }
 
-/** 文档分段页签：三条路径各自独立在盘事实——contractPath = 文档（.md）、
- * schemaPath = 接口（.schema.json，手写真相）、generatedPath = 生成物（.i.rs / .i.ts），
- * 只有一条在盘时只出那一条页签。 */
+/** 文档分段页签：两条路径各自独立在盘事实——contractPath = 文档（.md）、
+ * apiPath = 协议（.i.rs / .i.ts，手写真相），只有一条在盘时只出那一条页签。 */
 function docFilesOf(module: ArchiModuleState): FileViewerProps['files'] {
   const files: FileViewerProps['files'] = [];
   if (module.detail?.api?.contractPath) {
     files.push({ path: module.detail.api.contractPath, title: '文档' });
   }
-  if (module.detail?.api?.schemaPath) {
-    files.push({ path: module.detail.api.schemaPath, title: '接口契约' });
-  }
-  if (module.detail?.api?.generatedPath) {
-    files.push({ path: module.detail.api.generatedPath, title: '接口代码' });
+  if (module.detail?.api?.apiPath) {
+    files.push({ path: module.detail.api.apiPath, title: '协议' });
   }
   return files;
 }
@@ -246,16 +242,15 @@ function ArchitectureNodeViews({
       </TabsContent>
       <TabsContent value="api">
         <ApiPanel
+          apiPath={module.detail?.api.apiPath ?? null}
           asset={module.detail?.assets.interface ?? null}
           error={module.error}
           fqn={focused.fqn}
-          generatedPath={module.detail?.api.generatedPath ?? null}
           incoming={module.rollup?.incoming ?? []}
           key={focused.fqn}
           loading={module.loading}
           onFocus={setFocusOverride}
           root={root}
-          schemaPath={module.detail?.api.schemaPath ?? null}
         />
       </TabsContent>
       <TabsContent value="relations">

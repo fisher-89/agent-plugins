@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use foundation::layout::archi_graph_model_dir;
 use toml_edit::DocumentMut;
 
-use crate::dto::{ApiStatus, ElementKind};
+use crate::dto::ElementKind;
 use crate::model::{Element, Model};
 use crate::parse::{self, SourceParser, TomlParser};
 use crate::{
@@ -223,10 +223,10 @@ fn summary_spec(fqn: &str, summary: &str) -> ElementSpec {
 }
 
 /// `api` 退化调用（封闭枚举位改值 = `ElementSpec { api }` 的一次调用）。
-fn api_spec(fqn: &str, api: ApiStatus) -> ElementSpec {
+fn api_spec(fqn: &str, api: &str) -> ElementSpec {
     ElementSpec {
         fqn: fqn.to_owned(),
-        api: Some(api),
+        api: Some(Some(api.to_owned())),
         ..Default::default()
     }
 }
@@ -664,27 +664,29 @@ fn 集合位清空即删键不写空集合() {
     assert!(written.contains("path = ["), "写内联数组：\n{written}");
 }
 
-/// 正向（矩阵：`api` 封闭枚举位）：显式化缺省不是清空——插入键、无删键路径。
+/// 正向：`api` 三态（`"none"` / 显式地址）逐态写出；未给 `api` 即不动。
 #[test]
 fn 封闭枚举位显式化缺省不是清空() {
     let source = concat!("[element.\"App.Auth\"]\n", "kind = \"composite\"\n");
 
-    let api_written = apply_element_spec(source, &api_spec("App.Auth", ApiStatus::Declared))
-        .expect("显式化缺省应成功");
+    let api_written = apply_element_spec(source, &api_spec("App.Auth", "src/auth/lib.rs"))
+        .expect("写显式协议地址应成功");
     assert_eq!(
         key_line(&api_written, "api"),
-        Some("api = \"declared\""),
-        "显式化缺省即插入该行：\n{api_written}"
+        Some("api = \"src/auth/lib.rs\"")
     );
     assert_eq!(
-        element_of(&api_written, "App.Auth").api,
-        ApiStatus::Declared
+        element_of(&api_written, "App.Auth").api.as_deref(),
+        Some("src/auth/lib.rs")
     );
 
-    let none_written = apply_element_spec(source, &api_spec("App.Auth", ApiStatus::None))
-        .expect("写 api = none 应成功");
+    let none_written =
+        apply_element_spec(source, &api_spec("App.Auth", "none")).expect("写 api = none 应成功");
     assert_eq!(key_line(&none_written, "api"), Some("api = \"none\""));
-    assert_eq!(element_of(&none_written, "App.Auth").api, ApiStatus::None);
+    assert_eq!(
+        element_of(&none_written, "App.Auth").api.as_deref(),
+        Some("none")
+    );
 
     let closed = apply_element_spec(
         &api_written,
@@ -693,17 +695,16 @@ fn 封闭枚举位显式化缺省不是清空() {
             ..Default::default()
         },
     )
-    .expect("封闭枚举位不动臂应成功");
-    assert_eq!(closed, api_written, "封闭枚举位无清空臂：None 即不动");
+    .expect("不动臂应成功");
+    assert_eq!(closed, api_written, "未给 api 即不动");
 
-    let strict =
-        apply_element_spec(source, &api_spec("App.Auth", ApiStatus::None)).expect("设 none 应成功");
-    let reverted = apply_element_spec(&strict, &api_spec("App.Auth", ApiStatus::Declared))
-        .expect("改回 declared 应成功");
+    let strict = apply_element_spec(source, &api_spec("App.Auth", "none")).expect("设 none 应成功");
+    let reverted = apply_element_spec(&strict, &api_spec("App.Auth", "src/auth/lib.rs"))
+        .expect("改回显式地址应成功");
     assert_eq!(
         key_line(&reverted, "api"),
-        Some("api = \"declared\""),
-        "改回缺省后行仍在（幂等可逆）"
+        Some("api = \"src/auth/lib.rs\""),
+        "改回后写出目标值"
     );
 }
 
@@ -717,7 +718,7 @@ fn 新建元素按规范字段序整表写出() {
     let spec = ElementSpec {
         fqn: "App.New".to_owned(),
         kind: Some(ElementKind::Module),
-        api: Some(ApiStatus::Declared),
+        api: Some(Some("none".to_owned())),
         entry: Some(Some("src/new/index.ts".to_owned())),
         path: Some(vec!["src/new".to_owned()]),
         doc: Some(Some("docs/new.md".to_owned())),
@@ -747,7 +748,7 @@ fn 新建元素按规范字段序整表写出() {
 
     let reread = element_of(&rendered, "App.New");
     assert_eq!(reread.kind, ElementKind::Module);
-    assert_eq!(reread.api, ApiStatus::Declared);
+    assert_eq!(reread.api.as_deref(), Some("none"));
     assert_eq!(reread.entry.as_deref(), Some("src/new/index.ts"));
     assert_eq!(reread.path, vec!["src/new".to_owned()]);
     assert_eq!(reread.doc.as_deref(), Some("docs/new.md"));
@@ -801,13 +802,13 @@ fn 写面零重排且沿用原decor() {
         "kind = \"composite\"\n",
         "summary = \"认证\"\n",
         "entry = \"./packages/desktop/src/auth/token.ts\"\n",
-        "api = \"declared\"\n",
+        "api = \"none\"\n",
     );
     let after_api = concat!(
         "[element.\"App.Auth\"]\n",
         "kind = \"composite\"\n",
         "summary = \"认证\"\n",
-        "api = \"declared\"\n",
+        "api = \"none\"\n",
         "entry = \"./packages/desktop/src/auth/token.ts\"\n",
     );
     for source in [before_api, after_api] {
@@ -3340,7 +3341,7 @@ fn 落点四情形文案逐条对齐() {
     let existing = Element {
         fqn: "App".to_owned(),
         kind: ElementKind::Package,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: Vec::new(),
         doc: None,
@@ -4887,7 +4888,7 @@ fn ElementSpec缺省扩展不破既有简写() {
     let full = ElementSpec {
         fqn: "App.Full".to_owned(),
         kind: Some(ElementKind::Module),
-        api: Some(ApiStatus::Declared),
+        api: Some(Some("none".to_owned())),
         entry: Some(Some("./src/full/index.ts".to_owned())),
         path: Some(vec!["./src/full/".to_owned()]),
         doc: Some(None),
@@ -4983,7 +4984,7 @@ fn crate根出口含六个写面类型与warnings三名() {
     }
     let _: fn(&Path, &Model, &crate::Element, &[String], bool) -> Vec<EditWarning> =
         upsert_warnings;
-    let _: fn(&Path, &str) -> Vec<EditWarning> = delete_warnings;
+    let _: fn(&Path, &crate::model::Element) -> Vec<EditWarning> = delete_warnings;
 }
 
 /// 边界（源码锚）：crate 根 doc 的**五条机械纪律**逐句在场、恰五条（本变更不引入新的
@@ -5004,8 +5005,8 @@ fn 头注释纪律零改动() {
         "标记）只有一份定义（[`dto`]），三面覆盖同一词汇集",
         "**判定单源**：架构漂移对账 / 定级 / 豁免 / `status` 推导只有一处实现",
         "（[`drift::check`]）——命令面与门禁面都调它，MUST NOT 各写一份",
-        "**契约面纯读**：模块 API 契约面（[`api`] 全族）零写盘零 spawn",
-        "判定域不得反向持写盘能力",
+        "**协议面纯读**：模块协议面（[`api`] 全族）零写盘零 spawn",
+        "不得反向持写盘能力",
     ] {
         assert!(source.contains(needle), "crate 根 doc 逐句在场：{needle}");
     }

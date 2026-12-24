@@ -140,8 +140,8 @@ pub enum ToolCommand {
     /// 归档双写收口（写面 `archive` 单点复用：目录改名 + db 翻转；请求 root
     /// 恒主 workspace root）
     ArchiveSeal { change_id: String },
-    /// 契约生成步（确定性渲染 + 写盘；`dev-design` 相位在 evaluator 之前机械生成
-    /// 一轮）。`change_id` 只作同形寻址锚——本臂不读 store、不落审计行。
+    /// 协议格式整理步（按 TOML 收录集刷规则管道 + 写盘；`dev-design` 相位在 evaluator
+    /// 之前整理一轮）。`change_id` 只作同形寻址锚——本臂不读 store、不落审计行。
     ApiGenerate { change_id: String },
 }
 
@@ -425,20 +425,20 @@ pub trait ToolStepPort: Send + Sync {
     fn run(&self, step: ToolStepRequest) -> BoxToolFuture;
 }
 
-/// 契约生成步产出载荷（`ToolStepOutput::ApiGenerate`）：**零产出是成功**（四类
-/// 跳过形态都记空 `written` / `unchanged`），内容失败只在 `diagnostics` 非空时表达
+/// 协议格式整理步产出载荷（`ToolStepOutput::ApiGenerate`）：**零产出是成功**（跳过
+/// 形态都记空 `written` / `unchanged`），内容失败只在 `diagnostics` 非空时表达
 /// （走定向反馈边），执行面归因在 `fault`。
 ///
 /// **零 `Serialize`、不出线**：不进 `RunUpdate` / `RunNodeRecord`、不改
 /// `src/types/generated/bindings.ts`（与 [`RunFault`] 同口径）。节点 `detail` 只放
-/// 计数摘要（完整路径清单对读图的人是噪声，回查归 `git status` 与生成物检查）。
+/// 计数摘要（完整路径清单对读图的人是噪声，回查归 `git status` 与 `archi_api_check`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactGenerateOutcome {
-    /// 本轮实际写入的生成物（repo 相对 POSIX 串）
+    /// 本轮实际写入的协议文件（repo 相对 POSIX 串）
     pub written: Vec<String>,
     /// 字节相同、未重写的目标（幂等面）
     pub unchanged: Vec<String>,
-    /// 渲染 / 写盘失败诊断行（非空即走反馈边；零产出时为空）
+    /// 格式化 / 写盘失败诊断行（非空即走反馈边；零产出时为空）
     pub diagnostics: Vec<String>,
     /// 执行面归因（`None` = 结论本身有效）
     pub fault: Option<RunFault>,
@@ -535,12 +535,12 @@ pub trait ArchiCheckRunner: Send + Sync {
     fn run(&self, root: &str, name: &str, cancel: CancelFlag) -> BoxToolFuture;
 }
 
-/// 契约生成缝（infra 实现，`crates/infra/archi`）：**独立** trait，MUST NOT 并进
+/// 协议格式整理缝（infra 实现，`crates/infra/archi`）：**独立** trait，MUST NOT 并进
 /// [`ArchiCheckRunner`]——一个 runner 一件事（那是只读判定，这是写盘动作）。
 ///
-/// 实现 MUST 委托既有单点（渲染 `archi::api::workspace_render` + 写盘
-/// `api_artifacts::write_artifacts`），MUST NOT 重实现渲染 / 比对 / 写盘、MUST NOT
-/// 出现第二份 `fs::write` 生成物。形参不收 `name`（生成物零报告槽位），但收
+/// 实现 MUST 委托既有单点（`archi::api::format::plans` + 写盘
+/// `api_artifacts::write_artifacts`），MUST NOT 重实现规则管道 / 比对 / 写盘、MUST NOT
+/// 出现第二份 `fs::write`。形参不收 `name`（协议文件零报告槽位），但收
 /// `cancel`：`fault = Stopped` 只能由本 runner 产生（walker 无法凭空造它）。
 pub trait ArtifactGenerateRunner: Send + Sync {
     /// 取消置位 → 产出以 `fault = Some(RunFault::Stopped)` 正常返回（MUST NOT 以

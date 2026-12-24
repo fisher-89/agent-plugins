@@ -141,16 +141,17 @@ async fn run(
     let cwd = turn.cwd.clone();
     let started = std::time::Instant::now();
     let outcome = tokio::task::spawn_blocking(move || {
-        // 两个判定面都走既有单点（纯读零写盘）：报告与三类生成物差异同源 `archi_check`
+        // 两个判定面都走既有单点（纯读零写盘）：报告与协议两列对账同源 `archi_check`
         let report = archi::drift::check(archi::drift::CheckInput {
             root: &cwd,
             change: None,
             cancel: foundation::cancel::CancelFlag::never(),
         })
         .map_err(|error| error.message())?;
-        // 生成物比对同源 `archi_check`；它失败与判定失败同走 skipped 臂（MUST NOT
-        // 用 `.ok()` 吞成空三列——那会让「比对坏了」看起来像「三列都干净」）
-        let artifacts = archi::api::artifact_check(&cwd).map_err(|error| error.message())?;
+        // 协议对账（`unformatted` / `orphaned`）同源 `archi_check`；它失败与判定失败同走
+        // skipped 臂（MUST NOT 用 `.ok()` 吞成空两列——那会让「比对坏了」看起来像「两列都
+        // 干净」）
+        let artifacts = archi::artifact_check(&cwd).map_err(|error| error.message())?;
         Ok::<_, String>((report, artifacts))
     })
     .await;

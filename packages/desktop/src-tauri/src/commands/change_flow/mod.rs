@@ -210,7 +210,7 @@ pub(crate) async fn change_flow_start_with<R: tauri::Runtime>(
         // MUST NOT 传 `exec_root` / worktree 路径
         Path::new(&root),
         Some(Arc::clone(&ask_port)),
-        // 生成物写盘端口：写盘单点的唯一实现，本处是 change 流程相位会话的注入点
+        // 协议写盘端口：写盘单点的唯一实现，本处是 change 流程相位会话的注入点
         Some(Arc::new(ArchiArtifactWriter) as Arc<dyn archi::ArtifactWriter>),
     )?;
     let worker: Arc<dyn WorkerAgentPort> = Arc::new(KernelWorkerPort::new(composed, sink));
@@ -237,7 +237,7 @@ pub(crate) async fn change_flow_start_with<R: tauri::Runtime>(
         Arc::new(ProcessMutation::new()),
         // 架构漂移门禁：判定全在 archi，本层只落盘 + 派生 outcome
         Arc::new(LocalArchiCheck::new()),
-        // 契约生成：dev-design 相位的确定性步；渲染与写盘都委托 infra 既有单点
+        // 协议格式整理：dev-design 相位的确定性步；规则管道与写盘都委托 infra 既有单点
         Some(Arc::new(LocalArtifactGenerate::new()) as Arc<dyn ArtifactGenerateRunner>),
         Arc::clone(&vcs),
         Arc::clone(&store_port),

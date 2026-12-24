@@ -7,13 +7,13 @@
 //! 会话与 change 通用会话）+ 写两件（`archi_element` / `archi_relation`）。
 //!
 //! 纪律：
-//! 1. **目录路径只从代码派生**：模型声明目录与资产目录（文档 `<叶段>.md` + 接口
-//!    `<叶段>.schema.json`）取自 `foundation::layout` 的相对路径派生族，作为唯一程序追加
+//! 1. **目录路径只从代码派生**：模型声明目录与资产目录（文档 `<叶段>.md`）取自
+//!    `foundation::layout` 的相对路径派生族，作为唯一程序追加
 //!    段——骨架 MUST NOT 手写目录字面量；
 //! 2. **尽力增强、不炸 run**：拼装失败（骨架为空 / 含占位符）降级 [`knowledge`]
 //!    为 `None`，装配层只丢 `preamble` 位，工具面与 run 不受影响。
 
-/// 静态骨架（三资产分工 / 接口导出面：class / function / pure type / 模块文档要点 / 拓扑与登记两层 / 设计顺序（跨相位）/ 三条不可越界 /
+/// 静态骨架（三资产分工 / 协议写法（语言原生，手写、只声明不实现）/ 模块文档要点 / 拓扑与登记两层 / 设计顺序（跨相位）/ 三条不可越界 /
 /// 工具面 / 留给判断；派生路径段由 [`build`] 追加）：只留不可
 /// 脚本化的散文与工具指路，字段形态 / 键形 / 值域 / 祖先 / 计数全部归工具面
 /// （两模型写工具的参数 `description`）。
@@ -30,7 +30,7 @@ pub(crate) fn knowledge() -> Option<String> {
 
 /// 骨架 + 目录路径段拼装：骨架 trim 后为空 / 含 `<>` 占位符即 `Err`（触发点写进
 /// 文案），否则以 `skeleton.trim_end()` 起手追加两处 `foundation::layout` 派生路径
-/// （模型声明目录 / 资产目录及其两种文件：文档 `<叶段>.md`、接口 `<叶段>.schema.json`）。
+/// （模型声明目录 / 资产目录及其派生文档 `<叶段>.md`；协议文件落实现入口同级，不进资产目录）。
 pub(crate) fn build(skeleton: &str) -> Result<String, String> {
     if skeleton.trim().is_empty() {
         return Err("知识骨架为空".to_owned());
@@ -41,7 +41,7 @@ pub(crate) fn build(skeleton: &str) -> Result<String, String> {
     Ok(format!(
         "{}\n\n\
          模型目录：{}；\
-         契约资产：{}/<分层目录…>/<叶段>.md（理由）+ <叶段>.schema.json（接口，手写真相）",
+         资产目录：{}/<分层目录…>/<叶段>.md（理由）；协议文件落实现入口同级的 <入口主干>.i.<ext>（手写真相）",
         skeleton.trim_end(),
         foundation::layout::archi_graph_model_rel_dir(),
         foundation::layout::archi_models_rel_dir(),

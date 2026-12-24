@@ -1,0 +1,1016 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\foundation)
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\notification)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\config)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\exec)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\workflow)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\checks)
+error[E0425]: cannot find value `is_identifier` in module `super`
+    --> crates\core\archi\src\lib.i.rs:2389:32
+     |
+2389 | const _: IsIdentifier = super::is_identifier;
+     |                                ^^^^^^^^^^^^^ not found in `super`
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:49:30
+    |
+ 49 |         ArchiApiFindingKind::ApiUnfulfilled | ArchiApiFindingKind::ApiUndeclared => "contract",
+    |                              ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:53:30
+    |
+ 53 |         ArchiApiFindingKind::ProtocolForeignDep
+    |                              ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:54:32
+    |
+ 54 |         | ArchiApiFindingKind::ProtocolUndeclaredDep
+    |                                ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:55:32
+    |
+ 55 |         | ArchiApiFindingKind::ProtocolUnlinked => "protocol",
+    |                                ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:274:30
+    |
+274 |         ArchiApiFindingKind::ApiUnfulfilled,
+    |                              ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:470:38
+    |
+470 |                 ArchiApiFindingKind::ProtocolForeignDep,
+    |                                      ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:514:42
+    |
+514 |                     ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                                          ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:593:34
+    |
+593 |             ArchiApiFindingKind::ProtocolUnlinked,
+    |                                  ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check.rs:652:44
+    |
+652 |     if matches!(kind, ArchiApiFindingKind::ApiUnfulfilled) && facts.unresolved(&element.fqn) {
+    |                                            ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\config.rs:316:32
+    |
+316 |         | ArchiApiFindingKind::ApiUnfulfilled
+    |                                ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\config.rs:319:32
+    |
+319 |         | ArchiApiFindingKind::ProtocolUnlinked
+    |                                ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\config.rs:324:32
+    |
+324 |         | ArchiApiFindingKind::ProtocolForeignDep
+    |                                ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\config.rs:325:32
+    |
+325 |         | ArchiApiFindingKind::ProtocolUndeclaredDep => CheckArity::Pair,
+    |                                ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:193:32
+    |
+193 |         | ArchiApiFindingKind::ProtocolForeignDep
+    |                                ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:194:32
+    |
+194 |         | ArchiApiFindingKind::ProtocolUndeclaredDep => Principle::Contradiction,
+    |                                ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:196:30
+    |
+196 |         ArchiApiFindingKind::ApiUnfulfilled => Principle::DeclaredUnbuilt,
+    |                              ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:199:32
+    |
+199 |         | ArchiApiFindingKind::ProtocolUnlinked => Principle::AssetMissing,
+    |                                ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report.rs:241:23
+     |
+ 241 |             FixScope::Api => "api",
+     |                       ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report.rs:255:19
+     |
+ 255 |         FixScope::Api,
+     |                   ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report.rs:272:25
+     |
+ 272 |             | FixScope::Api
+     |                         ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:330:73
+    |
+330 |         ArchiApiFindingKind::ApiRelationMismatch | ArchiApiFindingKind::ProtocolUndeclaredDep => {
+    |                                                                         ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:334:30
+    |
+334 |         ArchiApiFindingKind::ApiUnfulfilled
+    |                              ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:339:32
+    |
+339 |         | ArchiApiFindingKind::ProtocolForeignDep
+    |                                ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:340:32
+    |
+340 |         | ArchiApiFindingKind::ProtocolUnlinked => FixScope::Api,
+    |                                ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report.rs:340:62
+     |
+ 340 |         | ArchiApiFindingKind::ProtocolUnlinked => FixScope::Api,
+     |                                                              ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:352:34
+    |
+352 |             ArchiApiFindingKind::ApiUnfulfilled => "apiUnfulfilled",
+    |                                  ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:360:34
+    |
+360 |             ArchiApiFindingKind::ProtocolForeignDep => "protocolForeignDep",
+    |                                  ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:361:34
+    |
+361 |             ArchiApiFindingKind::ProtocolUndeclaredDep => "protocolUndeclaredDep",
+    |                                  ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:362:34
+    |
+362 |             ArchiApiFindingKind::ProtocolUnlinked => "protocolUnlinked",
+    |                                  ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:369:30
+    |
+369 |         ArchiApiFindingKind::ApiUnfulfilled,
+    |                              ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:377:30
+    |
+377 |         ArchiApiFindingKind::ProtocolForeignDep,
+    |                              ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:378:30
+    |
+378 |         ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                              ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report.rs:379:30
+    |
+379 |         ArchiApiFindingKind::ProtocolUnlinked,
+    |                              ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0560]: struct `api_gen::ResolveGaps` has no field named `protocols`
+   --> crates\core\archi\src\resolve.rs:136:9
+    |
+136 |         protocols: Vec::new(),
+    |         ^^^^^^^^^ `api_gen::ResolveGaps` does not have this field
+    |
+    = note: available fields are: `schemas`, `generated`
+
+error[E0560]: struct `api_gen::ResolveAssetFiles` has no field named `protocol`
+   --> crates\core\archi\src\resolve.rs:141:9
+    |
+141 |         protocol: Vec::new(),
+    |         ^^^^^^^^ `api_gen::ResolveAssetFiles` does not have this field
+    |
+    = note: available fields are: `schema`, `generated`
+
+error[E0609]: no field `protocols` on type `api_gen::ResolveGaps`
+   --> crates\core\archi\src\resolve.rs:155:36
+    |
+155 |                 "protocol" => gaps.protocols.push(fqn.clone()),
+    |                                    ^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `unowned`, `paths`, `entries`, `docs`, `schemas`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssets`
+   --> crates\core\archi\src\resolve.rs:283:74
+    |
+283 |     if assets.applicable && paths::api_rel(element).is_some() && !assets.protocol.present {
+    |                                                                          ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0560]: struct `api_gen::ResolveAssets` has no field named `protocol`
+   --> crates\core\archi\src\resolve.rs:359:13
+    |
+359 |             protocol: ResolveAsset {
+    |             ^^^^^^^^ `api_gen::ResolveAssets` does not have this field
+    |
+    = note: available fields are: `schema`, `generated`
+
+error[E0560]: struct `api_gen::ResolveAssets` has no field named `protocol`
+   --> crates\core\archi\src\resolve.rs:370:9
+    |
+370 |         protocol,
+    |         ^^^^^^^^ `api_gen::ResolveAssets` does not have this field
+    |
+    = note: available fields are: `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `&mut api_gen::ResolveAssetFiles`
+   --> crates\core\archi\src\resolve.rs:423:27
+    |
+423 |         (&mut asset_files.protocol, &element.assets.protocol),
+    |                           ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `model`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssets`
+   --> crates\core\archi\src\resolve.rs:423:53
+    |
+423 |         (&mut asset_files.protocol, &element.assets.protocol),
+    |                                                     ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+Some errors have detailed explanations: E0425, E0560, E0599, E0609.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `archi` (lib) due to 42 previous errors
+warning: build failed, waiting for other jobs to finish...
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:269:42
+    |
+269 |         category_of(ArchiApiFindingKind::ProtocolForeignDep),
+    |                                          ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:418:64
+    |
+418 |     let findings = of_kind(missing.run(), ArchiApiFindingKind::ApiUnfulfilled);
+    |                                                                ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:446:54
+    |
+446 |         of_kind(complete.run(), ArchiApiFindingKind::ApiUnfulfilled).is_empty(),
+    |                                                      ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:665:64
+    |
+665 |     let findings = of_kind(fixture.run(), ArchiApiFindingKind::ProtocolForeignDep);
+    |                                                                ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:677:53
+    |
+677 |         of_kind(outside.run(), ArchiApiFindingKind::ProtocolForeignDep).is_empty(),
+    |                                                     ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:710:66
+    |
+710 |     let missing = of_kind(build(&[]).run(), ArchiApiFindingKind::ProtocolUndeclaredDep);
+    |                                                                  ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:721:30
+    |
+721 |         ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                              ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:751:30
+    |
+751 |         ArchiApiFindingKind::ProtocolUnlinked,
+    |                              ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:763:30
+    |
+763 |         ArchiApiFindingKind::ProtocolUnlinked,
+    |                              ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:782:30
+    |
+782 |         ArchiApiFindingKind::ProtocolUnlinked,
+    |                              ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:796:30
+    |
+796 |         ArchiApiFindingKind::ProtocolUnlinked,
+    |                              ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:807:54
+    |
+807 |         of_kind(linked.clone(), ArchiApiFindingKind::ProtocolUnlinked).is_empty(),
+    |                                                      ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:842:64
+    |
+842 |     let findings = of_kind(fixture.run(), ArchiApiFindingKind::ApiUnfulfilled);
+    |                                                                ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:897:30
+    |
+897 |         ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                              ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\api\check_test.rs:903:30
+    |
+903 |         ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                              ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:550:39
+    |
+550 |         severity(ArchiApiFindingKind::ApiUnfulfilled, true),
+    |                                       ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:555:39
+    |
+555 |         severity(ArchiApiFindingKind::ApiUnfulfilled, false),
+    |                                       ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:716:34
+    |
+716 |             ArchiApiFindingKind::ApiUnfulfilled,
+    |                                  ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:756:34
+    |
+756 |             ArchiApiFindingKind::ProtocolForeignDep,
+    |                                  ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:761:34
+    |
+761 |             ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                                  ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:766:34
+    |
+766 |             ArchiApiFindingKind::ProtocolUnlinked,
+    |                                  ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:794:30
+    |
+794 |         ArchiApiFindingKind::ProtocolForeignDep,
+    |                              ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:795:30
+    |
+795 |         ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                              ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:810:30
+    |
+810 |         ArchiApiFindingKind::ProtocolUnlinked,
+    |                              ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:834:31
+    |
+834 |         (ArchiApiFindingKind::ApiUnfulfilled, FixScope::Api),
+    |                               ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:834:57
+     |
+ 834 |         (ArchiApiFindingKind::ApiUnfulfilled, FixScope::Api),
+     |                                                         ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:835:56
+     |
+ 835 |         (ArchiApiFindingKind::ApiUndeclared, FixScope::Api),
+     |                                                        ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:836:56
+     |
+ 836 |         (ArchiApiFindingKind::ApiUnexpected, FixScope::Api),
+     |                                                        ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:837:55
+     |
+ 837 |         (ArchiApiFindingKind::ApiShadowing, FixScope::Api),
+     |                                                       ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:847:53
+     |
+ 847 |         (ArchiApiFindingKind::ApiMissing, FixScope::Api),
+     |                                                     ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:848:31
+    |
+848 |         (ArchiApiFindingKind::ProtocolForeignDep, FixScope::Api),
+    |                               ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:848:61
+     |
+ 848 |         (ArchiApiFindingKind::ProtocolForeignDep, FixScope::Api),
+     |                                                             ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUndeclaredDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:850:34
+    |
+850 |             ArchiApiFindingKind::ProtocolUndeclaredDep,
+    |                                  ^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUndeclaredDep` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolUnlinked` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\report_test.rs:853:31
+    |
+853 |         (ArchiApiFindingKind::ProtocolUnlinked, FixScope::Api),
+    |                               ^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ProtocolUnlinked` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:853:59
+     |
+ 853 |         (ArchiApiFindingKind::ProtocolUnlinked, FixScope::Api),
+     |                                                           ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:865:26
+     |
+ 865 |     assert_eq!(FixScope::Api.as_str(), "api", "`FixScope::Api` 线词");
+     |                          ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:1484:58
+     |
+1484 |     let mut downgraded = finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.A"));
+     |                                                          ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\lib.i.rs:817:1
+     |
+ 817 | pub enum ArchiApiFindingKind {
+     | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:1500:45
+     |
+1500 |             finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.B")),
+     |                                             ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\lib.i.rs:817:1
+     |
+ 817 | pub enum ArchiApiFindingKind {
+     | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:1506:45
+     |
+1506 |             finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.B")),
+     |                                             ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\lib.i.rs:817:1
+     |
+ 817 | pub enum ArchiApiFindingKind {
+     | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:1507:45
+     |
+1507 |             finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.B")),
+     |                                             ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\lib.i.rs:817:1
+     |
+ 817 | pub enum ArchiApiFindingKind {
+     | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\drift\report_test.rs:1566:34
+     |
+1566 |             ArchiApiFindingKind::ApiUnfulfilled,
+     |                                  ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\lib.i.rs:817:1
+     |
+ 817 | pub enum ArchiApiFindingKind {
+     | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ApiUnfulfilled` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+   --> crates\core\archi\src\drift\mod_test.rs:515:64
+    |
+515 |         .filter(|finding| finding.kind == ArchiApiFindingKind::ApiUnfulfilled)
+    |                                                                ^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+    |
+   ::: crates\core\archi\src\lib.i.rs:817:1
+    |
+817 | pub enum ArchiApiFindingKind {
+    | ---------------------------- variant or associated item `ApiUnfulfilled` not found for this enum
+
+error[E0599]: no variant or associated item named `ProtocolForeignDep` found for enum `api_gen::ArchiApiFindingKind` in the current scope
+    --> crates\core\archi\src\edit\warnings_test.rs:1085:30
+     |
+1085 |         ArchiApiFindingKind::ProtocolForeignDep.as_str(),
+     |                              ^^^^^^^^^^^^^^^^^^ variant or associated item not found in `api_gen::ArchiApiFindingKind`
+     |
+    ::: crates\core\archi\src\lib.i.rs:817:1
+     |
+ 817 | pub enum ArchiApiFindingKind {
+     | ---------------------------- variant or associated item `ProtocolForeignDep` not found for this enum
+
+error[E0599]: no variant or associated item named `Api` found for enum `api_gen::FixScope` in the current scope
+    --> crates\core\archi\src\lib_test.rs:1375:41
+     |
+1375 |         crate::drift::report::FixScope::Api,
+     |                                         ^^^ variant or associated item not found in `api_gen::FixScope`
+     |
+    ::: crates\core\archi\src\lib.i.rs:1844:1
+     |
+1844 | pub enum FixScope {
+     | ----------------- variant or associated item `Api` not found for this enum
+
+error[E0609]: no field `protocols` on type `api_gen::ResolveGaps`
+   --> crates\core\archi\src\resolve_test.rs:712:21
+    |
+712 |         report.gaps.protocols,
+    |                     ^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `unowned`, `paths`, `entries`, `docs`, `schemas`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssets`
+   --> crates\core\archi\src\resolve_test.rs:730:25
+    |
+730 |     assert!(!app.assets.protocol.present, "协议不在盘");
+    |                         ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssets`
+   --> crates\core\archi\src\resolve_test.rs:738:25
+    |
+738 |     assert!(core.assets.protocol.present, "协议在盘");
+    |                         ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssets`
+   --> crates\core\archi\src\resolve_test.rs:743:25
+    |
+743 |     assert!(full.assets.protocol.present, "三资产齐备：protocol");
+    |                         ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssets`
+   --> crates\core\archi\src\resolve_test.rs:746:21
+    |
+746 |         full.assets.protocol.path.as_deref(),
+    |                     ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssets`
+   --> crates\core\archi\src\resolve_test.rs:764:46
+    |
+764 |     for asset in [&ui.assets.doc, &ui.assets.protocol] {
+    |                                              ^^^^^^^^ unknown field
+    |
+    = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `&api_gen::ResolveAssets`
+    --> crates\core\archi\src\resolve_test.rs:1205:32
+     |
+1205 |         app.applicable && !app.protocol.present,
+     |                                ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `&api_gen::ResolveAssets`
+    --> crates\core\archi\src\resolve_test.rs:1209:13
+     |
+1209 |         app.protocol.path.is_some(),
+     |             ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `applicable`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssetFiles`
+    --> crates\core\archi\src\resolve_test.rs:1242:35
+     |
+1242 |         .chain(report.asset_files.protocol.iter())
+     |                                   ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `model`, `doc`, `schema`, `generated`
+
+error[E0609]: no field `protocol` on type `api_gen::ResolveAssetFiles`
+    --> crates\core\archi\src\resolve_test.rs:1246:37
+     |
+1246 |     let entry = &report.asset_files.protocol[0];
+     |                                     ^^^^^^^^ unknown field
+     |
+     = note: available fields are: `model`, `doc`, `schema`, `generated`
+
+error: could not compile `archi` (lib test) due to 96 previous errors
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

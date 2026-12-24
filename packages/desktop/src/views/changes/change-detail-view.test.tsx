@@ -132,15 +132,14 @@ const ARCHI_ELEMENTS = [
 /** 接口资产的「不在盘」八字段（本套件不切公共面，取空态）。 */
 function interfaceAsset(): ArchiInterfaceAsset {
   return {
-    path: '.dev-team/architecture/models/App.schema.json',
+    path: '.dev-team/architecture/models/App.md',
     present: false,
     bytes: 0,
     ops: [],
     classes: [],
     types: [],
     reexports: [],
-    categories: {},
-    abstract: '接口未写（`.schema.json` 不在盘）',
+    abstract: '协议未写（i 文件不在盘）',
     reexportedAs: [],
   };
 }
@@ -159,7 +158,7 @@ function moduleDetailOf(fqn: string): ArchiModuleDetail {
     dependedBy: [],
     children: [],
     doc: null,
-    api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+    api: { contractPath: null, apiPath: null },
     resolvedEntry: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
     fileHash: `sha256:${'b'.repeat(64)}`,
     assets: {

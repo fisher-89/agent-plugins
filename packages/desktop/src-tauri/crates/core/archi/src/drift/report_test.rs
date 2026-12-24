@@ -1,5 +1,5 @@
 //! `drift::report` 的单元测试：两组封闭词汇（`status` 五值 / 漂移十值）+ 接口判据
-//! 十一值 + 豁免来源 / 判据档位二值的 `ALL` 长度与线形、档位派生（类别 × 元素事实）、
+//! 十二值 + 豁免来源 / 判据档位二值的 `ALL` 长度与线形、档位派生（类别 × 元素事实）、
 //! 完整报告 JSON 往返、camelCase 字段面、`Option` 字段的 `null` 形态与空报告确定性。
 //!
 //! 零 mock：真实 `serde_json` 序列化 / 反序列化（线形即被测对象）；零 IO、零
@@ -483,157 +483,6 @@ fn api_finding() -> ArchiApiFinding {
     }
 }
 
-/// 正向（AC-5 / AC-6）：十一值 `ALL` 长度 11、`as_str` 逐值 camelCase、无重复；末位为
-/// 本变更新增的 `schemaMissing`（前十字逐字与序不变）。
-#[test]
-fn 契约判据词汇十一值封闭() {
-    assert_eq!(ArchiApiFindingKind::ALL.len(), 11, "十一值清单");
-    let expected = [
-        (ArchiApiFindingKind::ApiEntryMissing, "apiEntryMissing"),
-        (ArchiApiFindingKind::ApiMissing, "apiMissing"),
-        (ArchiApiFindingKind::ApiUndeclared, "apiUndeclared"),
-        (ArchiApiFindingKind::ApiUnexpected, "apiUnexpected"),
-        (ArchiApiFindingKind::ApiShadowing, "apiShadowing"),
-        (ArchiApiFindingKind::ApiRefMissing, "apiRefMissing"),
-        (
-            ArchiApiFindingKind::ApiNestedCrossCrate,
-            "apiNestedCrossCrate",
-        ),
-        (
-            ArchiApiFindingKind::ApiConstructorDeclared,
-            "apiConstructorDeclared",
-        ),
-        (
-            ArchiApiFindingKind::ApiRelationMismatch,
-            "apiRelationMismatch",
-        ),
-        (ArchiApiFindingKind::DocMissing, "docMissing"),
-        (ArchiApiFindingKind::SchemaMissing, "schemaMissing"),
-    ];
-    assert_eq!(expected.len(), 11, "表驱动十一值");
-    for (kind, word) in expected {
-        assert_eq!(kind.as_str(), word, "{kind:?} 的线词");
-        assert_eq!(
-            serde_json::to_value(kind).expect("序列化失败"),
-            serde_json::json!(word),
-            "{kind:?} 的 serde 线形与 as_str 一致"
-        );
-        let back: ArchiApiFindingKind =
-            serde_json::from_value(serde_json::json!(word)).expect("反序列化失败");
-        assert_eq!(back, kind, "{word} 往返逐值相等");
-    }
-    let mut words: Vec<&str> = ArchiApiFindingKind::ALL
-        .iter()
-        .map(|kind| kind.as_str())
-        .collect();
-    let all_words = words.clone();
-    words.sort_unstable();
-    words.dedup();
-    assert_eq!(words.len(), 11, "ALL 无重复值");
-    assert_eq!(
-        all_words,
-        expected
-            .iter()
-            .map(|(_, word)| *word)
-            .collect::<Vec<&str>>(),
-        "ALL 顺序与 spec 表一致"
-    );
-    assert_eq!(
-        ArchiApiFindingKind::ALL[10],
-        ArchiApiFindingKind::SchemaMissing,
-        "新值末位追加（前十字位置不变）"
-    );
-    assert_eq!(
-        ArchiApiFindingKind::SchemaMissing.as_str(),
-        "schemaMissing",
-        "新值线词"
-    );
-}
-
-/// 正向：档位派生 `severity(kind, has_code)`——P1 五项恒 `error`、P2 恒 `warn`、
-/// P3 两项随元素事实两档、P4 两项恒 `warn`、`apiEntryMissing`（判不了）恒 `warn`；
-/// `ApiFindingSeverity` 二值 `ALL` 与线词。
-#[test]
-fn 契约判据档位由类别与元素事实派生() {
-    let with_code = |kind: ArchiApiFindingKind| severity(kind, true);
-    let without_code = |kind: ArchiApiFindingKind| severity(kind, false);
-
-    let error_all: Vec<ArchiApiFindingKind> = ArchiApiFindingKind::ALL
-        .iter()
-        .copied()
-        .filter(|kind| with_code(*kind) == ApiFindingSeverity::Error)
-        .collect();
-    assert_eq!(
-        error_all,
-        vec![
-            ArchiApiFindingKind::ApiMissing,
-            ArchiApiFindingKind::ApiUnexpected,
-            ArchiApiFindingKind::ApiShadowing,
-            ArchiApiFindingKind::ApiRefMissing,
-            ArchiApiFindingKind::ApiNestedCrossCrate,
-            ArchiApiFindingKind::ApiConstructorDeclared,
-            ArchiApiFindingKind::ApiRelationMismatch,
-        ],
-        "元素有代码时 error 档 = P3 一项 + P1 六项（按 ALL 序；P4 与判不了的档位不在此列）"
-    );
-
-    // P1 五项恒 error（与元素事实无关）
-    for kind in [
-        ArchiApiFindingKind::ApiShadowing,
-        ArchiApiFindingKind::ApiRefMissing,
-        ArchiApiFindingKind::ApiNestedCrossCrate,
-        ArchiApiFindingKind::ApiConstructorDeclared,
-        ArchiApiFindingKind::ApiUnexpected,
-    ] {
-        assert_eq!(with_code(kind), ApiFindingSeverity::Error, "{kind:?} 恒拦");
-        assert_eq!(
-            without_code(kind),
-            ApiFindingSeverity::Error,
-            "{kind:?} 与元素事实无关"
-        );
-    }
-
-    // P2 / P4 / 判不了恒 warn（两档事实同值）
-    for kind in [
-        ArchiApiFindingKind::ApiUndeclared,
-        ArchiApiFindingKind::DocMissing,
-        ArchiApiFindingKind::SchemaMissing,
-        ArchiApiFindingKind::ApiEntryMissing,
-    ] {
-        assert_eq!(with_code(kind), ApiFindingSeverity::Warn, "{kind:?} 恒提示");
-        assert_eq!(
-            without_code(kind),
-            ApiFindingSeverity::Warn,
-            "{kind:?} 恒提示"
-        );
-    }
-
-    // P3 两档：有代码 ⇒ error、无代码 ⇒ warn
-    {
-        let kind = ArchiApiFindingKind::ApiMissing;
-        assert_eq!(
-            with_code(kind),
-            ApiFindingSeverity::Error,
-            "{kind:?} 有代码即拦"
-        );
-        assert_eq!(
-            without_code(kind),
-            ApiFindingSeverity::Warn,
-            "{kind:?} 无代码即未激活"
-        );
-    }
-
-    assert_eq!(ApiFindingSeverity::ALL.len(), 2, "档位二值（off 已退役）");
-    assert_eq!(ApiFindingSeverity::Warn.as_str(), "warn");
-    assert_eq!(ApiFindingSeverity::Error.as_str(), "error");
-
-    let from_severity = match ApiFindingSeverity::Warn {
-        ApiFindingSeverity::Warn => "warn",
-        ApiFindingSeverity::Error => "error",
-    };
-    assert_eq!(from_severity, "warn");
-}
-
 /// 正向（AC-4 前列）：漂移判据的 P2 只剩两值——`undeclaredDependency` / `undeclaredApi` ×
 /// 两元素事实 ⇒ 恒 `warn`（「有实现无声明」不拦门禁，元素事实零影响）。
 #[test]
@@ -698,12 +547,12 @@ fn 漂移判据档位p3两值随元素事实() {
 
     assert_eq!(
         drift_severity(ArchiDriftKind::UnfulfilledDeclaration, true),
-        severity(ArchiApiFindingKind::ApiMissing, true),
+        severity(ArchiApiFindingKind::ApiUnfulfilled, true),
         "漂移侧与契约侧的 P3「有代码」同档（同一张 tier 规则）"
     );
     assert_eq!(
         drift_severity(ArchiDriftKind::UnusedDeclaration, false),
-        severity(ArchiApiFindingKind::ApiMissing, false),
+        severity(ArchiApiFindingKind::ApiUnfulfilled, false),
         "两族的「未激活」同档"
     );
     assert_eq!(
@@ -851,6 +700,173 @@ fn 漂移判据档位全覆盖与单点() {
             "{start_marker} 体零 `gate` 读取（档位不读元素档）"
         );
     }
+}
+
+/// 异常（AC-1）：十二值全覆盖对拍——P1 六项（含两闸）恒 `error`、`apiUnfulfilled` 两档、
+/// `protocolUnlinked` / `docMissing` / `apiMissing` 恒 `warn`；两档事实下逐值验证。
+#[test]
+fn 契约判据档位全覆盖与单点() {
+    let expected = [
+        (
+            ArchiApiFindingKind::ApiEntryMissing,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiApiFindingKind::ApiUnfulfilled,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiApiFindingKind::ApiUndeclared,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiApiFindingKind::ApiUnexpected,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Error,
+        ),
+        (
+            ArchiApiFindingKind::ApiShadowing,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Error,
+        ),
+        (
+            ArchiApiFindingKind::ApiNestedCrossCrate,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Error,
+        ),
+        (
+            ArchiApiFindingKind::ApiRelationMismatch,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Error,
+        ),
+        (
+            ArchiApiFindingKind::DocMissing,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiApiFindingKind::ApiMissing,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+        (
+            ArchiApiFindingKind::ProtocolForeignDep,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Error,
+        ),
+        (
+            ArchiApiFindingKind::ProtocolUndeclaredDep,
+            ApiFindingSeverity::Error,
+            ApiFindingSeverity::Error,
+        ),
+        (
+            ArchiApiFindingKind::ProtocolUnlinked,
+            ApiFindingSeverity::Warn,
+            ApiFindingSeverity::Warn,
+        ),
+    ];
+    assert_eq!(
+        expected.len(),
+        ArchiApiFindingKind::ALL.len(),
+        "十二值逐条在案（长度即红灯）"
+    );
+    let covered: std::collections::BTreeSet<&str> =
+        expected.iter().map(|(kind, _, _)| kind.as_str()).collect();
+    let all: std::collections::BTreeSet<&str> = ArchiApiFindingKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(covered, all, "十二值全覆盖（无遗漏 / 无多余）");
+    for (kind, with_code, without_code) in expected {
+        assert_eq!(severity(kind, true), with_code, "{kind:?} 有代码档位");
+        assert_eq!(severity(kind, false), without_code, "{kind:?} 无代码档位");
+    }
+
+    // P1 六项（含两闸）恒 error：两档事实下皆不放行
+    for kind in [
+        ArchiApiFindingKind::ApiUnexpected,
+        ArchiApiFindingKind::ApiShadowing,
+        ArchiApiFindingKind::ApiNestedCrossCrate,
+        ArchiApiFindingKind::ApiRelationMismatch,
+        ArchiApiFindingKind::ProtocolForeignDep,
+        ArchiApiFindingKind::ProtocolUndeclaredDep,
+    ] {
+        assert_eq!(
+            severity(kind, true),
+            ApiFindingSeverity::Error,
+            "{kind:?} 有代码恒 error"
+        );
+        assert_eq!(
+            severity(kind, false),
+            ApiFindingSeverity::Error,
+            "{kind:?} 无代码恒 error"
+        );
+    }
+    // 接线段恒 warn：不进 passed
+    for kind in [
+        ArchiApiFindingKind::ProtocolUnlinked,
+        ArchiApiFindingKind::DocMissing,
+        ArchiApiFindingKind::ApiMissing,
+        ArchiApiFindingKind::ApiEntryMissing,
+    ] {
+        assert_eq!(
+            severity(kind, true),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 恒 warn"
+        );
+        assert_eq!(
+            severity(kind, false),
+            ApiFindingSeverity::Warn,
+            "{kind:?} 恒 warn"
+        );
+    }
+}
+
+/// 正向（十二行映射）：契约判据 → `FixScope` 逐行对表；`protocolForeignDep` /
+/// `protocolUnlinked` 归 `Api`，`protocolUndeclaredDep` 归 `RelationApis`。
+#[test]
+fn 契约判据十二行对表() {
+    let table = [
+        (ArchiApiFindingKind::ApiEntryMissing, FixScope::Entry),
+        (ArchiApiFindingKind::ApiUnfulfilled, FixScope::Api),
+        (ArchiApiFindingKind::ApiUndeclared, FixScope::Api),
+        (ArchiApiFindingKind::ApiUnexpected, FixScope::Api),
+        (ArchiApiFindingKind::ApiShadowing, FixScope::Api),
+        (
+            ArchiApiFindingKind::ApiNestedCrossCrate,
+            FixScope::Hierarchy,
+        ),
+        (
+            ArchiApiFindingKind::ApiRelationMismatch,
+            FixScope::RelationApis,
+        ),
+        (ArchiApiFindingKind::DocMissing, FixScope::Doc),
+        (ArchiApiFindingKind::ApiMissing, FixScope::Api),
+        (ArchiApiFindingKind::ProtocolForeignDep, FixScope::Api),
+        (
+            ArchiApiFindingKind::ProtocolUndeclaredDep,
+            FixScope::RelationApis,
+        ),
+        (ArchiApiFindingKind::ProtocolUnlinked, FixScope::Api),
+    ];
+    for (kind, scope) in table {
+        assert_eq!(api_fix_scope(kind), scope, "{kind:?} 的处置对象");
+    }
+    let covered: std::collections::BTreeSet<&str> =
+        table.iter().map(|(kind, _)| kind.as_str()).collect();
+    let all: std::collections::BTreeSet<&str> = ArchiApiFindingKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(covered, all, "十二行逐值在案（无遗漏 / 无多余）");
+    assert_eq!(FixScope::Api.as_str(), "api", "`FixScope::Api` 线词");
+    assert!(
+        !FIX_SCOPE_WORDS.contains(&"schema"),
+        "旧 `schema` 线词零命中"
+    );
 }
 
 /// 异常（Enum N+1）：词汇外十形态 → 反序列化全 `Err`（封闭词汇严格，零宽松归一）。
@@ -1251,83 +1267,6 @@ fn 报告结构源码自证槽位形态() {
     );
 }
 
-/// 正向（AC-8）：非空 `api_findings`（三判据 / 三种分类 / occurrences 逐项）经
-/// `ArchiDriftReport` 序列化 → 反序列化逐字段相等；文本含 `"apiFindings":[` 且 `kind`
-/// 与 `category` 双在（槽位进出线一致）。
-#[test]
-fn 报告非空api_findings往返() {
-    let findings = vec![
-        ArchiApiFinding {
-            kind: ArchiApiFindingKind::ApiEntryMissing,
-            category: "entry".to_owned(),
-            element: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
-            target: None,
-            message: "元素无实现入口".to_owned(),
-            occurrences: Vec::new(),
-            tier: ApiFindingSeverity::Warn,
-        },
-        ArchiApiFinding {
-            kind: ArchiApiFindingKind::ApiRefMissing,
-            category: "reexport".to_owned(),
-            element: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
-            target: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
-            message: "透传键集不一致".to_owned(),
-            occurrences: Vec::new(),
-            tier: ApiFindingSeverity::Warn,
-        },
-        ArchiApiFinding {
-            kind: ArchiApiFindingKind::ApiConstructorDeclared,
-            category: "constructor".to_owned(),
-            element: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
-            target: Some("new".to_owned()),
-            message: "契约声明了构造器".to_owned(),
-            occurrences: vec![ArchiDriftOccurrence {
-                file: "Infra/App.Backend.Infra.ArchiRuntime.md".to_owned(),
-                line: 3,
-                specifier: Some("new".to_owned()),
-                type_only: false,
-            }],
-            tier: ApiFindingSeverity::Warn,
-        },
-    ];
-    let report = ArchiDriftReport {
-        api_findings: findings,
-        ..empty_report()
-    };
-    let text = serde_json::to_string(&report).expect("序列化失败");
-    assert!(text.contains("\"apiFindings\":["), "非空槽位线形：{text}");
-    assert!(
-        text.contains("\"kind\":\"apiConstructorDeclared\"")
-            && text.contains("\"category\":\"constructor\""),
-        "非空条目 kind 与 category 双在：{text}"
-    );
-    let back: ArchiDriftReport = serde_json::from_str(&text).expect("反序列化失败");
-    assert_eq!(back, report, "非空槽位逐字段往返相等");
-    assert_eq!(back.api_findings.len(), 3, "三条条目完整往返");
-    assert_eq!(
-        back.api_findings[2].occurrences.len(),
-        1,
-        "op 级条目的 occurrences 逐项保留"
-    );
-
-    // 逐条两种线面：`element` / `target` 的 Some / None 两态均不省略字段
-    for finding in &back.api_findings {
-        let value = serde_json::to_value(finding).expect("序列化失败");
-        let object = value.as_object().expect("对象");
-        assert_eq!(object.len(), 6, "六字段面：{value}");
-        for key in [
-            "kind",
-            "category",
-            "element",
-            "target",
-            "message",
-            "occurrences",
-        ] {
-            assert!(object.contains_key(key), "键 {key} 不被省略：{value}");
-        }
-    }
-}
-
 /// 边界：报告顶层字段序（`version` 起、`status` 收口）与嵌套键面——同形态报告序列化后
 /// 逐键对读结构体声明序（`mode` / `base` / `observations` 三键已在 `version = 4` 净删除，
 /// MUST NOT 复活）。
@@ -1524,7 +1463,10 @@ fn finding_of(kind: ArchiApiFindingKind, element: Option<&str>) -> ArchiApiFindi
 #[test]
 fn has_error_tier只看档位() {
     assert!(
-        has_error_tier(&[finding_of(ArchiApiFindingKind::ApiMissing, Some("App.A"))]),
+        has_error_tier(&[finding_of(
+            ArchiApiFindingKind::ApiUnexpected,
+            Some("App.A")
+        )]),
         "error 档一条即真"
     );
     assert!(
@@ -1539,11 +1481,11 @@ fn has_error_tier只看档位() {
         "P2 恒 warn ⇒ 假"
     );
     // 反证「按 kind 重算」：kind 是 P3 但进程内档位为 `warn` ⇒ 念 `tier` 而非 `kind`
-    let mut downgraded = finding_of(ArchiApiFindingKind::ApiMissing, Some("App.A"));
+    let mut downgraded = finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.A"));
     downgraded.tier = ApiFindingSeverity::Warn;
     assert!(
         !has_error_tier(&[downgraded]),
-        "kind = apiMissing 但 tier = warn ⇒ 假（读字段不读 kind）"
+        "kind = apiUnfulfilled（P3）但 tier = warn ⇒ 假（读字段不读 kind）"
     );
     let mut escalated = finding_of(ArchiApiFindingKind::DocMissing, Some("App.A"));
     escalated.tier = ApiFindingSeverity::Error;
@@ -1555,39 +1497,20 @@ fn has_error_tier只看档位() {
     assert!(
         has_error_tier(&[
             finding_of(ArchiApiFindingKind::DocMissing, Some("App.A")),
-            finding_of(ArchiApiFindingKind::ApiMissing, Some("App.B")),
+            finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.B")),
         ]),
         "warn + error 混合 ⇒ 真"
     );
     assert!(
         has_error_tier(&[
-            finding_of(ArchiApiFindingKind::ApiMissing, Some("App.B")),
-            finding_of(ArchiApiFindingKind::ApiMissing, Some("App.B")),
+            finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.B")),
+            finding_of(ArchiApiFindingKind::ApiUnfulfilled, Some("App.B")),
         ]),
         "重复条目仍为真且零 panic"
     );
     assert!(
         has_error_tier(&[finding_of(ArchiApiFindingKind::ApiRelationMismatch, None)]),
         "`element = None` 的 error 条目也算真（只看档位）"
-    );
-}
-
-/// 正向：零 `errors` / 零 `structuralErrors` / 零 error 档 → `passed == true`（`warnings`
-/// 非空、`apiFindings` 全 `warn` 仍为真）。
-#[test]
-fn passed零error即真() {
-    let mut report = empty_report();
-    assert!(report.passed(), "全空报告 ⇒ passed");
-
-    report.warnings = vec![entry("App.A", "App.B")];
-    report.api_findings = vec![
-        finding_of(ArchiApiFindingKind::DocMissing, Some("App.A")),
-        finding_of(ArchiApiFindingKind::ApiEntryMissing, Some("App.B")),
-        finding_of(ArchiApiFindingKind::SchemaMissing, Some("App.C")),
-    ];
-    assert!(
-        report.passed(),
-        "warnings 非空 + apiFindings 全 warn ⇒ passed 仍真"
     );
 }
 
@@ -1639,7 +1562,10 @@ fn passed与status一致性锚() {
     assert!(empty_findings.passed(), "空数组 ⇒ true");
 
     for (kind, expected_status) in [
-        (ArchiApiFindingKind::ApiMissing, ArchiCheckStatus::Errors),
+        (
+            ArchiApiFindingKind::ApiUnfulfilled,
+            ArchiCheckStatus::Errors,
+        ),
         (ArchiApiFindingKind::DocMissing, ArchiCheckStatus::Clean),
     ] {
         let mut report = empty_report();
@@ -1678,7 +1604,7 @@ fn 三新词线面与唯一性() {
         .collect();
     words.sort_unstable();
     words.dedup();
-    assert_eq!(words.len(), 11, "十一词两两不等");
+    assert_eq!(words.len(), 12, "十二词两两不等");
 
     for (severity, word) in [
         (ApiFindingSeverity::Warn, "warn"),
@@ -1880,7 +1806,7 @@ const FIX_SCOPE_WORDS: [&str; 9] = [
     "relationApis",
     "path",
     "entry",
-    "schema",
+    "api",
     "doc",
 ];
 
@@ -2005,56 +1931,6 @@ fn 处置层二值固定序与词面() {
     );
 }
 
-/// 正向（AC-5 两层）：`layer()` 四拓扑（`elementExists` / `kind` / `hierarchy` / `relation`）
-/// × 五登记（`relationApis` / `path` / `entry` / `schema` / `doc`）；两层并集恰 `ALL`、交集空。
-#[test]
-fn 处置对象两层划分完备() {
-    let topology = [
-        FixScope::ElementExists,
-        FixScope::Kind,
-        FixScope::Hierarchy,
-        FixScope::Relation,
-    ];
-    let registry = [
-        FixScope::RelationApis,
-        FixScope::Path,
-        FixScope::Entry,
-        FixScope::Schema,
-        FixScope::Doc,
-    ];
-    for scope in topology {
-        assert_eq!(
-            scope.layer(),
-            FixTarget::Topology,
-            "拓扑层：{}",
-            scope.as_str()
-        );
-    }
-    for scope in registry {
-        assert_eq!(
-            scope.layer(),
-            FixTarget::Registry,
-            "登记层：{}",
-            scope.as_str()
-        );
-    }
-    assert_eq!(
-        topology.len() + registry.len(),
-        FixScope::ALL.len(),
-        "9 = 4 + 5"
-    );
-
-    let mut union: Vec<FixScope> = topology.iter().chain(registry.iter()).copied().collect();
-    union.sort_by(|left, right| left.as_str().cmp(right.as_str()));
-    let mut all: Vec<FixScope> = FixScope::ALL.to_vec();
-    all.sort_by(|left, right| left.as_str().cmp(right.as_str()));
-    assert_eq!(union, all, "两层并集恰 `ALL`（划分完备）");
-
-    let mut deduped = union.clone();
-    deduped.dedup();
-    assert_eq!(deduped.len(), union.len(), "两层交集为空（无值同时属两层）");
-}
-
 /// 正向（九行映射）：漂移判据 → `FixScope` 逐行对表。
 #[test]
 fn 漂移判据九行对表() {
@@ -2080,43 +1956,6 @@ fn 漂移判据九行对表() {
         .map(|kind| kind.as_str())
         .collect();
     assert_eq!(covered, all, "九行逐值在案（无遗漏 / 无多余）");
-}
-
-/// 正向（十一行映射）：契约判据 → `FixScope` 逐行对表。
-#[test]
-fn 契约判据十一行对表() {
-    let table = [
-        (ArchiApiFindingKind::ApiEntryMissing, FixScope::Entry),
-        (ArchiApiFindingKind::ApiMissing, FixScope::Schema),
-        (ArchiApiFindingKind::ApiUndeclared, FixScope::Schema),
-        (
-            ArchiApiFindingKind::ApiRelationMismatch,
-            FixScope::RelationApis,
-        ),
-        (ArchiApiFindingKind::ApiUnexpected, FixScope::Schema),
-        (ArchiApiFindingKind::ApiShadowing, FixScope::Schema),
-        (ArchiApiFindingKind::ApiRefMissing, FixScope::Schema),
-        (
-            ArchiApiFindingKind::ApiConstructorDeclared,
-            FixScope::Schema,
-        ),
-        (ArchiApiFindingKind::SchemaMissing, FixScope::Schema),
-        (
-            ArchiApiFindingKind::ApiNestedCrossCrate,
-            FixScope::Hierarchy,
-        ),
-        (ArchiApiFindingKind::DocMissing, FixScope::Doc),
-    ];
-    for (kind, scope) in table {
-        assert_eq!(api_fix_scope(kind), scope, "{kind:?} 的处置对象");
-    }
-    let covered: std::collections::BTreeSet<&str> =
-        table.iter().map(|(kind, _)| kind.as_str()).collect();
-    let all: std::collections::BTreeSet<&str> = ArchiApiFindingKind::ALL
-        .iter()
-        .map(|kind| kind.as_str())
-        .collect();
-    assert_eq!(covered, all, "十一行逐值在案（无遗漏 / 无多余）");
 }
 
 /// 边界（按字段归属定档的两处对偶）：`unfulfilledDeclaration`（拓扑）与
@@ -2208,7 +2047,7 @@ fn 处置层零兜底臂与臂数() {
     assert_eq!(
         api_map.matches("ArchiApiFindingKind::").count(),
         ArchiApiFindingKind::ALL.len(),
-        "十一臂逐值（臂数 == 枚举值数）"
+        "十二臂逐值（臂数 == 枚举值数）"
     );
 }
 
@@ -2238,7 +2077,7 @@ fn 处置层零线面四处() {
         "elementExists",
         "relationApis",
         "hierarchy",
-        "schema",
+        "api",
         "entry",
         "doc",
         "topology",
@@ -2500,69 +2339,5 @@ fn 版本五源码与兼容说明() {
     assert!(
         !source.contains("match self.version") && !source.contains("match version"),
         "零 match on version 分支（消费方只读本次报告）"
-    );
-}
-
-/// 回归（AC-4）：21 值 = 两组 `ALL` 之并（10 + 11）、无重名；`DiagnosticKind` 十一值
-/// 不进 `checks` 词表；两组词汇类型本体（`lib.i.rs` 生成枚举）零改动。
-#[test]
-fn 二十一词表并集与两ALL零改动() {
-    let drift: Vec<String> = ArchiDriftKind::ALL
-        .iter()
-        .map(|kind| kind.as_str().to_owned())
-        .collect();
-    let api: Vec<String> = ArchiApiFindingKind::ALL
-        .iter()
-        .map(|kind| kind.as_str().to_owned())
-        .collect();
-    assert_eq!(drift.len(), 10, "漂移词表十值");
-    assert_eq!(api.len(), 11, "契约词表十一值");
-    let mut union: Vec<String> = drift.clone();
-    union.extend(api.clone());
-    let unique: std::collections::BTreeSet<&str> = union.iter().map(String::as_str).collect();
-    assert_eq!(unique.len(), 21, "21 = 10 + 11，无重名");
-
-    for kind in DiagnosticKind::ALL {
-        let word = kind.as_str();
-        assert!(
-            !unique.contains(word),
-            "DiagnosticKind 值 {word} 不进 checks 词表"
-        );
-    }
-    assert_eq!(DiagnosticKind::ALL.len(), 11, "结构诊断词表十一值零改动");
-}
-
-/// 修改（AC-5）：`ArchiApiFindingKind::ApiRefMissing` 的 doc 句补射程句（`properties`
-/// 层外部 op 指针 + 目标类别须 Function）；词面 `as_str`、档位 `severity`、桶、
-/// `ALL: [Self; 11]` 逐字不变。
-#[test]
-fn ApiRefMissing文档句补射程句词面零改动() {
-    let source = include_str!("report.rs");
-    let generated = include_str!("../lib.i.rs");
-    let sentence = "跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；\
-                    射程含 `properties` 层外部 op 指针且目标类别须 Function";
-    assert!(
-        generated.contains(sentence),
-        "`lib.i.rs` 的 `ApiRefMissing` doc 句含射程句（与 schema description 同文）：{sentence}"
-    );
-
-    assert_eq!(
-        ArchiApiFindingKind::ApiRefMissing.as_str(),
-        "apiRefMissing",
-        "线词逐字不变"
-    );
-    assert_eq!(
-        severity(ArchiApiFindingKind::ApiRefMissing, true),
-        ApiFindingSeverity::Error,
-        "档位不变（P1 恒 error）"
-    );
-    assert_eq!(
-        ArchiApiFindingKind::ALL.len(),
-        11,
-        "`ALL: [Self; 11]` 逐字不变"
-    );
-    assert!(
-        source.contains("pub const ALL: [ArchiApiFindingKind; 11]"),
-        "`ALL` 声明仍写死十一项（长度锚逐字不变）"
     );
 }

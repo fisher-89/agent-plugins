@@ -8,8 +8,7 @@ use crate::model::Element;
 pub struct SearchOutcome {
     /// 命中元素 FQN（字典序）
     pub element_fqns: Vec<String>,
-    /// 命中的资产路径（`path` 非空元素的在盘 `<叶段>.md` ∪ 在盘 `<叶段>.schema.json`，
-    /// 路径字典序）
+    /// 命中的资产路径（`path` 非空元素的在盘 `<叶段>.md` ∪ 在盘协议文件，路径字典序）
     pub doc: Vec<String>,
 }
 
@@ -41,18 +40,18 @@ pub fn search(
         outcome.element_fqns.dedup();
     }
     if scope != SearchScope::Elements {
-        // 语料 = 两条固定规则：在盘 `<叶段>.md`（文档）∪ 在盘 `<叶段>.schema.json`（接口）。
-        // 两条都不经 `api` 状态、不经模型 `doc` 字段——`carrier_path` 已退役，检索面 MUST NOT
-        // 复活第二次载体派生。
+        // 语料 = 两条固定规则：在盘 `<叶段>.md`（文档）∪ 在盘协议文件（`.i.*`）。
+        // 两条都不经 `doc` 字段——检索面 MUST NOT 复活第二次载体派生。
         outcome.doc = graph
             .model()
             .elements
             .iter()
             .filter(|element| !element.path.is_empty())
             .flat_map(|element| {
+                let entry = crate::dto::to_element(element);
                 [
                     api::paths::contract_path(root, &element.fqn),
-                    api::paths::schema_path(root, &element.fqn),
+                    api::paths::api_rel(&entry).map(|rel| root.join(rel)),
                 ]
             })
             .flatten()

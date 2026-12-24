@@ -105,7 +105,7 @@ const GHOST_MODEL: &str = concat!(
 );
 
 /// 反馈文本的登记段（与 `FIX_HINT` 逐字对齐：六项登记字段清单）。
-const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / types / schema / doc）";
+const REGISTRY_SEGMENT: &str = "登记类（entry / path / apis / types / api / doc）";
 /// 反馈文本的拓扑段（本期零改动）。
 const TOPOLOGY_SEGMENT: &str = "拓扑类（缺元素 / 缺边 / kind 错）";
 
@@ -268,4 +268,117 @@ fn 零漂移判据新增() {
         0,
         "本 crate 零判据分支（判定单源在 core/archi）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（C14 / AC-1）：`lib.i.rs` 协议重写与 `lib.rs` 出口面自证
+// ---------------------------------------------------------------------------
+
+/// 修改（C14 · `lib.i.rs` 生成物形态）：旧规则生成物形态——函数类型别名
+/// `pub type <F> = fn(…)` + 签名见证 `const _: <F> = super::…;`（A 形态 `pub trait Ops`
+/// 与 `impl Ops for ()` 零命中）；两类型声明保留；退役名零命中。
+#[test]
+fn lib协议文件按a形态重写() {
+    let source = include_str!("lib.i.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let body = code.join(
+        "
+",
+    );
+
+    assert_eq!(
+        body.matches("pub trait Ops").count(),
+        0,
+        "A 形态 `pub trait Ops` 零命中（旧规则生成物形态）"
+    );
+    assert_eq!(
+        body.matches("impl Ops for ()").count(),
+        0,
+        "A 形态见证 `impl Ops for ()` 零命中"
+    );
+    assert!(
+        body.contains("pub type FileStem = fn(&str) -> String;"),
+        "function 类型别名在案：{body}"
+    );
+    assert!(
+        body.contains("const _: FileStem = super::LocalArchiCheck::file_stem;"),
+        "签名见证在案（转发 `super::…`，签名不符由编译器报 E0308）：{body}"
+    );
+    for needle in [
+        "pub struct LocalArchiCheck;",
+        "pub struct LocalArtifactGenerate;",
+    ] {
+        assert_eq!(
+            code.iter().filter(|row| row.trim() == needle).count(),
+            1,
+            "类型声明保留且恰一处：{needle}"
+        );
+    }
+    for retired in [
+        "ApiStatus",
+        "BootstrapDrafts",
+        "ArtifactDiff",
+        "validate_schema",
+        "render_all",
+        "bootstrap",
+    ] {
+        assert!(!source.contains(retired), "`lib.i.rs` 零退役名：{retired}");
+    }
+}
+
+/// 修改 / 回归（C14 / AC-1 · `lib.rs 出口面`）：接线三行逐字不动且各恰一处（`#[path =
+/// "lib.i.rs"]` / `mod api_gen;` / `pub use api_gen::*;`）；`#[path]` 值与入口同级协议
+/// 文件同名（零 `../`）；出口面零退役名（`ApiStatus` / `validate_schema` / `bootstrap` /
+/// `render_all`）。
+#[test]
+fn lib出口面接线逐字不动与零退役名() {
+    let source = include_str!("lib.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for line in [
+        "#[path = \"lib.i.rs\"]",
+        "mod api_gen;",
+        "pub use api_gen::*;",
+    ] {
+        assert_eq!(
+            code.iter().filter(|row| row.trim() == line).count(),
+            1,
+            "接线行逐字不动且恰一处：{line}"
+        );
+    }
+
+    let attribute = code
+        .iter()
+        .map(|row| row.trim())
+        .find(|row| row.starts_with("#[path = "))
+        .expect("`#[path]` 属性在案");
+    let declared = attribute
+        .strip_prefix("#[path = \"")
+        .and_then(|rest| rest.strip_suffix("\"]"))
+        .unwrap_or_else(|| panic!("`#[path]` 形态应逐字为 `#[path = \"…\"]`：{attribute}"));
+    assert_eq!(
+        declared.rsplit('/').next(),
+        Some("lib.i.rs"),
+        "`#[path]` basename 与入口同级协议文件同名：{declared}"
+    );
+    assert!(
+        !declared.contains(".."),
+        "入口同级落点 ⇒ 该值恒为文件名（零 `../`）：{declared}"
+    );
+    assert!(
+        include_str!("lib.i.rs").contains("pub type FileStem = fn(&str) -> String;"),
+        "同目录 `lib.i.rs` 在盘且为旧规则生成物形态（`include_str!` 编译期取证）"
+    );
+
+    for retired in ["ApiStatus", "validate_schema", "render_all", "bootstrap"] {
+        assert!(
+            !source.contains(retired),
+            "`lib.rs` 出口面零退役名：{retired}"
+        );
+    }
 }

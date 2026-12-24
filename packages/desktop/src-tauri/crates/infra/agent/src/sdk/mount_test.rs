@@ -7,7 +7,7 @@
 //!（铸造内容即被测面，替身会掩盖 enum 对拍）。
 
 use agent::{AskMode, FinishSpec, SessionInjections};
-use archi::dto::{ApiStatus, ElementKind};
+use archi::dto::ElementKind;
 
 use crate::sdk::mount::{
     builtin, definitions, injected, injected_finish, lookup, registry, ToolExec, ToolMount,
@@ -1590,24 +1590,27 @@ fn lookup提案工具近似名全none() {
     }
 }
 
-/// 正向（AC-8）：`archi_detail` 描述的 `categories` 句——接口资产段点名 `categories`
-/// 键名摘要并说明其与键名摘要同源（一次 `$defs` 遍历）；两块资产段的三段 `present` 独立句
-/// 仍在同段。
+/// 正向（AC-8）：`archi_detail` 描述的协议声明面句——接口资产段点名协议声明面摘要
+/// （`categories` 字段已随 schema 面退役）；两块资产段的三段 `present` 独立句仍在同段。
 #[test]
 
-fn archi_detail描述categories句() {
+fn archi_detail描述协议声明面句() {
     let definition = lookup(ARCHI_DETAIL_TOOL).expect("定义在案");
     let description = &definition.description;
     let sentence = description
         .split('。')
-        .find(|sentence| sentence.contains("categories"))
-        .unwrap_or_else(|| panic!("描述缺 `categories` 句：{description}"));
-    for needle in ["categories", "键名摘要", "接口"] {
+        .find(|sentence| sentence.contains("协议声明面摘要"))
+        .unwrap_or_else(|| panic!("描述缺协议声明面句：{description}"));
+    for needle in ["协议声明面摘要", "接口"] {
         assert!(
             sentence.contains(needle),
-            "`categories` 句含 `{needle}`：{sentence}"
+            "协议声明面句含 `{needle}`：{sentence}"
         );
     }
+    assert!(
+        !description.contains("categories"),
+        "`categories` 字段已退役，描述面零提及：{description}"
+    );
     assert!(
         sentence.contains("三段各自 present"),
         "三段资产各自独立句仍在同一段：{sentence}"
@@ -1840,14 +1843,9 @@ fn schema上限与enum全由常量派生() {
         "kind 四值"
     );
     assert_eq!(
-        element_properties["api"]["enum"],
-        expected(
-            ApiStatus::ALL
-                .iter()
-                .map(|status| status.as_str())
-                .collect()
-        ),
-        "api 二值"
+        element_properties["api"]["type"],
+        serde_json::json!(["string", "null"]),
+        "api 三态（string / null）"
     );
     assert_eq!(
         element_properties["relations"]["items"]["properties"]["action"]["enum"],
@@ -2289,8 +2287,8 @@ fn 契约产物写工具参数面两动作且五句齐备() {
     let definition = lookup(ARCHI_CONTRACT_TOOL).expect("定义在案");
     assert_eq!(
         definition.parameters["properties"]["action"]["enum"],
-        serde_json::json!(["bootstrap", "generate"]),
-        "两动作封闭：bootstrap / generate"
+        serde_json::json!(["format"]),
+        "动作封闭一值：format（bootstrap / generate 已退役）"
     );
     assert_eq!(
         definition.parameters["required"],
@@ -2298,8 +2296,8 @@ fn 契约产物写工具参数面两动作且五句齐备() {
         "`action` 必填"
     );
     assert!(
-        definition.parameters["properties"].get("element").is_some(),
-        "`element` 为 bootstrap 的互斥入参：{}",
+        definition.parameters["properties"].get("element").is_none(),
+        "`element` 参数不存在（format 恒全仓）：{}",
         definition.parameters
     );
     assert_eq!(
@@ -2310,18 +2308,15 @@ fn 契约产物写工具参数面两动作且五句齐备() {
 
     let description = &definition.description;
     for piece in [
-        // ①② 两动作与零写盘 / 写盘面
-        "bootstrap",
-        "generate",
-        "两份草稿",
+        // ①② 用途与写盘面
+        "整理协议格式（唯一动作 format）",
         "written, unchanged, conflicts",
-        "幂等",
         "root 取本会话 cwd",
-        // ③ 零产出不是失败
-        "零产出是正常，不是失败",
-        // ④ 孤儿永不删除
-        "从不删除孤儿生成物",
-        "MUST NOT 为了清空它去手改生成物",
+        // ③ 缺盘不造
+        "缺盘不造",
+        // ④ 孤儿常态
+        "孤儿协议",
+        "MUST NOT 为清空它去手改协议",
         // ⑤ 冲突处置
         "conflicts",
         "整批零写盘",
@@ -2354,25 +2349,18 @@ fn 生成物写工具描述零本仓命令名与schema同句纪律() {
             "描述零本仓命令名 `{command}`：{description}"
         );
     }
-    for sentence in description
-        .split('。')
-        .filter(|sentence| sentence.contains(".schema.json"))
-    {
-        assert!(
-            ["未写", "手写", "不是生成物"]
-                .iter()
-                .any(|piece| sentence.contains(piece)),
-            "`.schema.json` 所在句须与「未写 / 手写 / 不是生成物」同句：{sentence}"
-        );
-    }
     assert!(
-        description.contains("两类生成物"),
-        "生成物分类句在案：{description}"
+        !description.contains(".schema.json"),
+        "schema 词汇零命中（协议口径）：{description}"
     );
-    for kind in [".i.rs", ".i.ts"] {
+    assert!(
+        description.contains("头注释块"),
+        "规则管道点名头注释块：{description}"
+    );
+    for piece in [".i.*", "orphaned", "git status", "git restore"] {
         assert!(
-            description.contains(kind),
-            "两类生成物点名 `{kind}`：{description}"
+            description.contains(piece),
+            "协议面要点 `{piece}` 在场：{description}"
         );
     }
     assert!(
@@ -2565,7 +2553,7 @@ fn 源码锚tier与exec的doc名单随动() {
 
     assert_eq!(
         source
-            .matches("八个 archi 工具（五只读 + 三写：两模型写 + 一契约产物写）")
+            .matches("八个 archi 工具（五只读 + 三写：两模型写 + 一协议格式写）")
             .count(),
         1,
         "ToolExec::Archi doc 计数与成员一致"
@@ -2732,7 +2720,7 @@ fn archi_detail定义面纯fqn且描述有界() {
     );
     for needle in [
         "理解模块先调本工具",
-        "接口的唯一凭据是 .schema.json",
+        "接口的唯一凭据是协议文件（.i.rs / .i.ts",
         "正文 MUST 用 read 整读",
         "resolvedEntry",
         "fileHash",

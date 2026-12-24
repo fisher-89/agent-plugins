@@ -179,9 +179,10 @@ impl ModelGraph {
     }
 
     /// 六类自实现结构诊断（一次列全、顺序固定：孤儿层级 → 成环 → 依赖祖先 →
-    /// 未定义引用 → 入口越界 → 重复的根 / 入口；各带 `file` + `line`）。
+    /// 未定义引用 → 越界（`path` / `entry` / `api`） → 重复的根 / 入口 / 协议地址；各带
+    /// `file` + `line`）。
     ///
-    /// 末两组是本图唯一的**归属无定义**判据（I4 / I7 / I8）：归属函数在那里没有唯一答案，
+    /// 末两组是本图唯一的**归属无定义**判据（I4 / I7 / I8 / I9）：归属函数在那里没有唯一答案，
     /// 故模型整体停摆（`graph_view` 清空 `elements` / `relations`），检查期再也见不到那样
     /// 的图。归一与前缀比较一律经 [`paths`] 的单点原语，MUST NOT 在此自写 trim。
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
@@ -190,7 +191,7 @@ impl ModelGraph {
         diagnostics.extend(self.cycles());
         diagnostics.extend(self.depends_on_ancestor());
         diagnostics.extend(self.unknown_reference());
-        diagnostics.extend(self.entry_outside_path());
+        diagnostics.extend(self.outside_path());
         diagnostics.extend(self.duplicate_path());
         diagnostics
     }
@@ -272,55 +273,79 @@ impl ModelGraph {
         }
         diagnostics
     }
-    /// 入口越界（I4）：`entry` 有值且未落在该元素 `path` 的覆盖范围内。
+    /// 越界（I4）：`path` 自身 / `entry` / `api` 三字段的同一判据，`message` 必点名字段。
     ///
-    /// 三态各一条跳过口径：未声明（`None`）与原文 `"none"` 都不是「有入口」；形态非法
-    /// （[`paths::checked_root`] 为 `None`）归检查期的 `apiEntryMissing`——装载期只为
-    /// 「落位无定义」停摆，不为「值写错了」停摆（两者的处置出口不同）。
-    fn entry_outside_path(&self) -> Vec<Diagnostic> {
+    /// 三跳过口径：未声明（`None`）与原文 `"none"` 都不是「有值」；形态非法
+    /// （[`paths::checked_root`] 为 `None`）归检查期（`apiEntryMissing` / `invalidValue`）
+    /// ——装载期只为「落位无定义」停摆，不为「值写错了」停摆（两者的处置出口不同）。
+    ///
+    /// **`entry` / `api` 两支以 `path` 非空为前置**（I4 落位判据的前置条件）：`path` 空时
+    /// 元素不持有任何覆盖范围，「声明落在覆盖范围内」的矛盾不存在、能算出唯一答案
+    /// （元素无归属）——故不产 `OutsidePath`，归漂移面的 `noPath` / `apiWithoutPath` warn。
+    ///
+    /// 字段之间 MUST NOT 靠 `kind` 区分（三字段同词 `outsidePath`，沿 `duplicatePath` 先例），
+    /// 靠 `message` 里的字段名分指。
+    fn outside_path(&self) -> Vec<Diagnostic> {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
         for element in &self.model.elements {
-            let Some(declared) = element.entry.as_deref() else {
-                continue;
+            let ranges = element
+                .path
+                .iter()
+                .map(|path| format!("`{path}`"))
+                .collect::<Vec<String>>()
+                .join(" / ");
+            let mut push = |field: &str, value: &str| {
+                diagnostics.push(Diagnostic {
+                    kind: DiagnosticKind::OutsidePath,
+                    message: format!(
+                        "越界：`{}` 的 `{field}` `{value}` 不在其 path 覆盖范围内（{ranges}）——`{field}` MUST 等于某条文件型 path，或落在某条目录型 path 之内",
+                        element.fqn
+                    ),
+                    file: element.file.clone(),
+                    line: element.line,
+                    column: None,
+                });
             };
-            if declared == paths::ENTRY_NONE {
+            // ① `path` 自身越界（非 repo 相对 / 落在观察根外）
+            for path in &element.path {
+                let normalized = paths::normalize_root(path);
+                if normalized.is_empty() || !paths::is_repo_relative(&normalized) {
+                    push("path", path);
+                }
+            }
+            // `path` 空 ⇒ 无覆盖范围可越：`entry` / `api` 不判落位（D-11）
+            if element.path.is_empty() {
                 continue;
             }
-            let Some(entry) = paths::checked_root(declared) else {
-                continue;
-            };
-            if paths::within_path(&element.path, &entry) {
-                continue;
+            // ② `entry` 越界
+            if let Some(declared) = element.entry.as_deref() {
+                if declared != paths::ENTRY_NONE {
+                    if let Some(entry) = paths::checked_root(declared) {
+                        if !paths::within_path(&element.path, &entry) {
+                            push("entry", &entry);
+                        }
+                    }
+                }
             }
-            let ranges = if element.path.is_empty() {
-                "`path` 为空".to_owned()
-            } else {
-                element
-                    .path
-                    .iter()
-                    .map(|path| format!("`{path}`"))
-                    .collect::<Vec<String>>()
-                    .join(" / ")
-            };
-            diagnostics.push(Diagnostic {
-                kind: DiagnosticKind::EntryOutsidePath,
-                message: format!(
-                    "入口越界：{} 的 entry `{entry}` 不在其 path 覆盖范围内（{ranges}）——入口 MUST 等于某条文件型 path，或落在某条目录型 path 之内",
-                    element.fqn
-                ),
-                file: element.file.clone(),
-                line: element.line,
-                column: None,
-            });
+            // ③ 显式 `api` 越界（派生地址由 `entry ∈ path` 自然保证，不判）
+            if let Some(declared) = element.api.as_deref() {
+                if declared != paths::ENTRY_NONE {
+                    if let Some(api) = paths::checked_root(declared) {
+                        if !paths::within_path(&element.path, &api) {
+                            push("api", &api);
+                        }
+                    }
+                }
+            }
         }
         diagnostics
     }
 
-    /// 重复的根与重复的入口（I7 + I8，同一个 `duplicatePath` 词、message 分指对象）。
+    /// 重复的根 / 入口 / 协议地址（I7 + I8 + I9，同一个 `duplicatePath` 词、message 分指
+    /// 三对象）。
     ///
     /// `file` / `line` 取冲突组内**字典序首个** FQN 的声明位置（组内已字典序去重，故确定
-    /// 序）；出线序按归一值字典序（[`paths::duplicate_root`] / [`paths::duplicate_entry`]
-    /// 的 `BTreeMap` 键序）。
+    /// 序）；出线序按归一值字典序（三份 `duplicate_*` 的 `BTreeMap` 键序）。
     fn duplicate_path(&self) -> Vec<Diagnostic> {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
         let roots = paths::duplicate_root(
@@ -336,7 +361,7 @@ impl ModelGraph {
             diagnostics.push(Diagnostic {
                 kind: DiagnosticKind::DuplicatePath,
                 message: format!(
-                    "重复的根：`{}` 由 {} 同时声明——两个元素不得声明同一条 path；重复的根会让双方都拿不到生成物",
+                    "重复的根：`{}` 由 {} 同时声明——两个元素不得声明同一条 path；重复的根会让双方都拿不到协议地址",
                     conflict.path,
                     conflict.fqns.join(" / ")
                 ),
@@ -358,7 +383,30 @@ impl ModelGraph {
             diagnostics.push(Diagnostic {
                 kind: DiagnosticKind::DuplicatePath,
                 message: format!(
-                    "重复的入口：`{}` 由 {} 同时声明——一个入口只能属于一个模块；两方会写同一个 `.i` 生成物",
+                    "重复的入口：`{}` 由 {} 同时声明——一个入口只能属于一个模块；两方会写同一份实现",
+                    conflict.entry,
+                    conflict.fqns.join(" / ")
+                ),
+                file: element.file.clone(),
+                line: element.line,
+                column: None,
+            });
+        }
+        let apis = paths::duplicate_api(self.model.elements.iter().map(|element| {
+            (
+                element.fqn.as_str(),
+                element.api.as_deref(),
+                element.entry.as_deref(),
+            )
+        }));
+        for conflict in apis {
+            let Some(element) = self.first_declared(&conflict.fqns) else {
+                continue;
+            };
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::DuplicatePath,
+                message: format!(
+                    "重复的协议地址（`api` 槽）：`{}` 由 {} 同时声明——两个元素不得共用一份协议文件；显式 `api` 与 `entry` 派生的地址撞车同判",
                     conflict.entry,
                     conflict.fqns.join(" / ")
                 ),

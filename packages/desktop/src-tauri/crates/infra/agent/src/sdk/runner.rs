@@ -94,7 +94,7 @@ pub struct SdkRunner {
     ask_registry: Arc<agent::AskRegistry>,
     /// ask 编排状态面（组合根注入缝；仅 `Flow` 档消费）
     ask_port: Option<Arc<dyn orchestration::port::AskPort>>,
-    /// 生成物写盘端口（组合根注入缝）：`archi_contract(generate)` 的唯一写盘通路
+    /// 协议写盘端口（组合根注入缝）：`archi_contract(action = "format")` 的唯一写盘通路
     /// （`None` = 未注入——执行体以装配缺失 is_error 回灌，生产不可达）
     artifact_writer: Option<Arc<dyn archi::ArtifactWriter>>,
 }
@@ -125,9 +125,9 @@ impl SdkRunner {
         }
     }
 
-    /// 生成物写盘端口旁路注入（builder 缝，与 `with_ask_port` 同型）：组合根注入
+    /// 协议写盘端口旁路注入（builder 缝，与 `with_ask_port` 同型）：组合根注入
     /// `archi::ArtifactWriter` 的实现（唯一实现是壳层对 `write_artifacts` 的薄委托）；
-    /// `None` = 未注入（`archi_contract(generate)` 执行体以装配缺失 is_error 回灌）。
+    /// `None` = 未注入（`archi_contract(action = "format")` 执行体以装配缺失 is_error 回灌）。
     pub fn with_artifact_writer(self, writer: Option<Arc<dyn archi::ArtifactWriter>>) -> Self {
         Self {
             artifact_writer: writer,
@@ -462,8 +462,8 @@ struct PumpPayload {
     ask_registry: Arc<agent::AskRegistry>,
     /// ask 编排状态面（组合根注入缝）：仅 `Flow` 档随上下文携带
     ask_port: Option<Arc<dyn orchestration::port::AskPort>>,
-    /// 生成物写盘端口（组合根注入缝）：per-turn 铸造 `ArchiContext` 的一把原料
-    /// （`None` = 未注入——`archi_contract(generate)` 执行体以装配缺失 is_error 回灌）
+    /// 协议写盘端口（组合根注入缝）：per-turn 铸造 `ArchiContext` 的一把原料
+    /// （`None` = 未注入——`archi_contract(action = "format")` 执行体以装配缺失 is_error 回灌）
     artifact_writer: Option<Arc<dyn archi::ArtifactWriter>>,
     /// 全局库句柄（per-turn 铸造 `DbContext` 的原料；`None` = 未注入）
     db_global: Option<Arc<Store>>,
@@ -475,7 +475,7 @@ struct PumpPayload {
 /// 本轮名字清单含八名任一 archi 工具名即铸（轮 root = 会话 cwd——change 会话即
 /// worktree），否则 `None`。铸造值随 `LoopTurn` 携带、loop 侧路由，不经
 /// `tools::execute`；写入保护规则由 `session_pump` 在装配之后经 `with_protect` 接线，
-/// 生成物写盘端口同处经 `with_writer` 接线（`archi_contract(generate)` 的唯一写盘通路）。
+/// 协议写盘端口同处经 `with_writer` 接线（`archi_contract(action = "format")` 的唯一写盘通路）。
 pub(crate) fn mint_archi_context(names: &[String], workspace_root: &Path) -> Option<ArchiContext> {
     let present = names.iter().any(|name| {
         name == ARCHI_DETAIL_TOOL
@@ -647,8 +647,8 @@ async fn session_pump(
     // （相位锁）与内置规则同一次装配、同一结构参与判定——不是第五段闸
     let protect = ProtectRules::load(payload.workspace_root.as_deref())
         .with_session(open.injections.protect.clone());
-    // 写模型工具与生成物写工具的保护闸接线：写臂在 `plan_*` 解析落点之后、生成臂在
-    // 写盘之前以**同一**规则集判定（同一规则序、同一拒串族；读臂零消费）；生成物写盘
+    // 写模型工具与协议写工具的保护闸接线：写臂在 `plan_*` 解析落点之后、协议臂在
+    // 写盘之前以**同一**规则集判定（同一规则序、同一拒串族；读臂零消费）；协议写盘
     // 端口同处接线（唯一实现由组合根注入，执行体只持 trait object）
     let archi = archi.map(|context| {
         context

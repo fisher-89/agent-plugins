@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::dto::{ApiStatus, ElementKind};
+use crate::dto::ElementKind;
 use crate::model::{Element, Model, Relation, SourceSpan};
 use crate::parse::{SourceParser, TomlParser};
 
@@ -40,7 +40,7 @@ fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: Vec::new(),
         doc: None,
@@ -281,15 +281,11 @@ fn 派生相等语义_文件行参与比较与空表同值() {
 #[test]
 fn element_api两态与其余字段独立() {
     let declared = element("App.Auth");
-    assert_eq!(
-        declared.api,
-        ApiStatus::Declared,
-        "缺省 declared（承诺有契约）"
-    );
+    assert_eq!(declared.api, None, "缺省省略（由 entry 派生协议地址）");
 
     let mut blank = declared.clone();
-    blank.api = ApiStatus::None;
-    assert_eq!(blank.api, ApiStatus::None, "none 态可写");
+    blank.api = Some("none".to_owned());
+    assert_eq!(blank.api.as_deref(), Some("none"), "none 态可写");
     assert_ne!(blank, declared, "两态不等（Eq 可比较）");
     // 除 api 外全部字段相等（字段面正交）
     assert_eq!(blank.fqn, declared.fqn);
@@ -301,15 +297,12 @@ fn element_api两态与其余字段独立() {
     assert_eq!(blank.file, declared.file);
     assert_eq!(blank.line, declared.line);
 
-    // 值域封闭：两臂穷尽 match，无 `_` 兜底臂
-    let words: Vec<&str> = ApiStatus::ALL
-        .iter()
-        .map(|status| match status {
-            ApiStatus::Declared => "declared",
-            ApiStatus::None => "none",
-        })
-        .collect();
-    assert_eq!(words, vec!["declared", "none"], "二值穷尽");
+    // 三态：省略 / "none" / 显式地址，逐态可写
+    let explicit = Some("src/auth/lib.rs".to_owned());
+    let omitted: Option<String> = None;
+    let disabled = Some("none".to_owned());
+    assert_ne!(omitted, disabled);
+    assert_ne!(disabled, explicit);
 }
 
 /// 边界（AC-10 / AC-16）：`metadata` **不**承载 `api`（同名字符串键与字段互不影响）；
@@ -321,8 +314,7 @@ fn element_api与metadata路径互不干扰() {
     subject.metadata.insert("api".to_owned(), "non".to_owned());
 
     assert_eq!(
-        subject.api,
-        ApiStatus::Declared,
+        subject.api, None,
         "metadata 的同名键不改变 Element.api（职责边界）"
     );
     assert_eq!(
@@ -349,8 +341,8 @@ fn element_api协议正文不进模型() {
         );
     }
     assert!(
-        source.contains("api: ApiStatus"),
-        "api 字段类型为封闭二值 ApiStatus"
+        source.contains("api: Option<String>"),
+        "api 字段类型为三态字符串"
     );
     assert!(
         source.contains("协议正文 MUST NOT 进模型"),
@@ -365,9 +357,9 @@ fn element_api大模型逐元素可读() {
     for index in 0..300 {
         let mut item = element(&format!("App.E{index:03}"));
         item.api = if index % 2 == 0 {
-            ApiStatus::Declared
+            None
         } else {
-            ApiStatus::None
+            Some("none".to_owned())
         };
         model.elements.push(item);
     }
@@ -376,12 +368,12 @@ fn element_api大模型逐元素可读() {
     let mut declared = 0;
     let mut blank = 0;
     for item in &model.elements {
-        match item.api {
-            ApiStatus::Declared => declared += 1,
-            ApiStatus::None => blank += 1,
+        match item.api.as_deref() {
+            None => declared += 1,
+            Some("none") => blank += 1,
+            Some(_) => {}
         }
         assert_eq!(item.clone(), item.clone(), "Eq 自反不 panic");
-        assert!(!item.api.as_str().is_empty(), "线词非空");
     }
     assert_eq!(declared, 150, "declared 半量");
     assert_eq!(blank, 150, "none 半量");
@@ -427,13 +419,13 @@ fn element字段数恰十个且两个指针各一处() {
         );
     }
     assert!(
-        body.contains("pub api: ApiStatus"),
-        "api 字段类型为封闭二值 ApiStatus"
+        body.contains("pub api: Option<String>"),
+        "api 字段类型为三态字符串"
     );
     assert_eq!(
         fields
             .iter()
-            .filter(|field| field.contains("api: ApiStatus"))
+            .filter(|field| field.contains("api: Option<String>"))
             .count(),
         1,
         "`api` 字段只此一处（MUST NOT 顺手扩面）"
@@ -455,7 +447,7 @@ fn element字段数恰十个且两个指针各一处() {
             .unwrap_or_else(|| panic!("字段面缺 {needle}"))
     };
     assert!(
-        position_of("api: ApiStatus") < position_of("entry: Option<String>"),
+        position_of("api: Option<String>") < position_of("entry: Option<String>"),
         "`entry` 在 `api` 之后：{fields:?}"
     );
     assert!(
@@ -521,13 +513,13 @@ path = [\"src/auth/\"]
     }
 }
 
-/// 边界（正交四组合）：`entry` 有值 ↔ 缺省，`api = none` ↔ `declared` 四组合逐项可读，
+/// 边界（正交四组合）：`entry` 有值 ↔ 缺省，`api` 显式地址 ↔ `none` 四组合逐项可读，
 /// 两指针互不吞并。
 #[test]
 fn element_entry与api四组合正交() {
     let cases = [
-        ("declared", None),
-        ("declared", Some("src/a/lib.rs")),
+        ("src/a/mod.i.rs", None),
+        ("src/a/mod.i.rs", Some("src/a/lib.rs")),
         ("none", None),
         ("none", Some("src/a/main.rs")),
     ];
@@ -556,11 +548,7 @@ kind = \"module\"
         let element = outcome.model.element("App.Core.X").expect("元素在案");
         assert_eq!(
             element.api,
-            if api == "none" {
-                ApiStatus::None
-            } else {
-                ApiStatus::Declared
-            },
+            Some(api.to_owned()),
             "`api` 逐值可读（{api} / {entry:?}）"
         );
         assert_eq!(element.entry, entry.map(str::to_owned), "`entry` 逐值可读");
@@ -599,14 +587,17 @@ fn element_entry参与派生相等语义() {
 // 新增字段而变（AC-16 既有字段面零变化）。
 // ===========================================================================
 
-/// 正向（AC-10）：`api = "declared"` / `api = "none"` 两态经解析进入模型面，逐值相等；
-/// 省略键即缺省 `Declared`。
+/// 正向（AC-10）：`api` 三态（省略 / `"none"` / 显式路径）经解析进入模型面，逐值相等；
+/// 省略键即缺省「由 `entry` 派生」。
 #[test]
 fn element_api两值经解析面逐值相等() {
     for (fragment, expected) in [
-        ("api = \"declared\"\n", ApiStatus::Declared),
-        ("api = \"none\"\n", ApiStatus::None),
-        ("", ApiStatus::Declared),
+        ("api = \"none\"\n", Some("none".to_owned())),
+        (
+            "api = \"src/auth/lib.rs\"\n",
+            Some("src/auth/lib.rs".to_owned()),
+        ),
+        ("", None),
     ] {
         let outcome = parse_with_models(&format!(
             "[element.\"App.Auth\"]\nkind = \"composite\"\n{fragment}"
@@ -652,7 +643,7 @@ fn element_path原文在api字段新增后逐字保留() {
         Some("./src/auth/README.md"),
         "doc 原文写法逐字保留"
     );
-    assert_eq!(found.api, ApiStatus::None, "api 与 path 正交");
+    assert_eq!(found.api.as_deref(), Some("none"), "api 与 path 正交");
 }
 
 /// 边界（AC-10）：`metadata` 与 `api` 同名字符串键 —— 解析面**不报错**、`Element.api`
@@ -671,8 +662,7 @@ fn element_api不被metadata同名键改变() {
     );
     let found = outcome.model.element("App").expect("元素在案");
     assert_eq!(
-        found.api,
-        ApiStatus::Declared,
+        found.api, None,
         "metadata 的同名键不改变 Element.api（想留白须写顶层 api = \"none\"）"
     );
     assert_eq!(
@@ -683,25 +673,21 @@ fn element_api不被metadata同名键改变() {
 }
 
 // ===========================================================================
-// `Element.api` / `Element.doc`（接口承诺开关 / 零判据读者的约定）
+// `Element.api` / `Element.doc`（协议地址指针 / 零判据读者的约定）
 //
 // 字段面只承载原文：形态判据（repo 相对 / 越根拒绝）归 `api::paths`，模型层零归一、
-// 零校验、零交叉判定。`api` 是**接口承诺开关**（`declared` = 断言应有一份
-// `<叶段>.schema.json`，`none` = 显式无接口面），它**不再兼任入口文档载体的开关**——
-// 文档的落点恒为派生的 `<叶段>.md`。`doc` 是约定（只有 `api = none` 会写）且**零判据读者**，
-// 矛盾不在本层拒绝。
+// 零校验、零交叉判定。`api` 是**协议地址指针**（三态：省略 = 由 `entry` 派生 /
+// `"none"` = 显式标记尚未定义 i 文件 / 路径 = 显式协议地址），它**不再兼任入口文档载体的
+// 开关**——`doc` 是约定（零判据读者），矛盾不在本层拒绝。
 // ===========================================================================
 
-/// 正向（AC-9 / C9）：两字段的文档注释换面——`api` 含「接口承诺」且显式否认旧「入口文档
-/// 载体的开关」语义；`doc` 含「约定」与「零判据读者」且保留「单值、repo 相对 POSIX」的形态
-/// 口径。注释只改述语义，零新增判据。
+/// 正向（AC-3 / AC-9）：两字段的文档注释换面——`api` 含「协议地址」三态口径且显式否认
+/// 旧「入口文档载体的开关」语义；`doc` 含「约定」与「零判据读者」且保留「单值、repo 相对
+/// POSIX」的形态口径。注释只改述语义，零新增判据。
 #[test]
 fn element字段注释语义随三资产改写() {
     let source = include_str!("model.rs");
-    assert!(
-        source.contains("接口承诺开关"),
-        "`api` 字段 = 接口承诺开关（不再是文档载体开关）"
-    );
+    assert!(source.contains("协议地址指针"), "`api` 字段 = 协议地址指针");
     assert!(
         source.contains("不再兼任入口文档载体"),
         "显式否认旧的兼任语义：{source}"
@@ -720,8 +706,8 @@ fn element字段注释语义随三资产改写() {
         "`doc` 的形态口径（单值 / repo 相对 POSIX）保留"
     );
     assert!(
-        source.contains("`declared` = 断言本模块应有一份"),
-        "`api` 的两值语义照原样写在字段文档里"
+        source.contains("显式标记尚未定义 i 文件"),
+        "`api` 的三态语义照原样写在字段文档里"
     );
 }
 
@@ -796,12 +782,12 @@ fn element_doc边界值原样保留() {
 fn element_api开关语义_两组合法与查找无关() {
     let mut declared = element("App.Auth");
     declared.doc = None;
-    assert_eq!(declared.api, ApiStatus::Declared, "declared + 无 doc 合法");
+    assert_eq!(declared.api, None, "省略 + 无 doc 合法");
 
     let mut blank = element("App.Auth");
-    blank.api = ApiStatus::None;
+    blank.api = Some("none".to_owned());
     blank.doc = Some("./src/auth/README.md".to_owned());
-    assert_eq!(blank.api, ApiStatus::None, "none + doc 合法");
+    assert_eq!(blank.api.as_deref(), Some("none"), "none + doc 合法");
 
     for subject in [declared, blank] {
         let model = Model {
@@ -819,7 +805,7 @@ fn element_api开关语义_两组合法与查找无关() {
 #[test]
 fn element_api开关语义_矛盾组合模型层不拒绝不清零() {
     let mut contradictory = element("App.Auth");
-    contradictory.api = ApiStatus::Declared;
+    contradictory.api = None;
     contradictory.doc = Some("./src/auth/README.md".to_owned());
 
     assert_eq!(
@@ -827,7 +813,7 @@ fn element_api开关语义_矛盾组合模型层不拒绝不清零() {
         Some("./src/auth/README.md"),
         "模型层不清零（否则判据面无法复述原文）"
     );
-    assert_eq!(contradictory.api, ApiStatus::Declared, "模型层不改写 `api`");
+    assert_eq!(contradictory.api, None, "模型层不改写 `api`");
     assert_eq!(
         contradictory.clone(),
         contradictory,
@@ -840,7 +826,7 @@ fn element_api开关语义_矛盾组合模型层不拒绝不清零() {
 #[test]
 fn element_api开关语义_两种合法边界态() {
     let mut blank = element("App.Auth");
-    blank.api = ApiStatus::None;
+    blank.api = Some("none".to_owned());
     assert_eq!(blank.doc, None, "留白无入口文档是合法态");
 
     let mut pathless = element("App");

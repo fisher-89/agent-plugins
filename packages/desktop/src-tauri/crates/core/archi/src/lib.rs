@@ -12,11 +12,11 @@
 //!    标记）只有一份定义（[`dto`]），三面覆盖同一词汇集；
 //! 4. **判定单源**：架构漂移对账 / 定级 / 豁免 / `status` 推导只有一处实现
 //!    （[`drift::check`]）——命令面与门禁面都调它，MUST NOT 各写一份；
-//! 5. **契约面纯读**：模块 API 契约面（[`api`] 全族）零写盘零 spawn——判定域只出
-//!    应生成物与三类差异；写盘单点在 `crates/infra/archi::api_artifacts`（CLI、两条
-//!    IPC 与 agent 生成工具三个驱动面同源），判定域不得反向持写盘能力。写生成物的
-//!    agent 工具只消费本 crate 的写盘端口类型（[`ArtifactWriter`]）——**端口是类型，
-//!    不破本 crate 只读盘**。
+//! 5. **协议面纯读**：模块协议面（[`api`] 全族）零写盘零 spawn——判定域只出应写物与
+//!    两列对账（`unformatted` / `orphaned`）；写盘单点在
+//!    `crates/infra/archi::api_artifacts`（两条 IPC 与 agent `format` 工具同源），判定域
+//!    不得反向持写盘能力。写协议的 agent 工具只消费本 crate 的写盘端口类型
+//!    （[`ArtifactWriter`]）——**端口是类型，不破本 crate 只读盘**。
 //!
 //! 边界：零 UI 框架 / 零库句柄 / 零子进程 / 零工作流与编排 crate 依赖 / 零工作区
 //! 配置读取（工作区配置唯一出口纪律零变化）；本 crate 只读盘不写盘（唯一写动作
@@ -24,18 +24,18 @@
 
 #![cfg_attr(test, allow(non_snake_case))]
 
-// 生成类型与自动构造器由契约派发，落**实现入口同级**（本文件同目录的 `lib.i.rs`）。
+// 协议文件落**实现入口同级**（本文件同目录的 `lib.i.rs`）：手写真相，只声明不实现。
 // `#[path]` 的值是**字面量**（Rust 属性值不能由函数求值）；入口同级后该值**恒为文件名
-// （零 `../`）**——等值性由 `paths_test` 断言「本行字面量 == `paths::generated_path(...)`
-// 的文件名」，MUST NOT 手写带目录段的形态。
-// `allow(dead_code)`：`$defs` 补齐后包含进程内类型的声明副本（真身在手写模块，名字被
-// 显式 `pub use` 遮住），它们在本 crate 没有构造点——声明面是接口真相，不是死代码。
+// （零 `../`）**——等值性由 `paths_test` 断言「本行字面量 == `paths::api_rel(...)` 的
+// 文件名」，MUST NOT 手写带目录段的形态。
+// `allow(dead_code)`：协议含进程内类型的声明副本（真身在手写模块，名字被显式 `pub use`
+// 遮住），它们在本 crate 没有构造点——声明面是接口真相，不是死代码。
 #[path = "lib.i.rs"]
 #[allow(dead_code)]
 mod api_gen;
-// 本 crate 各模块用 `crate::<类型名>` 取生成类型（`lib.i.rs` 的 `$defs` 一族与签名见证
-// 行），本行是唯一的接线点。`clippy --fix` 会把未使用导入当死代码删掉，而删除后接线
-// 静默失效，故显式 `allow`。
+// 本 crate 各模块用 `crate::<类型名>` 取协议声明的类型（`lib.i.rs` 的 `pub struct/enum/type`
+// 一族与 `impl Ops for ()` 见证行），本行是唯一的接线点。`clippy --fix` 会把未使用导入
+// 当死代码删掉，而删除后接线静默失效，故显式 `allow`。
 #[allow(unused_imports)]
 pub use api_gen::*;
 
@@ -55,15 +55,14 @@ pub mod suggest;
 pub mod trace;
 pub mod tree;
 
-pub use api::contract::is_identifier;
-pub use api::diff::{compare, ArtifactDiff};
-pub use api::paths::{is_fqn, schema_fqn};
-pub use api::render::workspace_render;
-pub use api::schema::validate_schema;
+pub use api::format::{
+    artifact_check, format_source, plans, protocol_addresses, HeaderSlots, ProtocolAddress,
+};
+pub use api::naming::verify_protocol;
+pub use api::paths::{api_path, api_rel, is_fqn};
 pub use api::{
-    api_ref, api_ref_of, artifact_check, bootstrap, check as api_check, findings, load_contracts,
-    meta, render_all, ApiCheckInput, ApiError, ApiMeta, ApiSnapshot, ArtifactWriter,
-    BootstrapDrafts, GeneratedFile,
+    api_ref, api_ref_of, check as api_check, findings, load_contracts, meta, ApiCheckInput,
+    ApiError, ApiMeta, ApiSnapshot, ArtifactWriter, GeneratedFile,
 };
 // 跨 crate 单点出口：工具 crate 的唯一调用面（AC-32 的判据锚这一行形态）。
 pub use api::display;
@@ -92,7 +91,7 @@ pub use model::{Diagnostic, Element, Model, Relation};
 // 它们的响应类型经上面的 `api_gen` glob 出线，MUST NOT 逐个 `pub use` 手写名。
 pub use relation::edge_facts;
 pub use resolve::resolve;
-pub use scan::{scan, ScanInput, ScanOutcome};
+pub use scan::{is_generated_file_name, scan, ScanInput, ScanOutcome};
 pub use trace::{trace_edge, trace_expand, trace_path, trace_subtree};
 pub use tree::file_tree;
 

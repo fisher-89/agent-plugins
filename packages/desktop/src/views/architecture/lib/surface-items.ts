@@ -2,7 +2,7 @@ import type { ArchiInterfaceAsset } from '@/types/generated/bindings';
 
 import { callersOf, type SurfaceUsage } from './surface-usage';
 
-/** 接口条目形态（与 schema 协议词同源：x-class / x-function / 类型 / 透传）。 */
+/** 接口条目形态（协议声明集四数组同源：`classes` / `ops` / `types` / `reexports`）。 */
 export type SurfaceItemKind = 'class' | 'function' | 'type' | 'reexport';
 
 /** 分组键（组序即展示序）。 */
@@ -52,7 +52,7 @@ function namesOf(
  * 接口资产 + 入向反查 → 分组条目清单（单点派生）。
  *
  * 组序固定 class → function → type → reexport；空组不出现；组内按依赖数（`callers` 长度）
- * 倒序、再按名字字典序。依赖计数与被引用清单同源（`callersOf`），不读 schema 的 `$ref`。
+ * 倒序、再按名字字典序。依赖计数与被引用清单同源（`callersOf`），不读协议正文。
  */
 export function surfaceGroups(asset: ArchiInterfaceAsset, usage: SurfaceUsage): SurfaceGroup[] {
   const groups: SurfaceGroup[] = [];

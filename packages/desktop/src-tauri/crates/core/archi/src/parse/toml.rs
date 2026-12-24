@@ -7,8 +7,9 @@
 //! `path` 的基数随 `kind`（[`validate_path`]）：`package` 至多一条包根，
 //! `module` / `composite` 不设上界。
 //!
-//! `entry` 的值面（[`validate_entry`]）：三态之一是唯一合法形态——省略（未声明）/
-//! `"none"`（明说无入口）/ 单个 repo 相对 POSIX 且以源文件扩展名结尾的路径。
+//! `entry` / `api` 的值面（[`validate_entry`] / [`validate_api`]）：三态之一是唯一合法
+//! 形态——省略（未声明）/ `"none"`（明说无入口 / 尚未定义 i 文件）/ 单个 repo 相对
+//! POSIX 且以源文件扩展名结尾的路径。两个字段共用一份判据（[`validate_pointer`]）。
 //!
 //! 关系的两张名字清单（`apis` / `types`）：同一份值面五拒（[`validate_apis`]）按清单名出
 //! 文案，外加第六拒「跨清单同名」（[`cross_list_duplicates`]）。两层都用
@@ -19,7 +20,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::dto::{ApiStatus, DiagnosticKind, ElementKind};
+use crate::dto::{DiagnosticKind, ElementKind};
 use crate::model::{Diagnostic, Element, Model, ParseOutcome, Relation, SourceSpan};
 
 use super::SourceParser;
@@ -40,9 +41,10 @@ struct RawDocument {
 #[serde(deny_unknown_fields)]
 struct RawElement {
     kind: ElementKind,
-    /// 契约状态指针（缺省 `declared`；拼错的值由既有 `classify` 归 `invalidValue`）
+    /// 协议地址指针（**三态**，与 `entry` 同形）：省略 = 由 `entry` 派生协议默认地址；
+    /// `"none"` = 显式标记尚未定义 i 文件（零判据）；有值 = 单个 repo 相对源文件路径
     #[serde(default)]
-    api: ApiStatus,
+    api: Option<String>,
     /// 实现入口指针（缺省 `None`）：数组 / 内联表形态由 serde `invalid type` 归
     /// `invalidValue`（`entry` 是单值），拼错的键仍由 `deny_unknown_fields` 归
     /// `unknownField`
@@ -135,6 +137,16 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
         ));
         // `entry` 值面：解析期一道（非法形态让整份源停摆，MUST NOT 留给检查期分流）
         if let Some(message) = validate_entry(&fqn, raw_element.entry.as_deref()) {
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::InvalidValue,
+                message,
+                file: String::new(),
+                line: line_of(source, span.start),
+                column: Some(column_of(source, span.start)),
+            });
+        }
+        // `api` 值面：三态与 `entry` 同族（同一份归一口径与扩展名白名单）
+        if let Some(message) = validate_api(&fqn, raw_element.api.as_deref()) {
             diagnostics.push(Diagnostic {
                 kind: DiagnosticKind::InvalidValue,
                 message,
@@ -349,19 +361,37 @@ fn cross_list_duplicates(
 /// 归一与形态判据全部经既有单点（[`crate::api::paths::checked_root`] 与
 /// [`crate::scan::is_source_file`]），MUST NOT 在本层另写 `./` 剥离或第二份扩展名清单。
 fn validate_entry(fqn: &str, entry: Option<&str>) -> Option<String> {
-    let entry = entry?;
-    if entry == crate::api::paths::ENTRY_NONE {
+    validate_pointer(fqn, "entry", entry)
+}
+
+/// `api` 的值面判据：与 `entry` 逐位同形（同一个 [`validate_pointer`] 判据，零第二份）。
+fn validate_api(fqn: &str, api: Option<&str>) -> Option<String> {
+    validate_pointer(fqn, "api", api)
+}
+
+/// 指针字段（`entry` / `api`）的三态值面判据：省略 / `"none"` / repo 相对源文件路径。
+///
+/// 判序固定（MUST NOT 交换）：**先比原文 `"none"` 再归一**——`"./none"` 归一后也是
+/// `"none"`，先归一等于给「明说无入口」开出第二种写法。
+fn validate_pointer(fqn: &str, field: &str, value: Option<&str>) -> Option<String> {
+    let value = value?;
+    if value == crate::api::paths::ENTRY_NONE {
         return None;
     }
-    let valid = crate::api::paths::checked_root(entry)
+    let valid = crate::api::paths::checked_root(value)
         .is_some_and(|normalized| crate::scan::is_source_file(&normalized));
     if valid {
         return None;
     }
     Some(format!(
-        "元素 {fqn} 的 entry 值非法：`{entry}`——三态只有三种写法：省略（未声明，设计阶段）/ \
-         \"none\"（明说无入口）/ 单个 repo 相对路径且以源文件扩展名结尾\
-         （rs / ts / tsx / js / jsx）"
+        "元素 {fqn} 的 {field} 值非法：`{value}`——三态只有三种写法：省略（未声明）/ \
+         \"none\"（{noun}）/ 单个 repo 相对路径且以源文件扩展名结尾\
+         （rs / ts / tsx / js / jsx）",
+        noun = if field == "api" {
+            "显式标记尚未定义 i 文件"
+        } else {
+            "明说无入口"
+        }
     ))
 }
 

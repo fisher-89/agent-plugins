@@ -7,7 +7,7 @@ use crate::env::DataRoot;
 #[cfg(test)]
 mod mod_test;
 
-/// 应用环境线面：`{ mode, dataRoot, source }`（camelCase，与 specta 生成物
+/// 应用环境线面：`{ mode, dataRoot, source }`（camelCase，与 specta 绑定
 /// 字段同形）。字段值只搬运，无第二处加工。
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

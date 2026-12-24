@@ -16,7 +16,7 @@
 
 use serde_json::json;
 
-use super::ts::{apply_knip_report, extract_file, extract_surface};
+use super::ts::{apply_knip_report, extract_file, extract_protocol, extract_surface};
 use super::{ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
 
 /// 单文件抽取（`.ts` 源型）。
@@ -750,7 +750,7 @@ fn extract_file的参数与返回类型() {
         "Promise<void> → Unknown(\"\")"
     );
 
-    // 与 `extract::schema_type` 同一逻辑词汇（D43）：TS 侧不产 Rust 侧专有形（`OwnedString`
+    // 与 `extract::ApiType` 同一逻辑词汇（D43）：TS 侧不产 Rust 侧专有形（`OwnedString`
     // / `Int` 只由 Rust 取数器产出）
     for produced in [&symbols, &asynchronous] {
         for item in produced {
@@ -904,13 +904,13 @@ fn ts取数面为导出面且非导出分支零命中() {
     let source = include_str!("ts.rs");
     assert_eq!(
         source.matches("match statement").count(),
-        1,
-        "`match statement` 恰 1 处（导出形态单一分派点）"
+        2,
+        "`match statement` 恰 2 处（实现导出集分派点 + 协议声明集分派点，两集合各一）"
     );
     assert_eq!(
         source.matches("Statement::").count(),
-        13,
-        "`Statement::` = 分派四臂 4 + 元数据遍 9"
+        17,
+        "`Statement::` = 实现导出集 13 + 协议声明集 4"
     );
     for present in [
         "Statement::ExportDeclaration",
@@ -1087,11 +1087,11 @@ fn apply_knip_report零产品调用者() {
         "`apply_knip_report` 零产品调用者（D39 显式留白，不是缺陷）：{callers:?}"
     );
 
-    // ② `api/mod.rs` 内 `knip` 零命中（bootstrap 不读 knip）
+    // ② `api/mod.rs` 内 `knip` 零命中（装载面不读 knip）
     assert_eq!(
         include_str!("../mod.rs").matches("knip").count(),
         0,
-        "`api/mod.rs` 内零 `knip`（bootstrap 不读）"
+        "`api/mod.rs` 内零 `knip`（装载面不读）"
     );
 
     // ③ `Visibility::Unused` 的产出点唯一（本文件体内，注释不计）
@@ -1117,40 +1117,6 @@ fn apply_knip_report零产品调用者() {
             "`{label}` 的 doc 写明留白（MUST NOT 用「已实现」掩盖）：{label}"
         );
     }
-
-    // ⑤ 行为对照：`bootstrap` 的草稿文本内零 `unused` 词
-    let temp = std::env::temp_dir().join(format!(
-        "archi-api-ts-knip-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0)
-    ));
-    let _ = std::fs::remove_dir_all(&temp);
-    std::fs::create_dir_all(temp.join(".dev-team/architecture/graph/model"))
-        .expect("建模型声明目录");
-    std::fs::write(
-        temp.join(".dev-team/architecture/graph/model/01-test.toml"),
-        crate::api::mod_test::declare_ancestors(
-            "[element.\"App.Core.Ts\"]\nkind = \"module\"\n\
-             entry = \"src/views/x/index.ts\"\npath = [\"src/views/x\"]\n",
-        ),
-    )
-    .expect("写模型");
-    std::fs::create_dir_all(temp.join("src/views/x")).expect("建源码目录");
-    std::fs::write(
-        temp.join("src/views/x/index.ts"),
-        "export function load(): string { return ''; }\n",
-    )
-    .expect("写源码");
-    let drafts = crate::api::bootstrap(&temp, "App.Core.Ts").expect("起草应成功");
-    assert!(
-        !drafts.schema.contains("unused") && !drafts.doc.contains("unused"),
-        "`bootstrap` 双草稿内零 `unused` 词（Unused 生产面不可达）：\n{}",
-        drafts.schema
-    );
-    let _ = std::fs::remove_dir_all(&temp);
 }
 
 // ---------------------------------------------------------------------------
@@ -1658,8 +1624,8 @@ fn 闸二单一分派点机械锚() {
     );
     assert_eq!(
         source.matches("match statement").count(),
-        1,
-        "`match statement` 恰 1 处（单一分派点）"
+        2,
+        "`match statement` 恰 2 处（实现导出集 + 协议声明集）"
     );
     for arm in [
         "Statement::ExportDeclaration",
@@ -1783,8 +1749,8 @@ export class C { m(): Promise<number> { return null as any; } }
     let ts = include_str!("ts.rs");
     assert_eq!(
         ts.matches("throw: None").count(),
-        3,
-        "三处符号构造点（函数签名 / 隐式构造器 / 类型）各补 `throw: None`"
+        7,
+        "七处符号构造点（实现侧三处 + 协议声明集四处）各补 `throw: None`"
     );
     assert_eq!(
         ts.matches("Outcome").count(),
@@ -1800,5 +1766,141 @@ export class C { m(): Promise<number> { return null as any; } }
     assert_eq!(
         literals, 0,
         "本文件无 `ApiSymbol` 字面量（只经 `find` 读符号，无须字面量补字段）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// extract_protocol：协议声明集反向只认 `export declare`（op / class / interface / type /
+// reexport / 见证 / 链接；有体实现函数不进声明集）
+// ---------------------------------------------------------------------------
+
+/// 正向：`export declare function/const` = op、`export declare class` = class（`face = Both`）、
+/// `export interface/type` = type、`export type { X as A } from` = reexport +
+/// `import type … from './y.i'` 链接、`satisfies typeof apiGen.x` 见证；有体实现函数
+/// 不进声明集。
+#[test]
+fn extract_protocol只读declare声明面与见证() {
+    let source = concat!(
+        "import type * as apiGen from './alpha.i';\n",
+        "import type { Other } from './other.i';\n",
+        "export declare function load(id: string): Promise<string>;\n",
+        "export declare const version: string;\n",
+        "export declare class Widget {\n",
+        "  public kind: string;\n",
+        "  public run(): void;\n",
+        "  constructor();\n",
+        "}\n",
+        "export interface Session { id: string }\n",
+        "export type Alias = string;\n",
+        "export type { Thing as AliasThing } from './other.i';\n",
+        "export function implemented(): string { return ''; }\n",
+        "load satisfies typeof apiGen.load;\n",
+        "export const Widget: typeof apiGen.Widget = class {};\n",
+    );
+    let set = extract_protocol("src/a.i.ts", source).expect("合法协议应 Ok");
+    let names = set.names();
+    for expected in ["load", "version", "Widget", "Session", "Alias"] {
+        assert!(
+            names.contains(&expected.to_owned()),
+            "`{expected}` 进协议声明集：{names:?}"
+        );
+    }
+    assert!(
+        !names.contains(&"implemented".to_owned()),
+        "有体实现函数不进协议声明集：{names:?}"
+    );
+    assert!(set.witnessed, "`satisfies typeof apiGen.x` 记为见证（S2）");
+    assert!(
+        set.constructor_claimed,
+        "`export const X: typeof apiGen.X = class {{…}}` 记为构造面认领（S3）"
+    );
+
+    let load = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "load")
+        .expect("load 在案");
+    assert_eq!(
+        load.kind,
+        ApiSymbolKind::Function,
+        "`export declare function` = op"
+    );
+    assert!(load.is_async, "`Promise<T>` 返回类型判 async");
+    assert_eq!(load.returns, ApiType::Str, "`Promise<string>` 取 T");
+    assert_eq!(load.params.len(), 1, "一个形参");
+    assert_eq!(load.params[0].name, "id", "形参名原样");
+    assert_eq!(load.file, "src/a.i.ts", "file 是协议文件");
+
+    let version = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "version")
+        .expect("version 在案");
+    assert_eq!(
+        version.kind,
+        ApiSymbolKind::Function,
+        "`export declare const` = op"
+    );
+
+    let widget = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "Widget")
+        .expect("Widget 在案");
+    assert_eq!(
+        widget.kind,
+        ApiSymbolKind::Type,
+        "`export declare class` 是 Type"
+    );
+    assert_eq!(widget.face, SymbolFace::Both, "class 兼有值与类型面");
+
+    let session = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "Session")
+        .expect("Session 在案");
+    assert_eq!(
+        session.kind,
+        ApiSymbolKind::Type,
+        "`export interface` 是 Type"
+    );
+    assert_eq!(session.face, SymbolFace::Type, "interface 只作类型含义");
+
+    assert!(
+        set.imports
+            .iter()
+            .any(|import| import.path == "./alpha.i" && import.protocol),
+        "`import type * as apiGen from './alpha.i'` 是协议链接（S1）：{:?}",
+        set.imports
+    );
+    assert!(
+        set.imports
+            .iter()
+            .any(|import| import.path == "./other.i" && import.protocol),
+        "`import type {{ Other }} from './other.i'` 是协议依赖事实：{:?}",
+        set.imports
+    );
+    let alias = set
+        .reexports
+        .iter()
+        .find(|reexport| reexport.name == "Thing")
+        .expect("`export type { Thing as AliasThing }` 成 reexport");
+    assert_eq!(alias.alias.as_deref(), Some("AliasThing"), "别名原样");
+    assert_eq!(alias.target, "./other.i", "reexport 目标是 specifier");
+}
+
+/// 异常：语法错 ⇒ `ApiError::Syntax` 且文案点名协议文件。
+#[test]
+fn extract_protocolts语法错归syntax() {
+    let error =
+        extract_protocol("src/bad.i.ts", "export declare function (\n").expect_err("语法错应 Err");
+    assert!(
+        matches!(error, crate::api::ApiError::Syntax(_)),
+        "语法错归 `ApiError::Syntax`：{error:?}"
+    );
+    assert!(
+        error.message().contains("src/bad.i.ts"),
+        "错误文案点名协议文件：{}",
+        error.message()
     );
 }

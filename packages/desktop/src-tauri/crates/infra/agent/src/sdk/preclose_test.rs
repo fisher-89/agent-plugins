@@ -541,7 +541,7 @@ async fn payload与check_problems同源() {
         cancel: foundation::cancel::CancelFlag::never(),
     })
     .expect("同一盘面应判定成功");
-    let artifacts = archi::api::artifact_check(root.path()).expect("生成物比对应成功");
+    let artifacts = archi::artifact_check(root.path()).expect("生成物比对应成功");
     let problems = check_problems(&report, &artifacts, None);
     let mut expected = problems.as_object().expect("投影为对象").clone();
     expected.insert("changedAssets".to_owned(), Value::Bool(false));
@@ -741,5 +741,63 @@ async fn fail_open不改trundone且不可阻断收敛() {
     assert!(
         source.contains("收口自检失败"),
         "失败面在引擎日志留一行（可观测但不成事件）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 协议面两槽与 `CheckError::Syntax` 文案（本变更）
+// ---------------------------------------------------------------------------
+
+/// 正向 / 异常：notice 的 `artifacts` 恰 `unformatted` / `orphaned` 两槽（旧三列零）；
+/// 协议文件语法错 ⇒ `drift::check` 归 `CheckError::Syntax`，钩子走 `archi_preclose_skipped`
+/// 臂且 `reason` 携带语法错文案（不吞成空两列、不改 `TurnDone`）。
+#[tokio::test]
+async fn artifacts两槽且协议语法错走skipped() {
+    let healthy = healthy_root("syntax-slots");
+    let turn = loop_turn(healthy.path());
+    let events = drive(&preclose::ArchiPreclose::new(), &turn, true, |_| {}).await;
+    let (subtype, payload) = notices(&events)[0];
+    assert_eq!(subtype, "archi_preclose", "健康盘面发 archi_preclose");
+    let artifacts = payload["artifacts"].as_object().expect("artifacts 为对象");
+    let keys: Vec<&str> = artifacts.keys().map(String::as_str).collect();
+    assert_eq!(
+        keys,
+        vec!["unformatted", "orphaned"],
+        "协议面对账两槽恒在场（旧 mismatched / missing 零）"
+    );
+
+    let broken = tempfile::Builder::new()
+        .prefix("sdk-preclose-syntax-")
+        .tempdir()
+        .expect("创建合成目录失败");
+    write_model(
+        broken.path(),
+        concat!(
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Auth\"]\n",
+            "kind = \"module\"\n",
+            "path = [\"./src/auth/\"]\n",
+            "entry = \"src/auth/lib.rs\"\n",
+        ),
+    );
+    write_file(broken.path(), "src/auth/lib.rs", "pub fn login() {}\n");
+    write_file(broken.path(), "src/auth/lib.i.rs", "pub trait Ops {\n");
+    let turn = loop_turn(broken.path());
+    let events = drive(&preclose::ArchiPreclose::new(), &turn, true, |_| {}).await;
+    let (subtype, payload) = notices(&events)[0];
+    assert_eq!(
+        subtype, "archi_preclose_skipped",
+        "协议语法错走 skipped 臂（不产半真两槽）：{payload}"
+    );
+    let reason = payload["reason"].as_str().expect("skipped 携 reason 串");
+    assert!(
+        reason.contains("语法"),
+        "reason 携带 CheckError::Syntax 文案：{reason}"
+    );
+    assert!(
+        payload.get("artifacts").is_none(),
+        "skipped 载荷零 artifacts 键（不吞成空两槽）：{payload}"
     );
 }

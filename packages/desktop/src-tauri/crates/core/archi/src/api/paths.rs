@@ -1,6 +1,6 @@
-//! 模块资产与生成物路径单点：`<root>` 归一、资产落点（`<叶段>.md` 文档 /
-//! `<叶段>.schema.json` 接口，文件名只取 FQN 叶段）、生成物落点、入口三态与形态判定、
-//! 范围判据原语、TS import specifier、跨域 `$ref` 相对前缀。
+//! 模块资产与协议路径单点：`<root>` 归一、文档落点（`<叶段>.md`，文件名只取 FQN 叶段）、
+//! **协议地址派生**（`api` 三态 / `entry` 派生）、入口三态与形态判定、范围判据原语、
+//! TS import specifier。
 //!
 //! **几乎全是路径运算，零 IO**：[`entry_state`] 的存在性探测是唯一例外——它必须看盘
 //! 才能回答「入口在不在」；[`generation_entry`]（声明即信任）零读盘。资产目录经
@@ -14,15 +14,17 @@
 //! **`path` = 元素的覆盖范围**：多值、目录型或文件型；首条只经 [`main_root`] 作「根在哪」
 //! 的取值（透传命名与 crate 名诊断），MUST NOT 参与入口或落点派生。
 //!
-//! **生成物落点 = 实现入口同级**（`<入口目录>/<入口主干>.i.<ext>`）：元素根路径只回答
-//! 「根在哪」；`#[path]` 的值因此恒为文件名（零 `../`）。
+//! **协议地址 = `api` 字段（三态）的单值函数**（[`api_rel`] / [`api_path`]）：`"none"` ⇒
+//! 无地址；显式路径 ⇒ 该路径；省略 ⇒ 由 `entry` 派生（[`generated_rel`] =
+//! `<入口目录>/<入口主干>.i.<ext>`）。协议落在**实现入口同级**，与实现同目录同主干——
+//! 元素根路径只回答「根在哪」；`#[path]` 的值因此恒为文件名（零 `../`）。
 //!
 //! **范围判据单一实现**（[`range_covers`] / [`ranges_overlap`] / [`ranges_strictly_held`] /
 //! [`within_path`]）：落位（I4）、同级互不包含（I5）、子范围严格包含（I6）共用同一份归一
 //! 与前缀比较，MUST NOT 在 `graph` / `drift` / 写面各写一份 trim 或前缀比较。
 //!
-//! **路径形态校验是四类派生的共同前置**：[`contract_path`] / [`schema_path`] /
-//! [`generated_path`] / [`entry_state`] 一律**可失败**（非法形态 → `None` /
+//! **路径形态校验是各类派生的共同前置**：[`contract_path`] / [`api_path`] / [`entry_state`]
+//! 一律**可失败**（非法形态 → `None` /
 //! `EntryState::Invalid`）。理由是
 //! `Path::join` 的语义：base 被绝对路径 / 盘符**替换**、`..` 段会**上溯**——放行即
 //! 让「证据在盘」的探测越出仓库（任意文件读），也让工具 crate 的写盘面落成任意文件
@@ -30,15 +32,15 @@
 //! 相对：`/` 分隔、无绝对前缀、无盘符、无 `.` / `..` / 空段），MUST NOT 靠调用方自觉。
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use foundation::layout::archi_models_dir;
 
-use super::SCHEMA_FILE_SUFFIX;
 use crate::dto::{ArchiElement, EntryAbsence};
 
-/// `entry` 的第二态字面量（「明说无入口」）——**唯一持有者**：解析期值面、入口三态
-/// 判定与跨元素唯一判据都读它，MUST NOT 在别处手写该字面量。
+/// `entry` / `api` 的第二态字面量（「明说无入口」/「尚未定义 i 文件」）——**唯一持有者**：
+/// 解析期值面、入口三态判定、协议地址派生与跨元素唯一判据都读它，MUST NOT 在别处手写该
+/// 字面量。
 ///
 /// 判序纪律：**先比原文再归一**——`"./none"` 归一后也是 `"none"`，若先归一会给「明说
 /// 无入口」开出第二种写法。
@@ -96,7 +98,7 @@ pub enum EntryState {
     Absent(EntryAbsence),
 }
 
-/// 生成物种类（封闭二值）。
+/// 协议默认地址的种类（封闭二值；`api` 省略时由入口派生）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GeneratedKind {
     /// `<入口主干>.i.rs`
@@ -106,7 +108,7 @@ pub enum GeneratedKind {
 }
 
 impl GeneratedKind {
-    /// 生成物文件扩展名。
+    /// 协议文件扩展名。
     fn extension(self) -> &'static str {
         match self {
             GeneratedKind::Rust => "rs",
@@ -119,14 +121,14 @@ impl GeneratedKind {
 ///
 /// 两个消费面对 `Unknown` 的处置不同，且都由本文件的单点函数回答：
 /// - **取数面**（[`crate::api::extract`]）：`Unknown` → 零符号（不猜测语法）；
-/// - **生成物面**（[`generated_kind`]）：`Unknown` → `None`（无生成物种类可派生）。
+/// - **协议面**（[`generated_kind`]）：`Unknown` → `None`（无协议地址种类可派生）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
     /// `.rs`
     Rust,
     /// `.ts` / `.tsx` / `.js` / `.jsx`
     TypeScript,
-    /// 其余（取数面按「零符号」处置；生成物面见 [`generated_kind`] 的 `None`）
+    /// 其余（取数面按「零符号」处置；协议面见 [`generated_kind`] 的 `None`）
     Unknown,
 }
 
@@ -144,14 +146,14 @@ pub fn normalize_root(raw: &str) -> String {
 }
 
 /// `<root>` 末段（`crates/infra/archi` → `archi`、`views/welcome-view.tsx` →
-/// `welcome-view.tsx`）——**只服务 Rust / TS 透传命名**（D40），MUST NOT 参与生成物
-/// 文件名或 `#[path]` 值（后者是入口主干的函数，见 [`generated_path`]），MUST NOT 取
-/// FQN 末段。
+/// `welcome-view.tsx`）——**只服务 Rust / TS 透传命名**（D40），MUST NOT 参与协议
+/// 文件名或 `#[path]` 值（后者是入口主干的函数，见 [`api_rel`] / [`api_path`]），
+/// MUST NOT 取 FQN 末段。
 ///
 /// **纯派生、零形态判据**：透传名字对任意末段都成立，故本函数不校验字符集、零改名。**进目标
 /// 语言源码时的形态闸按语言分列**：Rust 侧由 [`rust_module_path`] 对派生出的**全部模块段**
-/// 过 `is_module_segment`（**形态且非关键字**，语法位置只收标识符）、TS 侧经
-/// `emit::ts::ts_string_literal` 转义（字符串字面量任意文本都有安全形态、**零筛选**）。
+/// 过 `is_module_segment`（**形态且非关键字**，语法位置只收标识符）、TS 侧落在
+/// 字符串字面量（任意文本都有安全形态、**零筛选**）。
 /// `checked_root` 只判整条 `<root>` 的段结构、**不判**任何段的字符集，故 MUST NOT 拿它当
 /// 「可进源码」的形态依据。
 pub fn module_name(element_root: &str) -> String {
@@ -166,8 +168,8 @@ pub fn module_name(element_root: &str) -> String {
 /// 定值依据是**行为判据**——逐条以 `rustc --edition 2021` 试 `mod <词>;` 是否报错，因此
 /// `async` / `await` / `dyn` / `try` 这类跨 edition 分档的条目也一并纳入（宁可多拒：被拒的
 /// 合法形态降级为注释，而放行一个关键字会产出不可编译文本）。**MUST NOT 把本表散进
-/// `matches!` 长臂**（那样无法逐值对拍），**MUST NOT 引入第二份关键字表**（`contract::verify`
-/// 的闸一判契约文本名字、只管字符集，关键字不在其射程）。
+/// `matches!` 长臂**（那样无法逐值对拍），**MUST NOT 引入第二份关键字表**（`naming::verify_protocol`
+/// 判协议文本里的名字、只管命名四条判据，关键字不在其射程）。
 ///
 /// 前 38 项是**严格关键字**（含 `async` / `await` / `dyn` 这三个 2018 edition 起升为关键字
 /// 的条目），后 13 项是**保留字**。两段之间不插行注释——`rustfmt` 会把行尾注释挂到前一项
@@ -196,16 +198,16 @@ const RUST_KEYWORDS: [&str; 51] = [
 /// `// 透传自 <FQN>` 注释（与「模型里没有该元素」同一条降级通路）。
 ///
 /// **为什么 TS 侧不用它**：TS 的 specifier 落在**字符串字面量**里（`from '<specifier>'`），
-/// 任意文本都有安全形态——经 `emit::ts::ts_string_literal` 转义即可，且带扩展名的末段
+/// 任意文本都有安全形态——写在字符串字面量里即可，且带扩展名的末段
 /// （`views/architecture.tsx` → `./architecture.tsx.i`）本就是**合法且必需**的 TS 引用形式。
 /// 拿本条去筛 TS 会误杀前端 barrel 对单文件元素的合法透传，故两语言的闸**刻意不对称**：
 /// Rust 侧拒绝（语法位置）、TS 侧转义（字面量）。
 ///
-/// **与 `contract::verify` 的 `is_identifier`（D45 闸一）事实源不同**：那条判**契约文本里
-/// 写的名字**（装载期、`ApiError::Contract`、文案点名 fence 行、只管字符集，**关键字不在其
-/// 射程**——契约名不是源码名），本条判**路径派生的模块段**（装配期、降级为注释）。
-/// `paths` 是 `api` 的地基层（`contract` / `schema` / `check` / `emit` 全都依赖它），MUST NOT
-/// 反向依赖 `contract` 去复用一个判据函数。
+/// **与写闸 `naming::verify_protocol` 的事实源不同**：那条判**协议文本里写的名字**（写闸期、
+/// `ApiError::Contract`、只管协议命名的四条判据，**路径形态不在其射程**——协议名不是源码
+/// 名），本条判**路径派生的模块段**（装配期、降级为注释）。
+/// `paths` 是 `api` 的地基层（`check` / `naming` / `format` 全都依赖它），MUST NOT 反向依赖
+/// 它们去复用一个判据函数。
 pub(crate) fn is_module_segment(token: &str) -> bool {
     let mut characters = token.chars();
     match characters.next() {
@@ -221,12 +223,12 @@ pub(crate) fn is_module_segment(token: &str) -> bool {
 /// `token` 是否命中 [`RUST_KEYWORDS`]——「本地标识符是否需要 `r#`」的**唯一词表入口**。
 ///
 /// 与 [`is_module_segment`] 分工明确：那条判「字符集 ∧ 非关键字」（路径派生的模块段是语法
-/// 位置，关键字一律拒），本条只回答「是不是关键字」这一半——`emit` 侧的字段名派生
-/// （`camelCase` → `snake_case` 后按需加 `r#`）要的是这一半。两个消费面共用同一张词表，
-/// MUST NOT 在 `emit` 里自抄第二份（否则模块段与字段位的判定会分叉）。
+/// 位置，关键字一律拒），本条只回答「是不是关键字」这一半——[`is_module_segment`] 的第二
+/// 判据项就是它。两个判据共用同一张词表，MUST NOT 另抄第二份（否则「是不是标识符」与
+/// 「是不是关键字」的判定会分叉）。
 ///
-/// 四不可 raw 的词（`self` / `Self` / `super` / `crate`）不在本函数分档：它们在装载期写闸
-/// （`schema::verify_closed_vocabulary`）即被拒收，故本函数无需分档。
+/// 四不可 raw 的词（`self` / `Self` / `super` / `crate`）不在本函数分档：它们在写闸
+/// （[`super::naming::verify_protocol`]）即被拒收，故本函数无需分档。
 pub(crate) fn is_rust_keyword(token: &str) -> bool {
     RUST_KEYWORDS.contains(&token)
 }
@@ -306,18 +308,18 @@ pub fn dir_segments(fqn: &str) -> Option<Vec<String>> {
     )
 }
 
-/// 契约目录本身（== `<archi_models_dir>`：分层目录段与 `<叶段>.md` / `.schema.json` 的
-/// base）——本文件是它的唯一派生点。
+/// 契约目录本身（== `<archi_models_dir>`：分层目录段与 `<叶段>.md` 的 base；协议文件随
+/// 入口同级，不走本目录）——本文件是它的唯一派生点。
 pub fn directory(root: &Path) -> PathBuf {
     archi_models_dir(root)
 }
 
-/// 语言 → 生成物种类（分派单点；MUST NOT 让调用方各自 match 语言再拼
+/// 语言 → 协议默认地址的种类（分派单点；MUST NOT 让调用方各自 match 语言再拼
 /// [`GeneratedKind`]）。
 ///
-/// **输入是入口的扩展名**。`Unknown` → `None`（该入口派生不出生成物种类）：显式 `entry`
-/// 若指向 `.md` 一类非源文件，取数面本就零符号、渲染侧也无形态可承接——静默按 Rust 渲染
-/// 会让「入口写错了」变成「生成物看着正常」，那是比少一份生成物更坏的静默失败。
+/// **输入是入口的扩展名**。`Unknown` → `None`（该入口派生不出协议地址）：显式 `entry`
+/// 若指向 `.md` 一类非源文件，取数面本就零符号、协议地址也无形态可承接——静默按 Rust 派生
+/// 会让「入口写错了」变成「协议地址看着正常」，那是比缺一份协议更坏的静默失败。
 pub fn generated_kind(language: Language) -> Option<GeneratedKind> {
     match language {
         Language::TypeScript => Some(GeneratedKind::TypeScript),
@@ -326,7 +328,7 @@ pub fn generated_kind(language: Language) -> Option<GeneratedKind> {
     }
 }
 
-/// 生成物的 repo 相对落点（`<入口目录>/<入口主干>.i.<ext>`）——落点派生的**唯一实现**。
+/// 协议默认地址的 repo 相对落点（`<入口目录>/<入口主干>.i.<ext>`）——落点派生的**唯一实现**。
 ///
 /// 入参是**入口**而非元素根：落点是入口的单值函数（无入口即无路径可派生）。`<入口主干>`
 /// = 文件名最后一次 `.` 之前的部分（无 `.` 或主干为空 → 整个文件名，MUST NOT 丢文件名）。
@@ -348,10 +350,6 @@ pub(crate) fn generated_rel(entry: &str, kind: GeneratedKind) -> Option<String> 
     })
 }
 
-/// 文件名是否**形如生成物**——谓词本体在 [`crate::scan::is_generated_file_name`]
-/// （scan 的源文件枚举与孤儿扫描共用同一命名判据，避免两处各写一份后缀清单）。
-pub(crate) use crate::scan::is_generated_file_name;
-
 /// FQN 叶段（最后一个点分段）——契约资产文件名的主干。
 ///
 /// 祖先链已由目录镜像（[`dir_segments`]），文件名再带全 FQN 会把同一段前缀在路径里
@@ -363,8 +361,8 @@ pub fn leaf_name(fqn: &str) -> &str {
 
 /// 文档（资产①）路径：`<archi_models_dir>/<分层目录段…>/<叶段>.md`。
 ///
-/// **落点恒由 FQN 派生，与 `api` 状态、模型 `doc` 字段都无关**——`declared` 与 `none`
-/// 元素共用这一条派生（`doc` 是零判据读者的呈现事实，不进派生面）。
+/// **落点恒由 FQN 派生，与 `api` 三态、模型 `doc` 字段都无关**——省略 / `none` / 路径
+/// 三态共用这一条派生（`doc` 是零判据读者的呈现事实，不进派生面）。
 ///
 /// FQN 形态非法（空 / 含路径分隔符 / `.` 或 `..` 段 / 绝对前缀）→ `None`：FQN 同时
 /// 充当**分层目录段与文件名锚**，放行即让下层的 `is_file()` 探测与工具 crate 的写盘
@@ -376,72 +374,50 @@ pub fn contract_path(root: &Path, fqn: &str) -> Option<PathBuf> {
     Some(dir_of(root, fqn).join(format!("{}.md", leaf_name(fqn))))
 }
 
-/// 接口（资产②）路径：与文档同目录的 `<叶段>.schema.json`（形态判据同
-/// [`contract_path`]）。**它是手写真相，不是生成物**。
-pub fn schema_path(root: &Path, fqn: &str) -> Option<PathBuf> {
-    if !is_fqn(fqn) {
-        return None;
-    }
-    Some(dir_of(root, fqn).join(format!("{}{SCHEMA_FILE_SUFFIX}", leaf_name(fqn))))
-}
-
-/// 接口定义文件的 repo 相对路径（`<archi_models_rel_dir>/<分层目录段…>/<叶段>.schema.json`）
-/// ——错误文案与报告里的「文件」口径（`validate_schema` 无 root 入参，用它代替）。
-pub fn schema_rel(fqn: &str) -> Option<String> {
-    if !is_fqn(fqn) {
-        return None;
-    }
-    let mut segments = dir_segments(fqn).unwrap_or_default();
-    segments.push(format!("{}{SCHEMA_FILE_SUFFIX}", leaf_name(fqn)));
-    Some(format!(
-        "{}/{}",
-        foundation::layout::archi_models_rel_dir(),
-        segments.join("/")
-    ))
-}
-
-/// 接口文件名主干（剥 `.schema.json` 的**唯一**后缀切分点；非该后缀 → `None`）。
-fn schema_stem(file_name: &str) -> Option<&str> {
-    file_name.strip_suffix(SCHEMA_FILE_SUFFIX)
-}
-
-/// 接口文件相对路径（**相对 `<archi_models_dir>`**）→ 元素 FQN 的**唯一**反查：
-/// 分层目录段 + 文件主干（叶段）以 `.` 连接。
+/// 协议地址（**repo 相对 POSIX**）：`api` 三态的单值函数。
 ///
-/// 反查必须看**整条相对路径**——文件名只剩叶段，单看文件名分不清 `Backend.Core.Agent`
-/// 与 `Desktop.Components.Agent`。主干带点（旧式 `<FQN>.schema.json`）、缺后缀、空段、
-/// `..` / 绝对前缀一律 `None`：那不是派生落点，拒绝即让写闸不把非规范位置的文件当接口。
+/// 三态口径（与 [`ENTRY_NONE`] 同一纪律：先比原文再归一）：
+/// - `api = "none"` ⇒ 无协议地址（零收录、零判据）；
+/// - `api = 显式路径` ⇒ 归一后的该路径（形态非法 / 非源文件 ⇒ `None`）；
+/// - `api` 省略 ⇒ 由 `entry` 派生：`<入口目录>/<入口主干>.i.<ext>`（[`generated_rel`]）；
+///   `entry` 缺失 / `"none"` / 形态非法 ⇒ 派生不出 ⇒ `None`（静默，D24）。
 ///
-/// 消费面两处：写闸（`write` / `edit` 落盘前从路径反查 FQN）与
-/// [`super::reexport_target`]（跨元素 `$ref` 的文件部分反查目标元素）。MUST NOT 出现
-/// 第二份后缀切分。
-pub fn schema_fqn(relative: &Path) -> Option<String> {
-    let mut segments: Vec<&str> = Vec::new();
-    for component in relative.components() {
-        match component {
-            Component::Normal(segment) => segments.push(segment.to_str()?),
-            _ => return None,
+/// 纯字符串运算、零读盘：**在不在盘**是调用方的事（`api_path` 的投影口径「在盘才给串」）。
+pub(crate) fn api_address_of(api: Option<&str>, entry: Option<&str>) -> Option<String> {
+    if let Some(declared) = api {
+        if declared == ENTRY_NONE {
+            return None;
         }
+        let normalized = checked_root(declared)?;
+        return crate::scan::is_source_file(&normalized).then_some(normalized);
     }
-    let file = segments.pop()?;
-    let stem = schema_stem(file)?;
-    if stem.contains('.') {
+    let declared = entry?;
+    if declared == ENTRY_NONE {
         return None;
     }
-    segments.push(stem);
-    let fqn = segments.join(".");
-    is_fqn(&fqn).then_some(fqn)
+    let normalized = checked_root(declared)?;
+    if !crate::scan::is_source_file(&normalized) {
+        return None;
+    }
+    generated_rel(&normalized, generated_kind(language_of(&normalized))?)
 }
 
-/// 元素生成物路径（绝对）：[`generated_rel`] 的 `root` 锚定形态。
+/// 元素的协议地址（repo 相对 POSIX）：[`api_address_of`] 的 `ArchiElement` 包装。
 ///
-/// 落点派生只在 [`generated_rel`] 一处（`#[path]` 的值即该结果的文件名，零 `../`）；
-/// 形态非法 → `None`（同 [`checked_root`] 的判据，见模块 doc 的安全边界）。
-pub fn generated_path(root: &Path, entry: &str, kind: GeneratedKind) -> Option<PathBuf> {
-    Some(root.join(generated_rel(entry, kind)?))
+/// 协议地址是**模型字段的纯函数**——判据面 / 收录集 / 写面 / 投影都读它，
+/// MUST NOT 出现第二份「读 `api` / `entry` 求协议地址」的实现。
+pub fn api_rel(element: &ArchiElement) -> Option<String> {
+    api_address_of(element.api.as_deref(), element.entry.as_deref())
 }
 
-/// 入口解析的**检查面**：判据 / 投影 / `bootstrap` / `element_symbols` 的唯一入口——
+/// 元素协议文件的绝对路径：[`api_rel`] 的 `root` 锚定形态。
+///
+/// 形态非法 / 派生不出 ⇒ `None`（同 [`checked_root`] 的判据，见模块 doc 的安全边界）。
+pub fn api_path(root: &Path, element: &ArchiElement) -> Option<PathBuf> {
+    Some(root.join(api_rel(element)?))
+}
+
+/// 入口解析的**检查面**：判据 / 投影 / `element_symbols` 的唯一入口——
 /// 要求入口**在盘**。
 ///
 /// 与 [`generation_entry`]（生成面）共用 [`resolve`] 的同一条链（三态判定与形态派生零
@@ -450,8 +426,8 @@ pub fn entry_state(root: &Path, element: &ArchiElement) -> EntryState {
     resolve(root, element, true)
 }
 
-/// 入口解析的**生成面**：生成物渲染的唯一入口——**声明即信任**（声明的入口跳过在盘
-/// 判据，契约先行的新模块因此获得生成物）。
+/// 入口解析的**派生面**：协议默认地址派生的唯一入口——**声明即信任**（声明的入口跳过在盘
+/// 判据，契约先行的新模块因此已有协议地址）。
 ///
 /// 与检查面的差别只有 `require_present`：MUST NOT 在此新增第二条派生规则。
 pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
@@ -465,7 +441,8 @@ pub fn generation_entry(root: &Path, element: &ArchiElement) -> EntryState {
 /// → `Resolved`。
 ///
 /// 落位（I4）与跨元素唯一（I8）**不在这里**：两者是装载期停摆判据
-/// （[`crate::graph::ModelGraph::diagnostics`]），检查期根本看不到那样的图。
+/// （[`crate::graph::ModelGraph::diagnostics`]，其中 I4 以 `path` 非空为前置——`path` 空
+/// 的元素不判落位、归漂移面 `noPath` / `apiWithoutPath` warn）。
 fn resolve(root: &Path, element: &ArchiElement, require_present: bool) -> EntryState {
     let Some(declared) = element.entry.as_deref() else {
         return EntryState::Absent(EntryAbsence::Undeclared);
@@ -653,62 +630,6 @@ fn relative_path(from_dir: &str, to_file: &str) -> String {
     out
 }
 
-/// 跨文件 `$ref` 的相对前缀：由两侧**分层目录段**逐段求相对路径（同目录 → `./`、
-/// 向上一层 → `../`、向下一层 → `./<段>/`），返回串以 `/` 收尾（`$ref` 的值即
-/// `<前缀><目标叶段>.schema.json#/$defs/<name>`）。MUST NOT 手算层数。
-pub fn ref_relative(from_fqn: &str, to_fqn: &str) -> String {
-    let from = dir_segments(from_fqn).unwrap_or_default();
-    let to = dir_segments(to_fqn).unwrap_or_default();
-    let common = from
-        .iter()
-        .zip(to.iter())
-        .take_while(|(left, right)| left == right)
-        .count();
-    let up = "../".repeat(from.len() - common);
-    let down: String = to[common..]
-        .iter()
-        .map(|segment| format!("{segment}/"))
-        .collect();
-    match (up.is_empty(), down.is_empty()) {
-        (true, true) => "./".to_owned(),
-        (true, false) => format!("./{down}"),
-        (false, _) => format!("{up}{down}"),
-    }
-}
-
-/// 跨文件 `$ref` 的文件部分 → 目标元素 FQN：以本元素的**分层目录**为起点解相对路径
-/// （`.` 原地、`..` 上溯一层、其余段下沉），文件主干即目标叶段。
-///
-/// 反查必须带本元素 FQN——文件名只剩叶段，单看串已不知道它属于哪条祖先链。解析结果
-/// 仍过 [`is_fqn`]：越出契约根（`..` 多于层数）、空段、带点的段（旧式 `<FQN>` 文件名或
-/// 任意前缀残片）一律 `None`。前缀**是否逐字等于** [`ref_relative`] 的产物由校验侧比对
-/// （本函数只解路径，不做规范形判定）。
-pub fn ref_target(from_fqn: &str, file: &str) -> Option<String> {
-    let stem = schema_stem(file)?;
-    let mut segments = dir_segments(from_fqn)?;
-    let mut parts = stem.split('/').peekable();
-    while let Some(part) = parts.next() {
-        if parts.peek().is_none() {
-            if part.is_empty() || part.contains('.') {
-                return None;
-            }
-            segments.push(part.to_owned());
-        } else {
-            match part {
-                "" => return None,
-                "." => {}
-                ".." => {
-                    segments.pop()?;
-                }
-                _ if part.contains('.') => return None,
-                _ => segments.push(part.to_owned()),
-            }
-        }
-    }
-    let fqn = segments.join(".");
-    is_fqn(&fqn).then_some(fqn)
-}
-
 /// 按扩展名判语言（取数器分派的唯一判据；其余 `Unknown`——不猜测）。
 pub fn language_of(file: &str) -> Language {
     let extension = file.rsplit_once('.').map(|(_, tail)| tail).unwrap_or("");
@@ -784,7 +705,7 @@ pub(crate) struct EntryConflict {
 /// 全部经 [`checked_root`]，MUST NOT 出现第二份 trim / 前缀比较。
 ///
 /// 六条口径各有一个反例（都在下面这一段的形状里，零分支森林）：
-/// - 非法形态（`checked_root` 为 `None`）跳过——派生不出入口，既不产生成物也不产歧义；
+/// - 非法形态（`checked_root` 为 `None`）跳过——派生不出入口，既不产协议地址也不产歧义；
 /// - 同元素重复声明同一条 `path` 不报——`BTreeSet` 按 FQN 去重 ⇒ 集合大小仍是 1；
 /// - 前缀嵌套（`a` 与 `a/b`）不报——只判全等，零前缀比较（合法父子形态由最长前缀裁决）；
 /// - 同根但两侧声明不同 `entry` 仍报——判据**不读** `entry`（归属坏了下游判不出模块）；
@@ -847,6 +768,36 @@ where
             .entry(normalized)
             .or_default()
             .insert(fqn.to_owned());
+    }
+    grouped
+        .into_iter()
+        .filter(|(_, fqns)| fqns.len() >= 2)
+        .map(|(entry, fqns)| EntryConflict {
+            entry,
+            fqns: fqns.into_iter().collect(),
+        })
+        .collect()
+}
+
+/// 跨元素协议地址唯一判据（**唯一实现**，I9）：两个元素的协议地址（显式 `api` 与
+/// `entry` 派生同判）归一后同值即一处冲突。
+///
+/// 入参泛化到「FQN + `api` + `entry`」的迭代器——装载期持模型、写面持已装载模型，两侧
+/// 各投影一行即得。跳过口径与 [`api_rel`] 同源：`api = "none"` / 派生不出 ⇒ 无地址 ⇒
+/// 不入组。
+///
+/// **I9 不能被 I7 / I8 覆盖**：两元素 `path` 不相交、`entry` 不同，却写同一个显式 `api`
+/// （或一方显式、一方由 `entry` 派生出同一地址）⇒ I4 / I7 / I8 全过，只有本条抓得住。
+pub(crate) fn duplicate_api<'a, I>(elements: I) -> Vec<EntryConflict>
+where
+    I: IntoIterator<Item = (&'a str, Option<&'a str>, Option<&'a str>)>,
+{
+    let mut grouped: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (fqn, api, entry) in elements {
+        let Some(address) = api_address_of(api, entry) else {
+            continue;
+        };
+        grouped.entry(address).or_default().insert(fqn.to_owned());
     }
     grouped
         .into_iter()

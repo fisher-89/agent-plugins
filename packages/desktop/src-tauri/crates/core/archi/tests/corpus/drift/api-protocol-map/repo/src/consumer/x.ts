@@ -1,3 +1,3 @@
-import { WidgetProtocol } from "../mod/mod";
+import { widget } from "../mod/mod";
 
-export const consumer: WidgetProtocol = null as unknown as WidgetProtocol;
+export const consumer = widget;

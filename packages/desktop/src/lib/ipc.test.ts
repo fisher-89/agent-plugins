@@ -1647,16 +1647,15 @@ describe('ipc archi_drift：三表表项形态与无状态残留', () => {
 });
 
 // ---------------------------------------------------------------------------
-// `archi_api_check` 命令面：四键 DTO（`enabled` 随「接口面未启用」态退役）
+// `archi_api_check` 命令面：三键 DTO（两列 + meta；`enabled` 与旧三列退役）
 // ---------------------------------------------------------------------------
 
-/** 四键 `ArchiApiCheck` 夹具（三列各一条；零 `enabled`）。 */
+/** 三键 `ArchiApiCheck` 夹具（两列各一条；零 `enabled` / 零 `mismatched` / 零 `missing`）。 */
 function apiCheck(): Record<string, unknown> {
   return {
     meta: { toolVersion: '0.7.36', commonDigest: `sha256:${'c'.repeat(64)}` },
-    mismatched: ['crates/core/archi/src/lib.i.rs'],
+    unformatted: ['crates/core/archi/src/lib.i.rs'],
     orphaned: ['crates/core/archi/src/lib.i.ts'],
-    missing: ['crates/core/archi/src/lib.schema.json'],
   };
 }
 
@@ -1696,12 +1695,12 @@ function generatedSource(relative: string): string {
 }
 
 describe('ipc archi_api_check：四键 DTO', () => {
-  it('四键夹具 → safeParse 成功且键集恰 [meta, mismatched, orphaned, missing]', () => {
+  it('三键夹具 → safeParse 成功且键集恰 [meta, unformatted, orphaned]', () => {
     const fixture = apiCheck();
 
     expect(parsesApiCheck(fixture)).toBe(true);
-    expect(Object.keys(fixture)).toEqual(['meta', 'mismatched', 'orphaned', 'missing']);
-    expect(Object.keys(fixture)).toHaveLength(4);
+    expect(Object.keys(fixture)).toEqual(['meta', 'unformatted', 'orphaned']);
+    expect(Object.keys(fixture)).toHaveLength(3);
   });
 
   it('enabled 旧报文 → parse 失败（strictObject 拒绝多余键，旧态不得复活）', () => {
@@ -1734,20 +1733,20 @@ describe('ipc archi_api_check：四键 DTO', () => {
     expect(Reflect.get(channelArgs, 'archiApiCheck')).toEqual({});
   });
 
-  it('缺 meta / meta 多一键 / 三列给非字符串项 → parse 失败（strictObject 深层生效）', () => {
-    const [meta, mismatched] = [apiCheck().meta, apiCheck().mismatched];
-    expect(parsesApiCheck({ mismatched, orphaned: [], missing: [] })).toBe(false);
+  it('缺 meta / meta 多一键 / 两列给非字符串项 → parse 失败（strictObject 深层生效）', () => {
+    const [meta, unformatted] = [apiCheck().meta, apiCheck().unformatted];
+    expect(parsesApiCheck({ unformatted, orphaned: [] })).toBe(false);
     expect(parsesApiCheck({ ...apiCheck(), meta: { ...(meta as object), extra: 1 } })).toBe(false);
-    expect(parsesApiCheck({ ...apiCheck(), mismatched: [42] })).toBe(false);
+    expect(parsesApiCheck({ ...apiCheck(), unformatted: [42] })).toBe(false);
   });
 
-  it('三列边界：空数组 / 单元素 / 千条 / 特殊字符路径均纯透传', () => {
-    expect(parsesApiCheck({ ...apiCheck(), mismatched: [], orphaned: [], missing: [] })).toBe(true);
-    expect(parsesApiCheck({ ...apiCheck(), missing: ['行\n列\0🎯.i.rs'] })).toBe(true);
+  it('两列边界：空数组 / 单元素 / 千条 / 特殊字符路径均纯透传', () => {
+    expect(parsesApiCheck({ ...apiCheck(), unformatted: [], orphaned: [] })).toBe(true);
+    expect(parsesApiCheck({ ...apiCheck(), orphaned: ['行\n列\0🎯.i.rs'] })).toBe(true);
     expect(
       parsesApiCheck({
         ...apiCheck(),
-        mismatched: Array.from({ length: 1000 }, (_, index) => `m${index}.i.rs`),
+        unformatted: Array.from({ length: 1000 }, (_, index) => `m${index}.i.rs`),
       }),
     ).toBe(true);
   });
@@ -1857,7 +1856,7 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
     ]);
     const structural = zodLiteralsOf(source, 'ArchiDiagnosticKind');
     expect(structural).toHaveLength(11);
-    expect(structural.slice(9)).toEqual(['entryOutsidePath', 'duplicatePath']);
+    expect(structural.slice(9)).toEqual(['outsidePath', 'duplicatePath']);
     expect(source).not.toContain('"domain"');
     expect(source).not.toContain('"ambiguous"');
   });
@@ -1965,5 +1964,30 @@ describe('ipc archi_drift：suppressed 五键换面（本变更）', () => {
       suppressed[0] = { ...suppressed[0], [key]: value };
       expect(parsesReport(report), `旧字段 ${key} 出现在 suppressed 条目 ⇒ parse 失败`).toBe(false);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 本变更：键遍历面零改动自动含 `archiApiFormat` 与旧线词零命中
+// ---------------------------------------------------------------------------
+
+describe('ipc 协议面键遍历与诊断线词（本变更）', () => {
+  it('应让键遍历自动包含 archiApiFormat 且旧命令零命中', () => {
+    expect(Object.keys(commands)).toContain('archiApiFormat');
+    expect(Object.keys(ipc)).toContain('archiApiFormat');
+    expect(Object.keys(commands)).not.toContain('archiApiGenerate');
+    expect(Object.keys(ipc)).not.toContain('archiApiGenerate');
+    const source = readFileSync(resolve(process.cwd(), 'src/lib/ipc.ts'), 'utf8');
+    expect(source).not.toContain('archiApiGenerate');
+    expect(source).not.toContain('archi_api_generate');
+  });
+
+  it('应让诊断线词 outsidePath / duplicatePath 在产物在场且旧线词 entryOutsidePath 零命中', () => {
+    const zod = generatedSource('src/types/generated/bindings.zod.ts');
+    expect(zod).toContain('outsidePath');
+    expect(zod).toContain('duplicatePath');
+    expect(zod).not.toContain('entryOutsidePath');
+    const ts = generatedSource('src/types/generated/bindings.ts');
+    expect(ts).not.toContain('entryOutsidePath');
   });
 });

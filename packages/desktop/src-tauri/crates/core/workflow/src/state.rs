@@ -348,8 +348,8 @@ pub enum StepNode {
     /// `FeedbackLoop` = implement 相位定向反馈边、`Terminal` = initialize 相位
     /// 单发终态，零进程）
     ArchiCheck,
-    /// 契约生成步（确定性渲染 + 写盘；`dev-design` 相位在 evaluator 之前机械生成
-    /// 一轮，失败走定向反馈边。尾部追加——bincode 下标纪律）
+    /// 协议格式整理步（按 TOML 收录集刷规则管道 + 写盘；`dev-design` 相位在 evaluator
+    /// 之前整理一轮，失败走定向反馈边。尾部追加——bincode 下标纪律）
     ApiGenerate,
 }
 
@@ -601,7 +601,7 @@ pub enum RunStepKind {
     Finalize,
     /// archi-check 门禁工具步（架构漂移判定；尾部追加——bincode 下标纪律）
     ArchiCheck,
-    /// 契约生成步（dev-design 相位确定性生成一轮；尾部追加——bincode 下标纪律）
+    /// 协议格式整理步（dev-design 相位整理一轮；尾部追加——bincode 下标纪律）
     ApiGenerate,
 }
 

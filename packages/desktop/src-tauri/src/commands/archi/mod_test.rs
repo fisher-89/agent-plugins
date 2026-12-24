@@ -16,7 +16,7 @@ use tauri::{App, Manager, State};
 use workflow::state::{ChangeStateRecord, ChangeStatus};
 
 use super::{
-    archi_api_check, archi_api_check_inner, archi_api_generate, archi_api_generate_inner,
+    archi_api_check, archi_api_check_inner, archi_api_format, archi_api_format_inner,
     archi_change_summary_inner, archi_drift, archi_drift_inner, archi_file_tree,
     archi_file_tree_inner, archi_graph, archi_graph_inner, archi_module, archi_module_inner,
     check_root,
@@ -246,7 +246,7 @@ fn change_summary包装与inner一致() {
 // ---------------------------------------------------------------------------
 
 /// 异常：root 为 `""` / 空白 / 指向文件 / 不存在 → 七命令（含 `archi_api_check` /
-/// `archi_api_generate` 及其 `*_inner`）一律 `Err`，且不触达投影
+/// `archi_api_format` 及其 `*_inner`）一律 `Err`，且不触达投影
 /// （写命令零写入）。`archi_drift` / `archi_file_tree` / 三新命令的校验均前置，故
 /// `Err` 时零 vcs 零枚举零比对零装载零写盘。
 #[tokio::test]
@@ -299,12 +299,12 @@ async fn 七命令root校验四形态一律err() {
             "archi_api_check_inner root 非法应 Err"
         );
         assert!(
-            archi_api_generate(rendering.clone()).is_err(),
-            "archi_api_generate root 非法应 Err（校验前置，零写盘）"
+            archi_api_format(rendering.clone()).is_err(),
+            "archi_api_format root 非法应 Err（校验前置，零写盘）"
         );
         assert!(
-            archi_api_generate_inner(root).is_err(),
-            "archi_api_generate_inner root 非法应 Err"
+            archi_api_format_inner(root).is_err(),
+            "archi_api_format_inner root 非法应 Err"
         );
     }
 
@@ -1090,53 +1090,34 @@ fn write_contract(root: &Path, fqn: &str, content: &str) {
     fs::write(&path, content).expect("写契约失败");
 }
 
-/// 落一份接口定义（`<archi_models_dir>/<Domain>/<叶段>.schema.json`；判据面的唯一凭据）。
-fn write_schema(root: &Path, fqn: &str, content: &str) {
-    let relative = archi::api::paths::schema_path(root, fqn).expect("合法 FQN");
-    let relative = relative
-        .strip_prefix(root)
-        .expect("repo 相对路径")
-        .to_string_lossy()
-        .replace('\\', "/");
-    let path = root.join(&relative);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("建接口目录失败");
-    }
-    fs::write(&path, content).expect("写接口定义失败");
+/// 一份最小合法协议（留白形态：空 `pub trait Ops {}`）。
+fn minimal_protocol() -> String {
+    "pub trait Ops {}
+"
+    .to_owned()
 }
 
-/// 一份最小合法接口定义（空留白形态 + 指定 `properties` 片段）。
-fn minimal_schema(fqn: &str, properties: &str) -> String {
-    format!(
-        "{{\"$id\": \"{fqn}.schema.json\", \"title\": \"{fqn}\", \"$defs\": {{}}, \"properties\": {properties}}}\n"
-    )
-}
-
-/// 正向（AC-10 / AC-13）：元素 + 契约 md 在案 → `archi_module_inner` 出参 `api.status`
-/// 为 `declared`、三路径均 `Some` 且 repo 相对 POSIX；序列化文本含 `"api"` 并列键。
+/// 正向（AC-10 / AC-13）：元素 + 文档 + 在盘协议 → `archi_module_inner` 出参 `api` 的
+/// 两字段（`contractPath` / `apiPath`）均 `Some` 且 repo 相对 POSIX；序列化文本含 `"api"`
+/// 并列键；`doc` 由 `api.contractPath` 承担。
 #[test]
 fn archi_module出参含api并列字段() {
     let temp = healthy("module-api-field");
-    // 追加一个带 `path` 的元素（三路径全 `Some` 的形态；`CORE` 内元素 path 为空）
+    // 追加一个带 `path` 的元素（两路径全 `Some` 的形态；`CORE` 内元素 path 为空）
     temp.write_model(
         "02-shop.toml",
         "[element.\"App.Shop\"]\nkind = \"module\"\nentry = \"src/shop/src/lib.rs\"\npath = [\"./src/shop/\"]\n",
     );
     let fqn = "App.Shop";
     write_contract(temp.path(), fqn, &format!("# {fqn}\n\n## 职能\n\n正文。\n"));
-    write_schema(temp.path(), fqn, &minimal_schema(fqn, "{}"));
-    // 生成物路径是**入口**的函数：入口落盘后三路径才全 `Some`
     temp.write("src/shop/src/lib.rs", "pub fn f() {}\n");
+    // 协议落**入口派生的地址**（`<入口目录>/<入口主干>.i.<ext>`）
+    temp.write("src/shop/src/lib.i.rs", &minimal_protocol());
 
     let detail = archi_module_inner(temp.path(), fqn).expect("archi_module_inner 应 Ok");
-    assert_eq!(
-        serde_json::to_value(&detail.detail.api).expect("序列化成功")["status"],
-        serde_json::json!("declared"),
-        "接口文件在案 → status = declared"
-    );
     let value = serde_json::to_value(&detail).expect("序列化成功");
     let api = &value["detail"]["api"];
-    for key in ["contractPath", "schemaPath", "generatedPath"] {
+    for key in ["contractPath", "apiPath"] {
         let text = api[key]
             .as_str()
             .unwrap_or_else(|| panic!("{key} 应为字符串：{api:?}"));
@@ -1144,31 +1125,29 @@ fn archi_module出参含api并列字段() {
         assert!(!text.contains('\\'), "{key} 为 POSIX 分隔：{text}");
     }
     assert!(
+        api.get("status").is_none(),
+        "`status` 已随 `ApiStatus` 退役：{api:?}"
+    );
+    assert!(
         value["detail"].get("api").is_some(),
         "页 `detail` 段含 api 并列键"
     );
-    // `doc` 消位由 `api.contractPath` 承担：declared 元素 `doc` 恒 null，且出参无 `docs` 数组
     assert_eq!(
         value["detail"]["doc"],
         serde_json::json!(null),
-        "declared 元素 doc 为 null"
+        "文档路径由 `api.contractPath` 承担，`doc` 恒 null"
     );
     assert!(value.get("docs").is_none(), "`docs` 位次已退役");
 }
 
-/// 边界（AC-10）：元素存在但无 md → `status = none` 且三路径全 `null`（零配置、可枚举
-/// 「有契约 / 无契约」）。
+/// 边界（AC-10）：元素存在但文档与协议皆不在盘 → 两字段全 `null`（零配置、可枚举
+/// 「有协议 / 无协议」）。
 #[test]
 fn archi_module无契约三路径null() {
     let temp = healthy("module-api-none");
     let detail = archi_module_inner(temp.path(), "App.Auth").expect("archi_module_inner 应 Ok");
     let value = serde_json::to_value(&detail).expect("序列化成功");
-    assert_eq!(
-        value["detail"]["api"]["status"],
-        serde_json::json!("none"),
-        "无 md → status = none"
-    );
-    for key in ["contractPath", "schemaPath", "generatedPath"] {
+    for key in ["contractPath", "apiPath"] {
         assert_eq!(
             value["detail"]["api"][key],
             serde_json::json!(null),
@@ -1183,14 +1162,8 @@ fn archi_module无契约三路径null() {
 fn archi_module容器元素零契约() {
     let temp = healthy("module-api-container");
     let detail = archi_module_inner(temp.path(), "App").expect("容器元素应 Ok");
-    assert_eq!(
-        detail.detail.api.status,
-        archi::dto::ApiStatus::None,
-        "容器元素天然无契约"
-    );
     assert!(detail.detail.api.contract_path.is_none());
-    assert!(detail.detail.api.schema_path.is_none());
-    assert!(detail.detail.api.generated_path.is_none());
+    assert!(detail.detail.api.api_path.is_none());
 }
 
 /// 边界（AC-1 / D12）：命令层零领域规则——两新命令只调 core 的单点出口（`artifact_check`
@@ -1201,12 +1174,14 @@ fn 命令层零领域规则() {
     // 归一化行尾：判据是源码结构而非检出行尾（CRLF 检出下同一判据不误红）
     let source = include_str!("mod.rs").replace("\r\n", "\n");
     assert_eq!(
-        source.matches("archi::api::artifact_check(").count(),
+        source
+            .matches("archi::api::format::artifact_check(")
+            .count(),
         1,
         "检查命令只调 `artifact_check`（DTO 投影单点在 core）"
     );
     assert_eq!(
-        source.matches("archi::workspace_render(").count(),
+        source.matches("archi::api::format::plans(").count(),
         1,
         "生成命令只调 `workspace_render`（应生成集单点在 core）"
     );
@@ -1260,7 +1235,7 @@ fn 命令层零领域规则() {
     assert_eq!(
         sync_commands.len(),
         9,
-        "七条 *_inner 与 archi_module / archi_api_generate 各一件（实际：{sync_commands:?}）"
+        "七条 *_inner 与 archi_module / archi_api_format 各一件（实际：{sync_commands:?}）"
     );
     let async_commands: Vec<&str> = source
         .lines()
@@ -1317,7 +1292,7 @@ fn 命令层零领域规则() {
         ("archi_graph", "架构图任务失败: {error}"),
         ("archi_drift", "漂移检查任务失败: {error}"),
         ("archi_file_tree", "文件树任务失败: {error}"),
-        ("archi_api_check", "契约检查任务失败: {error}"),
+        ("archi_api_check", "协议检查任务失败: {error}"),
     ] {
         let body = async_body_of(wrapper);
         assert_eq!(
@@ -1409,9 +1384,9 @@ fn archi_module_root异常文案零契约词汇() {
     }
 }
 
-/// 正向（AC-13，两命令交叉）：试点形态（元素 + 入口 + 契约 md，且签名与代码一致）下
-/// `archi_module` 报 `declared`，同输入 `archi_drift` 的 `api_findings` 为空
-/// （该元素十判据零命中）。
+/// 正向（AC-1 / AC-10 试点复测）：`archi_module` 出参 `api.apiPath` 有值（协议在盘），
+/// 且同一元素在 `archi_drift` 上协议判据零命中——接线（`#[path] mod api_gen;`）+ 见证
+/// （`impl Ops for ()`）+ 声明齐备（op 与类型都在协议里、实现导出齐备）。
 #[test]
 fn archi_module试点declared且同输入判据零命中() {
     let temp = TempDir::new("module-api-pilot");
@@ -1427,46 +1402,36 @@ fn archi_module试点declared且同输入判据零命中() {
             "path = [\"crates/core/archi/\"]\n",
         ),
     );
-    // 真实试点形态（D44 的两处取数面结构前提）：`file_stem` 的实现在生成物
-    // `crates/core/archi.i.rs` 内，入口经 `#[path = "../../archi.i.rs"] mod api_gen;` +
-    // `pub use api_gen::*;` 让它进符号集并升为 `External`——缺任一条则 `$defs` 的
-    // `LocalArchiCheck` 与 op `file_stem` 都会报 `apiMissing`（基线由 13 变 14）
+    // 入口接线 + 实现导出（`pub fn file_stem`）；协议在入口同级
     temp.write(
         "crates/core/archi/src/lib.rs",
-        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
+        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\npub fn file_stem(timestamp: &str) -> String {\n    timestamp.to_owned()\n}\n",
     );
     temp.write(
-        "crates/core/archi.i.rs",
-        "pub struct LocalArchiCheck;\n\nimpl LocalArchiCheck {\n    pub fn file_stem(timestamp: &str) -> String {\n        timestamp.to_owned()\n    }\n}\n",
+        "crates/core/archi/src/lib.i.rs",
+        concat!(
+            "pub trait Ops {\n",
+            "    fn file_stem(timestamp: &str) -> String;\n",
+            "}\n\n",
+            "pub struct LocalArchiCheck;\n\n",
+            "impl Ops for () {\n",
+            "    fn file_stem(timestamp: &str) -> String {\n",
+            "        super::file_stem(timestamp)\n",
+            "    }\n",
+            "}\n",
+        ),
     );
     write_contract(
         temp.path(),
         fqn,
         &format!("# {fqn}\n\n## 职能\n\n门禁执行体。\n"),
     );
-    write_schema(
-        temp.path(),
-        fqn,
-        &format!(
-            "{{\"$id\": \"{fqn}.schema.json\", \"title\": \"{fqn}\", \"$defs\": {{\"LocalArchiCheck\": \
-             {{\"type\": \"object\", \"properties\": {{}}}}}}, \"properties\": {{\"file_stem\": \
-             {{\"x-function\": {{\"owner\": \"LocalArchiCheck\", \"params\": [{{\"name\": \"timestamp\", \
-             \"schema\": {{\"type\": \"string\"}}}}], \"returns\": {{\"type\": \"string\"}}}}}}, \
-             \"LocalArchiCheck\": {{\"$ref\": \"#/$defs/LocalArchiCheck\"}}}}}}\n"
-        ),
-    );
 
     let detail = archi_module_inner(temp.path(), fqn).expect("archi_module_inner 应 Ok");
-    assert_eq!(
-        detail.detail.api.status,
-        archi::dto::ApiStatus::Declared,
-        "试点 declared"
-    );
     assert!(detail.detail.api.contract_path.is_some());
-    assert!(detail.detail.api.schema_path.is_some());
     assert!(
-        detail.detail.api.generated_path.is_some(),
-        "有 path 即有生成物路径"
+        detail.detail.api.api_path.is_some(),
+        "有可派生地址且在盘即给协议路径"
     );
 
     let report = archi_drift_inner(temp.path()).expect("判定应成功");
@@ -1477,7 +1442,7 @@ fn archi_module试点declared且同输入判据零命中() {
         .collect();
     assert!(
         api_findings.is_empty(),
-        "试点元素十判据零命中：{:?}",
+        "试点元素协议判据零命中：{:?}",
         api_findings
             .iter()
             .map(|finding| (finding.kind.as_str(), finding.message.as_str()))
@@ -1647,7 +1612,7 @@ async fn 停摆面重复根与入口越界沿用既有错误形态() {
                 "[element.\"App.Auth\"]\nkind = \"module\"\npath = [\"./src/auth/\"]\n",
                 "entry = \"crates/billing/src/lib.rs\"\n",
             ),
-            "entryOutsidePath",
+            "outsidePath",
         ),
     ];
 
@@ -1840,33 +1805,19 @@ fn archi_file_tree命令层零领域规则() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：archi_api_check / archi_api_generate（第二条写命令）
+// 本变更：archi_api_check / archi_api_format（第二条写命令）
 // ---------------------------------------------------------------------------
 
 /// 文档语料（只写理由，零结构）。
 const API_DOC: &str = "# App.Api.Subject\n\n## 职能\n\n命令面语料。\n";
 
-/// 接口定义语料（1 op `file_stem` + 1 类型 `LocalGate`；手写真相 = 判据面的唯一凭据）。
-const API_SCHEMA: &str = r##"{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "App.Api.Subject.schema.json",
-  "title": "App.Api.Subject",
-  "$comment": "手写接口真相：本文件是接口的唯一凭据，不是生成物",
-  "$defs": {
-    "LocalGate": { "type": "object", "properties": {} }
-  },
-  "properties": {
-    "file_stem": {
-      "x-function": {
-        "owner": "LocalGate",
-        "params": [{ "name": "timestamp", "schema": { "type": "string" } }],
-        "returns": { "type": "string" }
-      }
-    },
-    "LocalGate": { "$ref": "#/$defs/LocalGate" }
-  }
-}
-"##;
+/// 协议语料（1 op `file_stem` + 1 类型 `LocalGate`；**无头注释块** ⇒ 未刷）。
+const API_PROTOCOL: &str = concat!(
+    "pub trait Ops {\n",
+    "    fn file_stem(timestamp: &str) -> String;\n",
+    "}\n\n",
+    "pub struct LocalGate;\n",
+);
 
 /// 契约面语料根：模型（`App` 容器 + `App.Api` 域 + 叶元素）+ 入口源文 + 契约 md。
 fn api_fixture(tag: &str) -> TempDir {
@@ -1886,10 +1837,7 @@ fn api_fixture(tag: &str) -> TempDir {
         "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
     );
     temp.write(".dev-team/architecture/models/App/Api/Subject.md", API_DOC);
-    temp.write(
-        ".dev-team/architecture/models/App/Api/Subject.schema.json",
-        API_SCHEMA,
-    );
+    temp.write("crates/api/subject/src/lib.i.rs", API_PROTOCOL);
     temp
 }
 
@@ -1905,13 +1853,13 @@ async fn api_check包装与inner逐字段一致() {
         "命令层零投影：包装与 inner 逐字段相等"
     );
     assert!(
-        !outer.missing.is_empty() || !outer.mismatched.is_empty(),
+        !outer.orphaned.is_empty() || !outer.unformatted.is_empty(),
         "未生成时应报缺口：{outer:?}"
     );
 }
 
-/// 正向（AC-13）：出参序列化键集恰四键（`meta` + 三列），`enabled` 随「接口面未启用」
-/// 态退役 ⇒ 零第五键；三列条目为 repo 相对 POSIX 串、`meta` 两键在位。
+/// 正向（AC-13）：出参序列化键集恰三键（`meta` + 两列），`enabled` 随「接口面未启用」
+/// 态退役 ⇒ 零第四键；两列条目为 repo 相对 POSIX 串、`meta` 两键在位。
 #[tokio::test]
 async fn api_check出参四键键集() {
     let temp = api_fixture("api-check-keys");
@@ -1925,18 +1873,17 @@ async fn api_check出参四键键集() {
         keys,
         vec![
             "meta".to_owned(),
-            "mismatched".to_owned(),
-            "missing".to_owned(),
             "orphaned".to_owned(),
+            "unformatted".to_owned(),
         ],
-        "四键键集（`enabled` 零命中）"
+        "三键键集（`enabled` 与旧三列零命中）"
     );
-    assert_eq!(object.len(), 4, "零第五键：{value}");
+    assert_eq!(object.len(), 3, "零第四键：{value}");
     assert!(
         !value.to_string().contains("enabled"),
         "出参零 enabled：{value}"
     );
-    for column in ["mismatched", "orphaned", "missing"] {
+    for column in ["unformatted", "orphaned"] {
         assert!(
             object[column]
                 .as_array()
@@ -1950,20 +1897,20 @@ async fn api_check出参四键键集() {
     );
 }
 
-/// 正向（AC-1 / AC-2）：`check` 后 `generate` → 两列与 `_inner` 逐字段相等；复检三列全空、
-/// 四键 DTO 键集不变；`written + unchanged` = 应生成份数；二次 generate 幂等。
+/// 正向（AC-1 / AC-2）：`check` 后 `format` → 两列与 `_inner` 逐字段相等；复检两列全空、
+/// 三键 DTO 键集不变；`written + unchanged` = 应写份数；二次 format 幂等。
 #[tokio::test]
 async fn api_generate写后复检三列全空() {
     let temp = api_fixture("api-generate");
     let before = archi_api_check(temp.root()).await.expect("检查应 Ok");
-    let expected_total = before.mismatched.len() + before.orphaned.len() + before.missing.len();
+    let expected_total = before.unformatted.len() + before.orphaned.len();
     assert!(expected_total > 0, "首轮应有差异：{before:?}");
 
     // 包装与 inner 各在一份等价语料上首轮驱动：写盘有副作用，同一棵树连调两次第二次
     // 必然全 `unchanged`，不能拿来做逐字段对拍
     let twin = api_fixture("api-generate-twin");
-    let outer = archi_api_generate(temp.root()).expect("生成应 Ok");
-    let inner = archi_api_generate_inner(twin.path()).expect("inner 应 Ok");
+    let outer = archi_api_format(temp.root()).expect("生成应 Ok");
+    let inner = archi_api_format_inner(twin.path()).expect("inner 应 Ok");
     assert_eq!(
         serde_json::to_value(&outer).expect("序列化"),
         serde_json::to_value(&inner).expect("序列化"),
@@ -1977,11 +1924,10 @@ async fn api_generate写后复检三列全空() {
     assert!(outer.unchanged.is_empty(), "首轮零 unchanged");
 
     let after = archi_api_check(temp.root()).await.expect("复检应 Ok");
-    assert!(after.mismatched.is_empty(), "复检零不符");
+    assert!(after.unformatted.is_empty(), "复检零未刷");
     assert!(after.orphaned.is_empty(), "复检零孤儿");
-    assert!(after.missing.is_empty(), "复检零缺失");
 
-    let again = archi_api_generate(temp.root()).expect("二次生成应 Ok");
+    let again = archi_api_format(temp.root()).expect("二次生成应 Ok");
     assert!(again.written.is_empty(), "二次生成零写入");
     assert_eq!(
         again.unchanged.len(),
@@ -1998,7 +1944,7 @@ async fn api_generate孤儿仍在盘() {
     let orphan = temp.path().join("crates/api/orphan.i.rs");
     let before = fs::read(&orphan).expect("读孤儿失败");
 
-    archi_api_generate(temp.root()).expect("生成应 Ok");
+    archi_api_format(temp.root()).expect("生成应 Ok");
     assert!(orphan.is_file(), "孤儿仍在盘");
     assert_eq!(
         fs::read(&orphan).expect("读孤儿失败"),
@@ -2035,7 +1981,7 @@ async fn 结构错模型两命令均err且零写盘() {
         check_error.contains("模型结构错"),
         "检查文案点名结构诊断：{check_error}"
     );
-    let generate_error = archi_api_generate(temp.root()).expect_err("生成应 Err");
+    let generate_error = archi_api_format(temp.root()).expect_err("生成应 Err");
     assert!(
         generate_error.contains("模型结构错"),
         "生成文案点名结构诊断：{generate_error}"
@@ -2063,17 +2009,17 @@ async fn 无契约目录check仍ok且generate可写() {
 
     let checked = archi_api_check(temp.root()).await.expect("无契约目录仍 Ok");
     assert!(
-        checked.missing.is_empty(),
+        checked.orphaned.is_empty(),
         "零契约 ⇒ 应生成集为空 ⇒ 缺口零份：{:?}",
-        checked.missing
+        checked.orphaned
     );
     assert!(
-        checked.orphaned.is_empty() && checked.mismatched.is_empty(),
+        checked.orphaned.is_empty() && checked.unformatted.is_empty(),
         "另两列同样空：{:?}",
         checked
     );
 
-    let generated = archi_api_generate(temp.root()).expect("生成应 Ok");
+    let generated = archi_api_format(temp.root()).expect("生成应 Ok");
     assert!(
         generated.written.is_empty() && generated.unchanged.is_empty(),
         "应生成集为空 ⇒ 两列皆空：{:?}",
@@ -2086,11 +2032,13 @@ async fn 无契约目录check仍ok且generate可写() {
 #[test]
 fn 写失败文案透传不称全或无() {
     let temp = api_fixture("api-write-failure");
-    // 唯一生成物落点被同名目录占位 ⇒ 该份 `fs::write` 必失败
+    // 协议文件置只读 ⇒ 该份 `fs::write` 必失败（`plans` 仍认得这份在盘协议）
     let target = temp.path().join("crates/api/subject/src/lib.i.rs");
-    fs::create_dir_all(&target).expect("建同名目录失败");
+    let mut permissions = fs::metadata(&target).expect("读属性失败").permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&target, permissions).expect("置只读失败");
 
-    let error = archi_api_generate(temp.root()).expect_err("写盘失败应 Err");
+    let error = archi_api_format(temp.root()).expect_err("写盘失败应 Err");
     assert!(error.contains("写入失败"), "文案透传写盘单点原因：{error}");
     assert!(
         error.contains("不回滚"),
@@ -2121,7 +2069,7 @@ fn 命令层零领域规则与头注释口径() {
 
     let check_inner = body_of("archi_api_check_inner");
     assert!(
-        check_inner.contains("archi::api::artifact_check("),
+        check_inner.contains("archi::api::format::artifact_check("),
         "检查命令调投影单点：\n{check_inner}"
     );
     assert!(
@@ -2129,9 +2077,9 @@ fn 命令层零领域规则与头注释口径() {
         "检查命令零第二份渲染 / 比对：\n{check_inner}"
     );
 
-    let generate_inner = body_of("archi_api_generate_inner");
+    let generate_inner = body_of("archi_api_format_inner");
     assert!(
-        generate_inner.contains("archi::workspace_render(")
+        generate_inner.contains("archi::api::format::plans(")
             && generate_inner.contains("api_artifacts::write_artifacts("),
         "生成命令 = 渲染单点 + 写盘单点：\n{generate_inner}"
     );
@@ -2182,7 +2130,7 @@ fn 命令层零领域规则与头注释口径() {
 
     // 另两条命令与七条 `*_inner` 的同步形态（形态差异只在取数 wrapper 与
     // archi_change_summary 的冷开 store 出口）
-    for name in ["archi_module", "archi_api_generate"] {
+    for name in ["archi_module", "archi_api_format"] {
         assert!(
             source.contains(&format!("pub fn {name}(")),
             "{name} 保持 `pub fn` 同步形态"
@@ -2219,7 +2167,7 @@ fn 命令层零领域规则与头注释口径() {
         "archi_drift_inner",
         "archi_file_tree_inner",
         "archi_api_check_inner",
-        "archi_api_generate_inner",
+        "archi_api_format_inner",
     ] {
         let signature = source
             .split_once(&format!("pub fn {inner}("))
@@ -2301,7 +2249,7 @@ async fn api命令root字符串边界() {
             "不存在的 root 应 Err（形态边界不 panic）：{root}"
         );
         assert!(
-            archi_api_generate(root.clone()).is_err(),
+            archi_api_format(root.clone()).is_err(),
             "不存在的 root 应 Err（形态边界不 panic）：{root}"
         );
     }
@@ -2378,7 +2326,7 @@ fn module出参带fileHash() {
 // 驱动面）
 //
 // 零 mock：端口实现直接调 `archi_runtime::api_artifacts::write_artifacts`（写盘单点），
-// 判据以「与 `archi_api_generate_inner` 命令臂逐字节同形态」反证「第二驱动面 ≠ 第二份
+// 判据以「与 `archi_api_format_inner` 命令臂逐字节同形态」反证「第二驱动面 ≠ 第二份
 // 实现」。
 // ===========================================================================
 
@@ -2416,19 +2364,19 @@ fn outside_file(root: &Path, name: &str) -> archi::GeneratedFile {
 }
 
 /// 正向（AC-4）：两份等价语料的 twin 目录 —— 包装写（本端口）与命令臂写
-/// （`archi_api_generate_inner`）产出的 `written` / `unchanged` 两列逐字段相等、盘上文件集
+/// （`archi_api_format_inner`）产出的 `written` / `unchanged` 两列逐字段相等、盘上文件集
 /// 与逐份字节相等（同一单点的第二驱动面）。
 #[test]
 fn 包装写与generate命令逐字节同形态() {
     let wrapper = api_fixture("artifact-writer-wrapper");
     let command = api_fixture("artifact-writer-command");
 
-    let files = archi::workspace_render(wrapper.path()).expect("渲染应成功");
+    let files = archi::api::format::plans(wrapper.path()).expect("渲染应成功");
     assert!(!files.is_empty(), "夹具应有应生成物");
     let via_writer = ArchiArtifactWriter
         .write(wrapper.path(), &files)
         .expect("端口写应成功");
-    let via_command = archi_api_generate_inner(command.path()).expect("命令写应成功");
+    let via_command = archi_api_format_inner(command.path()).expect("命令写应成功");
 
     assert_eq!(
         via_writer, via_command,
@@ -2444,7 +2392,7 @@ fn 包装写与generate命令逐字节同形态() {
     let again_writer = ArchiArtifactWriter
         .write(wrapper.path(), &files)
         .expect("二次端口写应成功");
-    let again_command = archi_api_generate_inner(command.path()).expect("二次命令写应成功");
+    let again_command = archi_api_format_inner(command.path()).expect("二次命令写应成功");
     assert_eq!(again_writer, again_command, "二次结果亦逐字段相等");
     assert!(again_writer.written.is_empty(), "二次零写入");
     assert_eq!(
@@ -2475,7 +2423,7 @@ fn 端口空批与单份新鲜两边界() {
     );
 
     // 单份已新鲜：先写一轮，再以同一份调用
-    let files = archi::workspace_render(temp.path()).expect("渲染应成功");
+    let files = archi::api::format::plans(temp.path()).expect("渲染应成功");
     let first = ArchiArtifactWriter
         .write(temp.path(), &files)
         .expect("首轮写应成功");
@@ -2510,7 +2458,7 @@ fn 端口越根与被目录占位两异常() {
     assert_eq!(relative_snapshot(temp.path()), before, "越根零写盘");
 
     // ② 目标被同名目录占位（`fs::write` 必失败）
-    let files = archi::workspace_render(temp.path()).expect("渲染应成功");
+    let files = archi::api::format::plans(temp.path()).expect("渲染应成功");
     let target = files
         .iter()
         .find(|file| archi::display(temp.path(), &file.path).contains(".i."))
@@ -2538,7 +2486,7 @@ fn 端口越根与被目录占位两异常() {
 fn 首次写入与盘上变化一一对应() {
     let temp = api_fixture("artifact-writer-semantics");
     let before = relative_snapshot(temp.path());
-    let files = archi::workspace_render(temp.path()).expect("渲染应成功");
+    let files = archi::api::format::plans(temp.path()).expect("渲染应成功");
 
     let outcome = ArchiArtifactWriter
         .write(temp.path(), &files)
@@ -2562,7 +2510,7 @@ fn 首次写入与盘上变化一一对应() {
         );
     }
 
-    // 未被写入的既有文件字节不变（模型 / 接口定义 / 文档）
+    // 未被写入的既有文件字节不变（模型 / 文档 / 入口源码）
     let after: Vec<(String, Vec<u8>)> = relative_snapshot(temp.path())
         .into_iter()
         .filter(|(relative, _)| {
@@ -2573,7 +2521,17 @@ fn 首次写入与盘上变化一一对应() {
                     .any(|unchanged| unchanged == relative)
         })
         .collect();
-    assert_eq!(after, before, "非生成物文件零变化");
+    let untouched: Vec<(String, Vec<u8>)> = before
+        .into_iter()
+        .filter(|(relative, _)| {
+            !outcome.written.iter().any(|written| written == relative)
+                && !outcome
+                    .unchanged
+                    .iter()
+                    .any(|unchanged| unchanged == relative)
+        })
+        .collect();
+    assert_eq!(after, untouched, "非协议文件零变化");
 }
 
 /// 边界：二次写全 `unchanged` 且生成物的 `mtime` 不变（字节相同即不重写）；孤儿生成物前后
@@ -2583,7 +2541,7 @@ fn 二次写mtime不变且孤儿仍在() {
     let temp = api_fixture("artifact-writer-mtime");
     // 预置孤儿 + 一份已新鲜的生成物
     temp.write("crates/api/orphan.i.rs", "// 历史孤儿\n");
-    let files = archi::workspace_render(temp.path()).expect("渲染应成功");
+    let files = archi::api::format::plans(temp.path()).expect("渲染应成功");
     let fresh = files.first().expect("非空").clone();
     temp.write(&archi::display(temp.path(), &fresh.path), &fresh.content);
     let fresh_mtime = fs::metadata(&fresh.path)
@@ -2625,7 +2583,7 @@ fn 二次写mtime不变且孤儿仍在() {
 #[test]
 fn 单份失败文案点数已写份数() {
     let temp = api_fixture("artifact-writer-partial");
-    let files = archi::workspace_render(temp.path()).expect("渲染应成功");
+    let files = archi::api::format::plans(temp.path()).expect("渲染应成功");
     let mut batch = files.clone();
     // 末位追加一个被目录占位的目标：前序全部成功后才失败
     let blocked = temp.path().join("crates/api/blocked.i.rs");
@@ -2772,12 +2730,12 @@ fn 冷启动陈述换面且零索引字面() {
 
     let doc = doc_above(&source, "pub fn archi_api_check_inner(root: &Path)");
     assert!(
-        doc.contains("三类差异"),
-        "「三类差异」一词保留（指 `mismatched` / `orphaned` / `missing` 三列）：{doc}"
+        doc.contains("`unformatted` / `orphaned` 两列"),
+        "两列口径在案（`mismatched` / `missing` 随生成器退役）：{doc}"
     );
     assert!(
-        doc.contains("应生成集为空") && doc.contains("三列全空是正确读数"),
-        "冷启动口径换面为「应生成集为空 ⇒ 三列全空是正确读数」：{doc}"
+        !doc.contains("三类差异") && !doc.contains("mismatched"),
+        "旧三列词零残留：{doc}"
     );
     assert!(
         !doc.contains("只含") && !doc.contains("冷启动态（应生成集"),
@@ -2830,7 +2788,7 @@ fn 模块头措辞七命令且archi_relation零命中() {
         "archi_drift",
         "archi_file_tree",
         "archi_api_check",
-        "archi_api_generate",
+        "archi_api_format",
     ] {
         assert!(header.contains(name), "模块头七命令名逐一在位：{name}");
     }
@@ -2870,5 +2828,52 @@ fn 模块头措辞七命令且archi_relation零命中() {
     assert!(
         registry.contains("commands::archi::archi_module"),
         "`all_commands!` 仍登记 `archi_module`"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 命令面换面守卫（本变更）：`archi_api_format` 接位、`archi_api_generate` 退役
+// ---------------------------------------------------------------------------
+
+/// 异常：`archi_api_generate` / `archi_api_generate_inner` 在命令面与 `all_commands!`
+/// 登记面零命中；`archi_api_format` 在源码面与登记面各恰一处；archi 段仍 7 条、写命令恰 1 条。
+#[test]
+fn 命令面零archi_api_generate且format在位() {
+    let source = include_str!("mod.rs");
+    for retired in ["archi_api_generate", "archi_api_generate_inner"] {
+        assert!(!source.contains(retired), "命令面零退役名 `{retired}`");
+    }
+    assert!(
+        source.contains("pub fn archi_api_format("),
+        "`archi_api_format` 命令面在案"
+    );
+    assert!(
+        source.contains("pub fn archi_api_format_inner("),
+        "`archi_api_format_inner` 命令面在案"
+    );
+    assert_eq!(
+        source
+            .matches("-> Result<ArchiApiWriteOutcome, String>")
+            .count(),
+        2,
+        "写命令恰一条（包装 + inner 各一处返回类型）"
+    );
+
+    let registry = include_str!("../mod.rs");
+    assert!(
+        !registry.contains("archi_api_generate"),
+        "`all_commands!` 登记面零 `archi_api_generate`"
+    );
+    assert_eq!(
+        registry
+            .matches("$crate::commands::archi::archi_api_format")
+            .count(),
+        1,
+        "`all_commands!` 登记面 `archi_api_format` 恰一处"
+    );
+    assert_eq!(
+        registry.matches("$crate::commands::archi::").count(),
+        7,
+        "`all_commands!` archi 段仍 7 条"
     );
 }

@@ -33,12 +33,10 @@ export interface ApiPanelProps {
   fqn: string;
   /** 聚焦切换（纯前端，零取数） */
   onFocus: (fqn: string) => void;
-  /** 观察根（抽屉经通用 `read_file` 读 schema / 生成物） */
+  /** 观察根（抽屉经通用 `read_file` 读协议文件） */
   root: string | null;
-  /** 接口定义文件路径（`api.schemaPath`；抽屉属性页签的读面） */
-  schemaPath: string | null;
-  /** 生成物路径（`api.generatedPath`；抽屉片段页签的读面） */
-  generatedPath: string | null;
+  /** 协议文件路径（`api.apiPath`；抽屉「类型代码」页签的读面，在盘才给串） */
+  apiPath: string | null;
 }
 
 /** 分段的外壳（四态共用）：滚动容器 + 占位块同款内边距。 */
@@ -50,20 +48,23 @@ function Shell({ children }: { children: React.ReactNode }): React.JSX.Element {
   );
 }
 
-/** 摘要（常显）：逐形状计数徽章。 */
-function SummaryLayer({ asset }: { asset: ArchiInterfaceAsset }): React.JSX.Element {
-  const shapes = Object.entries(asset.categories);
+/** 摘要（常显）：四组计数徽章（class / op / type / reexport）。 */
+function Summary({ asset }: { asset: ArchiInterfaceAsset }): React.JSX.Element {
+  const counts: { label: string; count: number }[] = [
+    { label: 'class', count: asset.classes.length },
+    { label: 'op', count: asset.ops.length },
+    { label: 'type', count: asset.types.length },
+    { label: 'reexport', count: asset.reexports.length },
+  ];
   return (
     <div className="flex flex-col gap-1" data-testid="archi-api-summary">
-      {shapes.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {shapes.map(([shape, count]) => (
-            <Badge key={shape} data-testid="archi-api-shape" variant="secondary">
-              {shape} {count}
-            </Badge>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-1">
+        {counts.map(({ label, count }) => (
+          <Badge key={label} data-testid="archi-api-group-count" variant="secondary">
+            {label} {count}
+          </Badge>
+        ))}
+      </div>
     </div>
   );
 }
@@ -165,11 +166,11 @@ function ApiList({
 }
 
 /**
- * 右栏「公共面」分段：本元素接口清单按 class / function / type / reexport 分组常显，
- * 组内按依赖数倒序；点条目开抽屉看属性 / 签名、类型代码与被引用。
+ * 右栏「公共面」分段：本元素协议声明集按 class / op / type / reexport 分组常显，
+ * 组内按依赖数倒序；点条目开抽屉看协议里的类型代码与被引用。
  *
- * 数据来自 props（摘要与关系清单零新取数）；schema 与生成物正文由抽屉内的页签经通用
- * `read_file` 按需读取（开到对应页签才发一次 invoke）。
+ * 数据来自 props（摘要与关系清单零新取数）；协议正文由抽屉内的页签经通用 `read_file`
+ * 按需读取（开到对应页签才发一次 invoke）。
  */
 export function ApiPanel({
   asset,
@@ -179,8 +180,7 @@ export function ApiPanel({
   fqn,
   onFocus,
   root,
-  schemaPath,
-  generatedPath,
+  apiPath,
 }: ApiPanelProps): React.JSX.Element {
   const usage = useMemo(() => surfaceUsage(incoming), [incoming]);
   const groups = useMemo(() => (asset === null ? [] : surfaceGroups(asset, usage)), [asset, usage]);
@@ -221,18 +221,17 @@ export function ApiPanel({
   return (
     <>
       <Shell>
-        <SummaryLayer asset={asset} />
+        <Summary asset={asset} />
         <ApiList groups={groups} onSelect={setSelected} reexportedAs={asset.reexportedAs} />
       </Shell>
       <ApiItemDrawer
+        apiPath={apiPath}
         fqn={fqn}
-        generatedPath={generatedPath}
         item={selected}
         onClose={() => setSelected(null)}
         onFocus={onFocus}
         reexportedAs={asset.reexportedAs}
         root={root}
-        schemaPath={schemaPath}
       />
     </>
   );

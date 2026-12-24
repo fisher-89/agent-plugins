@@ -1,3 +1,1 @@
-import { Hidden } from "../mod/mod";
-
-export const consumer: Hidden = new Hidden();
+// 空实现入口：本语料的判据面只在关系名单与目标协议声明集的差

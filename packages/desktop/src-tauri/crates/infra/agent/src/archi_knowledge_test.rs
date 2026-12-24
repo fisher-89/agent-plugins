@@ -4,7 +4,7 @@
 //! 围栏 / 零键形示例 / 零字段值域行 / 零 `metadata` 示例）、零结构诊断可执行词、`kind` 三值
 //! bullet 与 `ElementKind::ALL` 同序、`path` 覆盖范围 / `entry` 三态两纪律句、`config.json`
 //! 两键同句（`checks` 必填 + 两形态）、双门限
-//! 体量冻结（骨架 ≤ 9020 B / 全文 ≤ 9209 B）、两处派生目录仍在行程、指路只指向真实工具、
+//! 体量冻结（骨架 ≤ 7976 B / 全文 ≤ 8196 B）、两处派生目录仍在行程、指路只指向真实工具、
 //! 旧立场零残留，以及拼装 / 降级语义零回归。
 //!
 //! 零 mock：`include_str!("archi-knowledge.md")` 取编译期内嵌的同一份字节（禁测试内
@@ -92,7 +92,7 @@ fn 段标题逐句在场() {
     }
 
     // 三资产分工三句：TOML 拓扑 / schema 接触面（唯一凭据）/ md 理由（无结构）
-    for piece in ["TOML 答拓扑", "schema（唯一凭据）答接触面", "md 答理由"] {
+    for piece in ["TOML 答拓扑", "唯一凭据）答接触面", "md 答理由"] {
         assert!(source.contains(piece), "三资产分工 `{piece}` 在场");
     }
 
@@ -122,23 +122,50 @@ fn 段标题逐句在场() {
 // 零语法教学 / 零结构诊断词
 // ---------------------------------------------------------------------------
 
-/// 正向（本变更）：跨元素 `$ref` 的可达范围写进骨架——同 crate 兄弟 / 更深可引、
-/// 跨 crate / 祖先不可、引用串经 `link` 计算。
+/// 异常（D-13 句干面禁 / 名字面留）：**实现侧须知零复述**——接线安装句、见证转发句、
+/// 编译器错误号 / lint 陷阱、跨元素纪律句的唯一来源是 `api/format.rs` 的两段头注释常量与
+/// i 文件头注释；知识只留作者须知（协议本体的约定名）与一句指路。
 #[test]
-fn 跨元素ref规则在场() {
+fn 实现侧须知零复述且作者须知约定名在场() {
     let source = skeleton();
-    for piece in [
-        "跨元素复用类型",
-        "同一 crate",
-        "兄弟",
-        "更深",
-        "跨 crate",
-        "祖先",
-        "`link`",
-        "MUST NOT 手拼 `../`",
+    for forbidden in [
+        "E0053",
+        "E0308",
+        "TS6133",
+        "TS6192",
+        "TS6196",
+        "super::…",
+        "MUST NOT `use` 实现文件",
+        "MUST NOT `import` 实现文件",
+        "relation 的 `apis ∪ types`",
+        "pub mod api_gen;",
+        "import type * as apiGen from",
+        "const _: T = x",
     ] {
-        assert!(source.contains(piece), "跨元素 `$ref` 规则含 `{piece}`");
+        assert!(
+            !source.contains(forbidden),
+            "实现侧须知零复述（唯一来源是头注释常量）：`{forbidden}` 零命中"
+        );
     }
+    for needle in [
+        "`pub trait Ops`",
+        "`impl Ops for ()`",
+        "#[path]",
+        "`export declare`",
+        "`Promise<T>`",
+        "`public`",
+        "`satisfies`",
+        "<名> satisfies typeof apiGen.<名>;",
+    ] {
+        assert!(source.contains(needle), "作者须知约定名 `{needle}` 在场");
+    }
+    for pitfall in ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"] {
+        assert!(source.contains(pitfall), "踩坑点 `{pitfall}` 在场");
+    }
+    assert!(
+        source.contains("见协议文件头注释"),
+        "允许一句指路（实现侧须知归协议文件头注释）"
+    );
 }
 
 /// 异常（矩阵 4 面）：语法教学段全离场——零可解析 TOML 围栏、零键形示例、零字段值域
@@ -179,30 +206,30 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 9013 B ≤ 9020 B、全文 9202 B ≤ 9209 B，两值同批重冻
+/// 边界（矩阵 2 数）：骨架 7974 B ≤ 7976 B、全文 8194 B ≤ 8196 B，两值同批重冻
 /// （抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 9013,
-        "骨架体量实测 9013 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 7974,
+        "骨架体量实测 7974 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
-        skeleton_bytes <= 9020,
-        "骨架体量 {skeleton_bytes} B 超过门限 9020 B"
+        skeleton_bytes <= 7976,
+        "骨架体量 {skeleton_bytes} B 超过门限 7976 B"
     );
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 9202,
-        "全文体量实测 9202 B（LF 归一，骨架 9013 + 派生段 189）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 8194,
+        "全文体量实测 8194 B（LF 归一，骨架 7974 + 派生段 220）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
-        full_bytes <= 9209,
-        "全文体量 {full_bytes} B 超过门限 9209 B"
+        full_bytes <= 8196,
+        "全文体量 {full_bytes} B 超过门限 8196 B"
     );
 }
 
@@ -225,10 +252,14 @@ fn 派生段零改动() {
     );
     assert!(
         suffix.contains(&format!(
-            "契约资产：{}/<分层目录…>/<叶段>.md",
+            "资产目录：{}/<分层目录…>/<叶段>.md（理由）",
             foundation::layout::archi_models_rel_dir()
         )),
-        "契约资产目录经 layout 派生：{suffix}"
+        "资产目录经 layout 派生：{suffix}"
+    );
+    assert!(
+        suffix.contains("协议文件落实现入口同级的 <入口主干>.i.<ext>（手写真相）"),
+        "协议落点句在派生段：{suffix}"
     );
     assert!(
         !suffix.contains("INDEX.toml"),
@@ -328,10 +359,10 @@ fn 指令表收窄且新行集可判() {
         "`config.json`",
         "`file:line`",
         "MUST NOT 手改",
-        "`$defs {}`",
-        "`x-function`",
-        "`x-constructor`",
-        "`x-static`",
+        "`pub trait Ops`",
+        "`export declare`",
+        "`<名> satisfies typeof apiGen.<名>;`",
+        "`apiMissing`",
     ] {
         assert!(source.contains(needle), "收窄后的行集含 `{needle}`");
     }
@@ -410,10 +441,13 @@ fn 知识覆盖范围与入口三态纪律句在场() {
     }
 
     let tools = section("工具面");
-    for needle in ["`archi_contract`", "生成物重生成", "MUST NOT 手改生成物"] {
-        assert!(tools.contains(needle), "生成物句含 `{needle}`：{tools}");
+    for needle in ["`archi_contract`", "协议格式化", "两格例外"] {
+        assert!(
+            tools.contains(needle),
+            "工具面的例外句含 `{needle}`：{tools}"
+        );
     }
-    for retired in ["三类生成物", "四类生成物"] {
+    for retired in ["三类生成物", "四类生成物", ".schema.json"] {
         assert!(!skeleton().contains(retired), "旧口径 `{retired}` 零命中");
     }
 }
@@ -537,7 +571,7 @@ fn 拼装与降级语义不变() {
         "真实骨架不降级"
     );
     assert!(
-        text().contains("模型目录：") && text().contains("契约资产："),
+        text().contains("模型目录：") && text().contains("资产目录："),
         "全文恒含派生两段"
     );
 }
@@ -576,83 +610,44 @@ fn 立场换面() {
         );
     }
     assert!(
-        source.contains("schema（唯一凭据）"),
-        "新立场「schema 是唯一凭据」在场"
+        source.contains("**手写真相**，唯一凭据）答接触面"),
+        "新立场「协议文件是唯一凭据」在场"
     );
     assert!(source.contains("md 答理由"), "文档侧表述为「答理由」");
 }
 
 // ---------------------------------------------------------------------------
-// 「三条不可越界」② 的 `x-` 面五项逐名（AC-10）
+// 「三条不可越界」② 的协议口径（`x-` 五项随 schema 退役）
 // ---------------------------------------------------------------------------
 
-/// 骨架内「`x-` 面封闭为 …」那一行（五项枚举的唯一落点）。
-fn x_surface_line() -> &'static str {
-    skeleton()
-        .lines()
-        .find(|line| line.contains("`x-` 面封闭为"))
-        .expect("骨架应含 `x-` 面封闭的那一行")
-}
-
-/// 正向（AC-10）：五项逐名在场（带反引号原样）、按「 / 」逐个连接；三条不可越界各至少
-/// 一处；「空 schema」/「不要编造导出」/「历史 fence 读面不读、MUST NOT 新增」在案。
+/// 正向：三条不可越界逐条在场——文档不列接口、协议不写理由、TOML 不造空元素；协议写法
+/// 归协议文件、历史 fence 读面不读；「不要编造导出」与空协议留白在位。
 #[test]
-fn 五项逐名在场() {
-    let line = x_surface_line();
-    let ordered = "`x-function` / `x-class` / `x-common` / `x-constructor` / `x-static`";
-    assert!(line.contains(ordered), "五项按名逐个连接：{line}");
-
+fn 三条不可越界与协议留白在场() {
     let source = skeleton();
     for needle in [
         "文档不列接口",
-        "不写契约语法",
-        "schema 不写理由",
+        "协议不写理由",
         "TOML 不造空元素",
-        "空 schema",
-        "不要编造导出",
         "历史 fence 读面不读、MUST NOT 新增",
+        "不要编造导出",
+        "`pub trait Ops {}`",
     ] {
         assert!(source.contains(needle), "骨架含 `{needle}`");
     }
-}
-
-/// 边界（枚举形态）：五项零缩写 / 零「等」/ 零「见 spec」类指路；不带反引号的裸词不计入
-/// （needle 带反引号原样）；`x-` 面以外零新协议词。
-#[test]
-fn 五项枚举形态可判() {
-    let line = x_surface_line();
-    assert!(line.contains("封闭为"), "枚举以「封闭为」起手：{line}");
-    for forbidden in ["见 spec", "等", "…", "etc"] {
-        assert!(
-            !line.contains(forbidden),
-            "枚举零指路 `{forbidden}`：{line}"
-        );
-    }
-    for name in [
-        "x-function",
-        "x-class",
-        "x-common",
-        "x-constructor",
-        "x-static",
+    for retired in [
+        "`x-function`",
+        "`x-class`",
+        "`x-common`",
+        "`x-constructor`",
+        "`x-static`",
+        "`.schema.json`",
     ] {
-        assert!(
-            line.contains(&format!("`{name}`")),
-            "带反引号原样（裸词不计入）：缺 `{name}`"
-        );
-    }
-    assert_eq!(
-        line.matches(" / ").count(),
-        4,
-        "五项之间恰四个分隔符：{line}"
-    );
-
-    let source = skeleton();
-    for stray in ["x-interface", "x-nominal", "x-singleSource"] {
-        assert!(!source.contains(stray), "`x-` 面以外零新协议词 `{stray}`");
+        assert!(!source.contains(retired), "schema 面零残留 `{retired}`");
     }
 }
 
-/// 边界（增量口径）：全文增量 == 骨架增量——派生段体量固定（189 B），内容变更全在骨架；
+/// 边界（增量口径）：全文增量 == 骨架增量——派生段体量固定（220 B），内容变更全在骨架；
 /// 全文以骨架 `trim_end()` 起手、派生段为零追加。
 #[test]
 fn 增量全在骨架() {
@@ -663,12 +658,12 @@ fn 增量全在骨架() {
     let suffix = &full[head.len()..];
     let suffix_bytes = lf_bytes(suffix);
     assert_eq!(
-        suffix_bytes, 189,
-        "派生段体量 189 B 已冻结（两条 layout 目录 + 固定文案）；骨架的任何增量都使全文等量增长"
+        suffix_bytes, 220,
+        "派生段体量 220 B 已冻结（两条 layout 目录 + 固定文案）；骨架的任何增量都使全文等量增长"
     );
     assert_eq!(
         lf_bytes(&full) - lf_bytes(head),
-        189,
+        220,
         "全文增量 == 骨架增量（增量全在骨架）"
     );
 }
@@ -689,14 +684,14 @@ fn 判据面事实不进骨架() {
     assert!(!source.contains("<>"), "零占位符形态");
 }
 
-/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 9020 B / 全文 ≤ 9209 B」，测试 doc 写
-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（9013 /
-/// 9202）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 7976 B / 全文 ≤ 8196 B」，测试 doc 写
+/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（7974 /
+/// 8194）；退役阈值与旧实测值零残留（产品模块零旧门限）。
 #[test]
 fn 体量门限文案随动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("≤ 9020 B") && tests.contains("≤ 9209 B"),
+        tests.contains("≤ 7976 B") && tests.contains("≤ 8196 B"),
         "测试模块头写新门限"
     );
     assert!(
@@ -704,7 +699,7 @@ fn 体量门限文案随动() {
         "测试 doc 写抬锚纪律"
     );
     assert!(
-        tests.contains("9013") && tests.contains("9202"),
+        tests.contains("7974") && tests.contains("8194"),
         "两条 assert_eq! 失败文案写死重冻后的实测值"
     );
 
@@ -742,28 +737,27 @@ fn 体量门限文案随动() {
 // 本变更：生成物指路换句（`archi_contract` 取代死指代）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-20 ②）：骨架含生成物重生成句与「MUST NOT 手改生成物」；该句落在「两格例外」
-/// 句内（与 `archi_trace` 同句、带会话限定），零与读件并列。
+/// 正向（AC-20 ②）：骨架的两格例外句点名 `archi_contract`（**协议格式化**，旧的
+/// 「生成物重生成」自随生成器退役零命中）；该句带会话限定，零与读件并列。
 #[test]
 fn 生成物指路换句在场且位次不变() {
     let source = skeleton();
+    assert!(source.contains("协议格式化"), "换指后的新串在场：{source}");
     assert!(
-        source.contains("生成物重生成"),
-        "换指后的新串在场：{source}"
+        source.contains("`archi_contract`（协议格式化）"),
+        "例外句点名协议格式化：{source}"
     );
-    assert!(
-        source.contains("MUST NOT 手改生成物"),
-        "手改禁令同句在场：{source}"
-    );
+    for retired in ["生成物重生成", "MUST NOT 手改生成物", ".schema.json"] {
+        assert!(!source.contains(retired), "旧生成器口径零命中 `{retired}`");
+    }
 
     let sentence = sentences()
         .into_iter()
-        .find(|sentence| sentence.contains("生成物重生成"))
-        .unwrap_or_else(|| panic!("生成物句未落在任何句子：{source}"));
+        .find(|sentence| sentence.contains("两格例外"))
+        .unwrap_or_else(|| panic!("两格例外句未落在任何句子：{source}"));
     assert!(
-        sentence.contains("两格例外")
-            && sentence.contains("登记与接触面的写权会话与 change 通用会话"),
-        "与「两格例外」同句且带会话限定：{sentence}"
+        sentence.contains("登记与接触面的写权会话与 change 通用会话"),
+        "带会话限定：{sentence}"
     );
     assert!(
         !sentence.contains("全相位读四件"),
@@ -771,7 +765,7 @@ fn 生成物指路换句在场且位次不变() {
     );
 
     let read_at = source.find("全相位读四件：").expect("读件句在案");
-    let exception_at = source.find("生成物重生成").expect("生成物句在案");
+    let exception_at = source.find("两格例外").expect("例外句在案");
     assert!(
         read_at < exception_at,
         "位次不变：先给全相位可用的读件面，再给两格例外"
@@ -830,21 +824,21 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 // 本次：知识文本扩写（`mutates` + 内部定义），门限随实测同步（余量 16 B）
 // ---------------------------------------------------------------------------
 
-/// 正向：骨架字节数按 LF 归一后 `<= 9020`、全文 `<= 9209`；两处**精确断言**按实测值重冻
-/// （门限随实测同步）：实测 9013 / 9202（派生段恒 189 B；门限留 16 B 余量）。
+/// 正向：骨架字节数按 LF 归一后 `<= 7976`、全文 `<= 8196`；两处**精确断言**按实测值重冻
+/// （门限随实测同步）：实测 7974 / 8194（派生段恒 220 B；门限留 16 B 余量）。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 9013, "骨架实测值重冻为 9013 B");
-    assert_eq!(full_bytes, 9202, "全文实测值重冻为 9202 B");
+    assert_eq!(skeleton_bytes, 7974, "骨架实测值重冻为 7974 B");
+    assert_eq!(full_bytes, 8194, "全文实测值重冻为 8194 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
-        189,
-        "增量全在骨架之外（派生段体量固定 189 B）"
+        220,
+        "增量全在骨架之外（派生段体量固定 220 B）"
     );
-    assert!(skeleton_bytes <= 9020, "骨架在重冻门限内");
-    assert!(full_bytes <= 9209, "全文在重冻门限内");
+    assert!(skeleton_bytes <= 7976, "骨架在重冻门限内");
+    assert!(full_bytes <= 8196, "全文在重冻门限内");
 }
 
 /// 边界：派生段仍为追加（`full[..head.len()] == head.trim_end()` 且 `full.len() > head.len()`）；
@@ -855,7 +849,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 9202, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 8194, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -866,17 +860,17 @@ fn 体量冻结派生段追加且行尾归一() {
     );
 }
 
-/// 异常：超限时断言文案如实报「超过门限 9020 B / 9209 B」（重冻失败即红，不静默放宽）；零
+/// 异常：超限时断言文案如实报「超过门限 7976 B / 8196 B」（重冻失败即红，不静默放宽）；零
 /// 其它字节改动的可观测面：小节标题与三资产分工三句逐字仍在。
 #[test]
 fn 体量冻结超限文案如实且结构未动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("超过门限 9020 B") && tests.contains("超过门限 9209 B"),
+        tests.contains("超过门限 7976 B") && tests.contains("超过门限 8196 B"),
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 9013 B") && tests.contains("全文体量实测 9202 B"),
+        tests.contains("骨架体量实测 7974 B") && tests.contains("全文体量实测 8194 B"),
         "重冻实测值写进失败文案"
     );
 
@@ -892,7 +886,7 @@ fn 体量冻结超限文案如实且结构未动() {
     ] {
         assert!(source.contains(heading), "小节标题仍在：`{heading}`");
     }
-    for piece in ["TOML 答拓扑", "schema（唯一凭据）答接触面", "md 答理由"] {
+    for piece in ["TOML 答拓扑", "唯一凭据）答接触面", "md 答理由"] {
         assert!(source.contains(piece), "三资产分工句仍在：`{piece}`");
     }
 }
@@ -980,7 +974,7 @@ fn 模块doc面改口且段清单与骨架一致() {
     }
 }
 
-/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`9020` / `9209` 与旧门限
+/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`7976` / `8196` 与旧门限
 /// 字面在本文件零命中。
 #[test]
 fn 模块头零数字门限() {
@@ -1235,15 +1229,16 @@ fn 工具面按可用面分层且零读五件() {
         "例外句带会话限定：{exception_sentence}"
     );
 
-    // `archi_trace` / `archi_contract` 只落在探索顺序句与两格例外句（`contract` 另有生成物句）
+    // `archi_trace` / `archi_contract` 只落在探索顺序句与两格例外句（`contract` 另有协议
+    // 写法段两处：实现侧须知 / 格式）
     for exception in ["archi_trace", "archi_contract"] {
         let exception_sentences: Vec<&str> = sentences()
             .into_iter()
             .filter(|sentence| sentence.contains(exception))
             .collect();
         assert!(
-            (2..=3).contains(&exception_sentences.len()),
-            "`{exception}` 落在探索顺序句 / 两格例外句（`contract` 另有生成物句）：{exception_sentences:?}"
+            (2..=4).contains(&exception_sentences.len()),
+            "`{exception}` 落在探索顺序句 / 两格例外句（`contract` 另有协议写法段两处）：{exception_sentences:?}"
         );
         assert!(
             exception_sentences
@@ -1264,11 +1259,11 @@ const EXPLORE_ORDER: [(&str, &str); 5] = [
     ("已知模块", "archi_detail"),
     ("追依赖 / 影响面", "archi_trace"),
     ("哪里违反判据", "archi_check"),
-    ("契约产物", "archi_contract"),
+    ("协议格式化", "archi_contract"),
 ];
 
 /// 边界：`**探索顺序**` 句内五问逐条在场且有序——文件 / 目录 → `resolve`、已知模块 →
-/// `detail`、追依赖 / 影响 → `trace`、哪里违反判据 → `check`、契约产物 → `contract`；
+/// `detail`、追依赖 / 影响 → `trace`、哪里违反判据 → `check`、协议格式化 → `contract`；
 /// 每问恰指一个工具（分段内零第二个 `archi_` 名），顺序即分号分段的顺序。
 #[test]
 fn 探索顺序五问逐条在场且有序() {
@@ -1288,7 +1283,7 @@ fn 探索顺序五问逐条在场且有序() {
     );
     for (step, (question, tool)) in steps.iter().zip(EXPLORE_ORDER) {
         assert!(step.contains(question), "问句「{question}」在场：{step}");
-        let arrow = format!("→ `{tool}`");
+        let arrow = format!("→ `{tool}");
         assert!(
             step.contains(&arrow),
             "问句「{question}」应以 `{arrow}` 指路：{step}"
@@ -1419,17 +1414,17 @@ fn 七字段族与处置对象逐对可指认() {
     );
 }
 
-/// 正常（AC-7 三资产）：`Schema` ↔「schema（唯一凭据）」、`Doc` ↔「md 答理由」在「三资产
-/// 分工」段内可指认；四拓扑值词在该段零出现（资产不进拓扑列）。
+/// 正常（AC-7 三资产）：`Api` ↔「协议文件（**手写真相**，唯一凭据）」、`Doc` ↔「md 答理由」
+/// 在「三资产分工」段内可指认；四拓扑值词在该段零出现（资产不进拓扑列）。
 #[test]
 fn 三资产分工与处置对象可指认() {
     let assets = section("三资产分工");
     assert!(
-        assets.contains("schema（唯一凭据）"),
-        "`Schema` 的骨架串在案：{assets}"
+        assets.contains("**手写真相**，唯一凭据）答接触面"),
+        "`Api` 的骨架串（协议文件是唯一凭据）在案：{assets}"
     );
     assert!(assets.contains("md 答理由"), "`Doc` 的骨架串在案：{assets}");
-    assert_eq!(FixScope::Schema.as_str(), "schema", "`Schema` 词面");
+    assert_eq!(FixScope::Api.as_str(), "api", "`Schema` 词面");
     assert_eq!(FixScope::Doc.as_str(), "doc", "`Doc` 词面");
     for topology_scope in [
         FixScope::ElementExists,
@@ -1473,7 +1468,7 @@ fn 处置对象闭包九值可指认() {
     for (_, scope) in FIELD_FAMILIES {
         mapped.push(scope);
     }
-    mapped.push(FixScope::Schema);
+    mapped.push(FixScope::Api);
     mapped.push(FixScope::Doc);
 
     let mut missing: Vec<&str> = FixScope::ALL
@@ -1507,39 +1502,29 @@ fn 处置对象闭包九值可指认() {
 // op reexport 形态句与生成形态句（DD12 / AC-7）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-7 / DD12）：骨架补 op reexport 形态句与跨元素复用类型生成形态句——两句的
-/// 必需串逐个在场，且位于「三资产分工」段（第 14 行）同段续写、不新增段。
+/// 正向（AC-7 / DD12）：op reexport 与跨元素类型生成形态两句随生成器/`$ref` 退役离场，
+/// 换面为「协议写法」段的两条原生约定——`pub use …::X;` 是 reexport、TS 见证写
+/// `<名> satisfies typeof apiGen.<名>;`（跨元素纪律句归协议头注释，D-13）；schema 形态针
+/// 逐个零命中。
 #[test]
 fn 骨架含op_reexport与生成形态两句() {
     let skeleton = skeleton();
     for needle in [
+        "`pub use …::X;` 是 reexport",
+        "TS 写 `<名> satisfies typeof apiGen.<名>;`",
+        "`#[path] mod api_gen`",
+    ] {
+        assert!(skeleton.contains(needle), "知识骨架含必需串 `{needle}`");
+    }
+    for retired in [
         "`properties.<别名>`",
         "`$ref` 指向同 crate 子元素 schema 的 op",
         "`<相对前缀><叶段>.schema.json#/properties/<op>`",
         "子留 `validate`、父出 `ask_validate`",
-        "pub type AskValidate = crate::ask::Validate;",
-        "pub use ask::validate as ask_validate;",
         "export type { Validate as AskValidate } from '<specifier>';",
     ] {
-        assert!(skeleton.contains(needle), "知识骨架含必需串 `{needle}`");
+        assert!(!skeleton.contains(retired), "schema 形态零残留 `{retired}`");
     }
 
-    // 两句同段落续写（不新增段）：在「三资产分工」段第 14 行同段
-    let paragraph = skeleton
-        .lines()
-        .nth(13)
-        .expect("骨架至少 14 行（第 14 行是跨元素 `$ref` 段）");
-    for needle in [
-        "跨元素复用类型写 `$ref`",
-        "op reexport 形态：",
-        "跨元素复用类型的生成形态：",
-    ] {
-        assert!(
-            paragraph.contains(needle),
-            "第 14 行同段含 `{needle}`：{paragraph}"
-        );
-    }
-
-    // 零回退：零围栏、零 `<>` 占位以外的语法教学、零结构诊断词
     assert_eq!(skeleton.matches("```").count(), 0, "零围栏");
 }

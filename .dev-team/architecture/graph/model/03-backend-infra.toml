@@ -60,7 +60,7 @@ from = "Backend.Infra.AgentRuntime"
 to = "Backend.Core.Archi"
 desc = "架构检索工具读取模型图与文档关联"
 types = ["ElementSpec", "RelationSpec", "ArchiDriftReport", "WriteOutcome"]
-apis = ["ApiFindingSeverity", "ApiStatus", "ElementKind", "FixTarget", "SearchScope", "WriteAction"]
+apis = ["ApiFindingSeverity", "ElementKind", "FixTarget", "SearchScope", "WriteAction"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"

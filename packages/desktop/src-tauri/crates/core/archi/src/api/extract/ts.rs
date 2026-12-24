@@ -41,7 +41,7 @@
 //! 或表达式反推名字即造第二套命名规则。
 //!
 //! **`unused` 本期生产面不产出（未接线）**：降级接口 [`apply_knip_report`] 已实现但
-//! **零产品调用者**（`api::bootstrap` 不读 knip，见待决 5 / 12）——
+//! **零产品调用者**（产品路径不读 knip，见待决 5 / 12）——
 //! 这是**显式留白**，不是疏漏：`ts_test` 的五条用例测的是接口正确性，不是接线状态。
 //! 接线是独立变更。降级判据只此一条来源，MUST NOT 为 TS 造第二套死代码扫描。
 //!
@@ -861,7 +861,7 @@ pub fn apply_knip_report(symbols: &mut [ApiSymbol], report: Option<&Value>) {
 }
 
 /// knip JSON → 未使用导出名清单（`files.<path>.exports[].name` 形态；字段名兼容性留给
-/// 首个 TS bootstrap 落地的变更确认）。
+/// 首个 TS knip 接线落地的变更确认）。
 fn collect_unused(report: &Value) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let Some(files) = report.get("files").and_then(Value::as_object) else {
@@ -933,7 +933,7 @@ fn collect_declaration(
 
 /// `export const` 按初始化表达式的 **AST 形态**分类：箭头 / 函数表达式 → 操作（`Function`），
 /// class 表达式 → 类型 + 公共成员（`Both` + `owner`），其余调用形态 → 值（`Type` 形态供
-/// bootstrap 名单，`face = Value` 不冒充类型）；对象字面量与 `new Proxy(...)` 是值、不是
+/// 取值名单，`face = Value` 不冒充类型）；对象字面量与 `new Proxy(...)` 是值、不是
 /// API 面（排除）。名字恒取绑定名（`export const f = function inner() {}` 的 `inner` 不外露）。
 fn extract_const(
     declaration: &VariableDeclaration<'_>,
@@ -1215,7 +1215,7 @@ fn push_method(
             Some(name) => name,
             None => return,
         },
-        // getter / setter 是属性访问器，不是契约里的 `x-function` 成员
+        // getter / setter 是属性访问器，不是协议的操作成员
         MethodDefinitionKind::Get | MethodDefinitionKind::Set => return,
     };
     let declared = method.r#type == MethodDefinitionType::TSAbstractMethodDefinition
@@ -1237,7 +1237,7 @@ fn push_method(
 
 /// class 字段的函数成员：函数字面量初始化式（`handler = () => {}`）或函数类型的
 /// **声明**（`abstract handler: () => T` / 可选 `handler?: () => T`）→ 成员函数符号；
-/// 其余字段是数据面、不产生函数符号（状态由生成物 / 手写 class 承担，判据不判数据字段）。
+/// 其余字段是数据面、不产生函数符号（状态归 class 成员，判据不判数据字段）。
 ///
 /// 有函数字面量初始化式时优先取它的参数面（更精确）；只有类型注解时按 `TSFunctionType`
 /// 取签名。`declare` 字段是 ambient 声明，不进公共面。
@@ -1323,7 +1323,7 @@ fn is_public_member(accessibility: Option<TSAccessibility>) -> bool {
     )
 }
 
-/// 类型类符号入表（零参数零返回，供 bootstrap 起草时区分类型与操作）。
+/// 类型类符号入表（零参数零返回，供判据区分类型与操作）。
 fn push_type(
     name: String,
     kind: ApiSymbolKind,
@@ -1462,4 +1462,264 @@ fn line_of(source: &str, byte: usize) -> u32 {
         end -= 1;
     }
     1 + source[..end].matches('\n').count() as u32
+}
+
+/// TS 协议声明集读取（**只读 `.i.ts` 协议文件**）：反向只认 `export declare`——
+/// `export declare function/const` = op、`export declare class` = class、
+/// `export interface` / `export type` = type、`export type { X } from './y.i'` = reexport；
+/// `import type … from './x.i'` = 依赖事实；`satisfies typeof apiGen.x` = S2 见证、
+/// `export const X: typeof apiGen.X = class { … }` = S3 构造面认领。
+///
+/// 有体实现函数 MUST NOT 进协议声明集（它属实现导出集）。语法错 ⇒ `ApiError::Syntax`。
+pub fn extract_protocol(
+    file: &str,
+    source: &str,
+) -> Result<super::ProtocolSet, crate::api::ApiError> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, source_type_of(file)).parse();
+    if let Some(error) = parsed.diagnostics.first() {
+        let offset = error
+            .labels
+            .first()
+            .map(|label| label.offset() as usize)
+            .unwrap_or(0);
+        return Err(crate::api::ApiError::Syntax(format!(
+            "{file}:{}: 协议文件语法错：{}",
+            line_of(source, offset),
+            error.message
+        )));
+    }
+    let mut set = super::ProtocolSet::default();
+    for statement in &parsed.program.body {
+        match statement {
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::FunctionDeclaration(function) if function.declare => {
+                    set.symbols.push(super::ApiSymbol {
+                        name: function
+                            .id
+                            .as_ref()
+                            .map(|id| id.name.to_string())
+                            .unwrap_or_default(),
+                        owner: None,
+                        kind: super::ApiSymbolKind::Function,
+                        face: super::SymbolFace::Value,
+                        type_only: false,
+                        params: protocol_params(function),
+                        returns: protocol_return(function),
+                        throw: None,
+                        is_async: protocol_is_async(function),
+                        line: line_of(source, function.span.start as usize),
+                        file: file.to_owned(),
+                        visibility: super::Visibility::External,
+                    });
+                }
+                Declaration::ClassDeclaration(class) if class.declare => {
+                    if let Some(name) = class_name_opt(class) {
+                        set.symbols.push(super::ApiSymbol {
+                            name,
+                            owner: None,
+                            kind: super::ApiSymbolKind::Type,
+                            face: super::SymbolFace::Both,
+                            type_only: false,
+                            params: Vec::new(),
+                            returns: super::ApiType::Unknown(String::new()),
+                            throw: None,
+                            is_async: false,
+                            line: class_line(class, source),
+                            file: file.to_owned(),
+                            visibility: super::Visibility::External,
+                        });
+                    }
+                }
+                Declaration::VariableDeclaration(variable) if variable.declare => {
+                    for declarator in &variable.declarations {
+                        let name = binding_name(&declarator.id).unwrap_or_default();
+                        if name.is_empty() {
+                            continue;
+                        }
+                        set.symbols.push(super::ApiSymbol {
+                            name,
+                            owner: None,
+                            kind: super::ApiSymbolKind::Function,
+                            face: super::SymbolFace::Value,
+                            type_only: false,
+                            params: Vec::new(),
+                            returns: super::ApiType::Unknown(String::new()),
+                            throw: None,
+                            is_async: false,
+                            line: line_of(source, declarator.span.start as usize),
+                            file: file.to_owned(),
+                            visibility: super::Visibility::External,
+                        });
+                    }
+                }
+                Declaration::VariableDeclaration(_) => {
+                    // S3 构造面认领：`export const X: typeof apiGen.X = class { … }`
+                    // （`export declare` 已走上面的声明分支；此处是值侧的类认领）
+                    if let Some(text) =
+                        source.get(export.span.start as usize..export.span.end as usize)
+                    {
+                        if text.contains("typeof")
+                            && text.contains("apiGen")
+                            && text.contains("class")
+                        {
+                            set.constructor_claimed = true;
+                        }
+                    }
+                }
+                Declaration::TSInterfaceDeclaration(interface) => {
+                    set.symbols.push(protocol_type_symbol(
+                        file,
+                        interface.id.name.to_string(),
+                        line_of(source, interface.span.start as usize),
+                    ));
+                }
+                Declaration::TSTypeAliasDeclaration(alias) => {
+                    set.symbols.push(protocol_type_symbol(
+                        file,
+                        alias.id.name.to_string(),
+                        line_of(source, alias.span.start as usize),
+                    ));
+                }
+                Declaration::TSEnumDeclaration(item) => {
+                    set.symbols.push(protocol_type_symbol(
+                        file,
+                        item.id.name.to_string(),
+                        line_of(source, item.span.start as usize),
+                    ));
+                }
+                _ => {}
+            },
+            Statement::ExportFromDeclaration(export) => {
+                let specifier = export.source.value.to_string();
+                let protocol = is_protocol_specifier(&specifier);
+                let line = line_of(source, export.span.start as usize);
+                let mut names: Vec<String> = Vec::new();
+                for item in &export.specifiers {
+                    let Some(local) = module_export_name(&item.local) else {
+                        continue;
+                    };
+                    names.push(local.clone());
+                    let exported = module_export_name(&item.exported);
+                    set.reexports.push(super::ProtocolReexport {
+                        name: local.clone(),
+                        alias: exported.filter(|alias| alias != &local),
+                        target: specifier.clone(),
+                        line,
+                    });
+                }
+                set.imports.push(super::ProtocolImport {
+                    path: specifier.clone(),
+                    names,
+                    protocol,
+                    line,
+                });
+            }
+            Statement::ImportDeclaration(import) => {
+                let specifier = import.source.value.to_string();
+                let mut names: Vec<String> = Vec::new();
+                if let Some(specifiers) = &import.specifiers {
+                    for entry in specifiers {
+                        match entry {
+                            ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                                names.push(named.imported.name().to_string());
+                            }
+                            ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                                names.push(default.local.name.to_string());
+                            }
+                            ImportDeclarationSpecifier::ImportNamespaceSpecifier(namespace) => {
+                                names.push(format!("* as {}", namespace.local.name));
+                            }
+                        }
+                    }
+                }
+                set.imports.push(super::ProtocolImport {
+                    path: specifier.clone(),
+                    names,
+                    protocol: is_protocol_specifier(&specifier),
+                    line: line_of(source, import.span.start as usize),
+                });
+            }
+            Statement::ExpressionStatement(statement) => {
+                // 见证：`<名> satisfies typeof apiGen.<名>`（表达式语句，编译零输出）
+                if let Some(text) =
+                    source.get(statement.span.start as usize..statement.span.end as usize)
+                {
+                    if text.contains("satisfies") && text.contains("typeof") {
+                        set.witnessed = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(set)
+}
+
+/// 协议声明项（`interface` / `type` / `enum`）的符号形。
+fn protocol_type_symbol(file: &str, name: String, line: u32) -> super::ApiSymbol {
+    super::ApiSymbol {
+        name,
+        owner: None,
+        kind: super::ApiSymbolKind::Type,
+        face: super::SymbolFace::Type,
+        type_only: false,
+        params: Vec::new(),
+        returns: super::ApiType::Unknown(String::new()),
+        throw: None,
+        is_async: false,
+        line,
+        file: file.to_owned(),
+        visibility: super::Visibility::External,
+    }
+}
+
+/// 函数形参（`export declare function` 的参数面）。
+fn protocol_params(function: &Function<'_>) -> Vec<super::ApiParam> {
+    function
+        .params
+        .items
+        .iter()
+        .filter_map(|item| match &item.pattern {
+            BindingPattern::BindingIdentifier(identifier) => Some(super::ApiParam {
+                name: identifier.name.to_string(),
+                ty: item
+                    .type_annotation
+                    .as_ref()
+                    .map(|annotation| convert_annotation(annotation))
+                    .unwrap_or(super::ApiType::Unknown(String::new())),
+                optional: item.optional,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 函数返回类型（`Promise<T>` 由 [`convert_annotation`] 取内层 `T`；async 判据在
+/// [`protocol_is_async`]）。
+fn protocol_return(function: &Function<'_>) -> super::ApiType {
+    function
+        .return_type
+        .as_ref()
+        .map(|annotation| convert_annotation(annotation))
+        .unwrap_or_else(|| super::ApiType::Unknown("()".to_owned()))
+}
+
+/// 协议的 async 判据：协议约定 async 写 `Promise<T>` 返回类型（`declare async` 语法非法、
+/// TS1040）；本函数认任意类型引用——`Promise<T>` 与具名类型引用同形，不比对 `Promise`
+/// 字面（角括号内的 `T` 由 [`protocol_return`] 取内层）。
+fn protocol_is_async(function: &Function<'_>) -> bool {
+    function
+        .return_type
+        .as_ref()
+        .is_some_and(|annotation| matches!(annotation.type_annotation, TSType::TSTypeReference(_)))
+}
+
+/// 协议 specifier 是否指向**别的元素的协议文件**（`./x.i` / `./x.i.ts`）。
+fn is_protocol_specifier(specifier: &str) -> bool {
+    if !specifier.starts_with('.') {
+        return false;
+    }
+    let trimmed = specifier.trim_end_matches(".ts").trim_end_matches(".js");
+    trimmed.ends_with(".i")
 }

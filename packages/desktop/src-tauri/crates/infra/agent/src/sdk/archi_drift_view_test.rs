@@ -48,7 +48,7 @@ fn report_of(root: &Path) -> Report {
 
 /// 三类生成物差异（与 IPC `archi_api_check` 同源）。
 fn artifacts_of(root: &Path) -> archi::ArchiApiCheck {
-    archi::api::artifact_check(root).expect("生成物比对应成功")
+    archi::artifact_check(root).expect("生成物比对应成功")
 }
 
 /// 对象键集（`json!` 的插入序）。
@@ -144,8 +144,8 @@ fn 键集齐备且零计数键() {
     assert_eq!(payload["truncated"], false, "预算内 `truncated` 为 false");
     assert_eq!(
         keys(&payload["artifacts"]),
-        vec!["mismatched", "orphaned", "missing"],
-        "生成物三类差异三列恒在场"
+        vec!["unformatted", "orphaned"],
+        "协议面两列恒在场（unformatted / orphaned；旧三列 mismatched/missing 已随生成器退役）"
     );
 }
 
@@ -173,7 +173,7 @@ fn 契约判据按tier分槽() {
     let mut report = report_of(healthy_root("tier").path());
     report.api_findings.clear();
     report.api_findings.push(api_finding(
-        ArchiApiFindingKind::ApiMissing,
+        ArchiApiFindingKind::ApiUnfulfilled,
         ApiFindingSeverity::Warn,
     ));
     report.api_findings.push(api_finding(
@@ -191,14 +191,14 @@ fn 契约判据按tier分槽() {
     );
     assert_eq!(api_warnings.len(), 1, "warn 档一条");
     assert_eq!(
-        api_warnings[0]["kind"], "apiMissing",
-        "tier = warn 的 apiMissing 落 warn 槽（kind 自带档位被忽略）"
+        api_warnings[0]["kind"], "apiUnfulfilled",
+        "tier = warn 的 apiUnfulfilled 落 warn 槽（kind 自带档位被忽略）"
     );
     // 判据面自证：这两条 kind 的「按 kind 算」档位与夹具相反
     assert_eq!(
-        severity(ArchiApiFindingKind::ApiMissing, true),
+        severity(ArchiApiFindingKind::ApiUnfulfilled, true),
         ApiFindingSeverity::Error,
-        "apiMissing 元素有代码时按 kind 算为 error（夹具刻意相反）"
+        "apiUnfulfilled 元素有代码时按 kind 算为 error（夹具刻意相反）"
     );
 }
 
@@ -269,19 +269,19 @@ fn artifacts与既有比对同源() {
     let second = artifacts_of(temp.path());
     let payload = check_problems(&report, &first, None);
     assert_eq!(
-        payload["artifacts"]["mismatched"],
-        serde_json::json!(second.mismatched),
-        "mismatched 三列与既有比对逐条相等"
+        payload["artifacts"]["unformatted"],
+        serde_json::json!(second.unformatted),
+        "unformatted 与既有比对逐条相等"
     );
     assert_eq!(
         payload["artifacts"]["orphaned"],
         serde_json::json!(second.orphaned),
         "orphaned 与既有比对逐条相等"
     );
-    assert_eq!(
-        payload["artifacts"]["missing"],
-        serde_json::json!(second.missing),
-        "missing 与既有比对逐条相等"
+    assert!(
+        payload["artifacts"].get("mismatched").is_none()
+            && payload["artifacts"].get("missing").is_none(),
+        "旧三列键零残留"
     );
     assert!(
         !payload.as_object().expect("对象").contains_key("remedy"),
@@ -507,8 +507,8 @@ fn 空报告十一键恒在场() {
     );
     assert_eq!(
         payload["artifacts"].as_object().expect("对象").len(),
-        3,
-        "artifacts 三列恒在场"
+        2,
+        "artifacts 两列恒在场"
     );
 }
 
@@ -738,7 +738,7 @@ fn 抑制面范围过滤成对锚点() {
 }
 
 /// 回归（AC-6）：零留痕报告 ⇒ `suppressed: []`（键在场、零裁剪）；范围过滤不改条目档位
-/// ——分槽只按 `tier`（`apiMissing` 落 `apiErrors`、`docMissing` 落 `apiWarnings`），
+/// ——分槽只按 `tier`（`apiUnfulfilled` 落 `apiErrors`、`docMissing` 落 `apiWarnings`），
 /// `severity` 与预算常量单点零改动。
 #[test]
 fn 零留痕报告空数组与分槽档位零改动() {
@@ -758,7 +758,7 @@ fn 零留痕报告空数组与分槽档位零改动() {
         ApiFindingSeverity::Warn,
     ));
     with_api.api_findings.push(api_finding(
-        ArchiApiFindingKind::ApiMissing,
+        ArchiApiFindingKind::ApiUnfulfilled,
         ApiFindingSeverity::Error,
     ));
     let scoped = check_problems(
@@ -780,7 +780,7 @@ fn 零留痕报告空数组与分槽档位零改动() {
     assert!(
         kinds_in("apiErrors")
             .iter()
-            .any(|kind| kind == "apiMissing"),
+            .any(|kind| kind == "apiUnfulfilled"),
         "error 档条目进 apiErrors：{:?}",
         kinds_in("apiErrors")
     );
@@ -794,13 +794,111 @@ fn 零留痕报告空数组与分槽档位零改动() {
     assert!(
         !kinds_in("apiWarnings")
             .iter()
-            .any(|kind| kind == "apiMissing"),
+            .any(|kind| kind == "apiUnfulfilled"),
         "error 档不进 apiWarnings（分槽只按 tier）"
     );
     assert_eq!(
-        severity(ArchiApiFindingKind::ApiMissing, true),
+        severity(ArchiApiFindingKind::ApiUnfulfilled, true),
         ApiFindingSeverity::Error,
         "severity 单点读数不变"
     );
     assert_eq!(CHECK_BUDGET_BYTES, 24 * 1024, "预算常量单点不变");
+}
+
+// ---------------------------------------------------------------------------
+// 契约判据两闸与接线段：tier 分槽与 passed 派生（本变更）
+// ---------------------------------------------------------------------------
+
+/// 正向 / 边界：两闸（`protocolForeignDep` / `protocolUndeclaredDep`）恒 error 档进
+/// `apiErrors`；`protocolUnlinked` 恒 warn 档进 `apiWarnings` 且不拉低 `passed`；
+/// 分槽按内存态 `tier`、`passed` 取 `has_error_tier`。
+#[test]
+fn 协议两闸与未接线分槽且passed随tier() {
+    let healthy = healthy_root("gates");
+    let mut report = report_of(healthy.path());
+    let artifacts = artifacts_of(healthy.path());
+    report.api_findings.clear();
+    for kind in [
+        ArchiApiFindingKind::ProtocolForeignDep,
+        ArchiApiFindingKind::ProtocolUndeclaredDep,
+        ArchiApiFindingKind::ProtocolUnlinked,
+    ] {
+        report
+            .api_findings
+            .push(api_finding(kind, severity(kind, true)));
+    }
+    assert_eq!(
+        severity(ArchiApiFindingKind::ProtocolForeignDep, false),
+        ApiFindingSeverity::Error,
+        "protocolForeignDep 恒 error"
+    );
+    assert_eq!(
+        severity(ArchiApiFindingKind::ProtocolUndeclaredDep, false),
+        ApiFindingSeverity::Error,
+        "protocolUndeclaredDep 恒 error"
+    );
+    assert_eq!(
+        severity(ArchiApiFindingKind::ProtocolUnlinked, true),
+        ApiFindingSeverity::Warn,
+        "protocolUnlinked 恒 warn"
+    );
+
+    let payload = check_problems(&report, &artifacts, None);
+    let errors = payload["apiErrors"].as_array().expect("apiErrors 为数组");
+    let warnings = payload["apiWarnings"]
+        .as_array()
+        .expect("apiWarnings 为数组");
+    assert_eq!(errors.len(), 2, "两闸 error 档进 apiErrors：{errors:?}");
+    assert!(
+        errors
+            .iter()
+            .any(|item| item["kind"] == "protocolForeignDep"),
+        "`protocolForeignDep` 在 error 槽：{errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .any(|item| item["kind"] == "protocolUndeclaredDep"),
+        "`protocolUndeclaredDep` 在 error 槽：{errors:?}"
+    );
+    assert_eq!(
+        warnings.len(),
+        1,
+        "protocolUnlinked 落 warn 槽：{warnings:?}"
+    );
+    assert_eq!(
+        warnings[0]["kind"], "protocolUnlinked",
+        "warn 槽条目为 protocolUnlinked"
+    );
+    assert!(!report.passed(), "含 error 档判据 ⇒ passed = false");
+    assert!(
+        archi::drift::report::has_error_tier(&report.api_findings),
+        "has_error_tier 与 passed 同源为真"
+    );
+    assert_eq!(payload["passed"], false, "投影 passed 同源");
+
+    report
+        .api_findings
+        .retain(|finding| finding.kind == ArchiApiFindingKind::ProtocolUnlinked);
+    let payload = check_problems(&report, &artifacts, None);
+    assert!(
+        payload["apiErrors"]
+            .as_array()
+            .expect("apiErrors 为数组")
+            .is_empty(),
+        "只留 protocolUnlinked ⇒ error 槽空"
+    );
+    assert_eq!(
+        payload["apiWarnings"]
+            .as_array()
+            .expect("apiWarnings 为数组")
+            .len(),
+        1,
+        "protocolUnlinked 仍在 warn 槽"
+    );
+    assert!(
+        report.passed(),
+        "protocolUnlinked 恒 warn ⇒ 不进 passed（passed 保持 true）"
+    );
+    assert_eq!(payload["passed"], true, "投影 passed 同源为 true");
 }

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vite-plus/test';
 
 import type { ArchiInterfaceAsset, ArchiRollupGroup } from '@/types/generated/bindings';
@@ -14,7 +17,6 @@ function asset(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfaceAsse
     classes: [],
     types: [],
     reexports: [],
-    categories: {},
     abstract: '',
     reexportedAs: [],
     ...overrides,
@@ -106,5 +108,27 @@ describe('surfaceGroups：op reexport 键自动入 function 组', () => {
     const ops = groups.find((group) => group.key === 'ops');
     expect(ops?.items.map((item) => item.name)).toEqual(['ask_validate', 'parse']);
     expect(ops?.items.map((item) => item.kind)).toEqual(['function', 'function']);
+  });
+});
+
+describe('surfaceGroups：协议声明集四数组与 categories 退役', () => {
+  it('单数组有值应仅输出该组（四组互不扩张）', () => {
+    const groups = surfaceGroups(asset({ types: ['Session'] }), surfaceUsage([]));
+    expect(groups.map((group) => group.key)).toEqual(['types']);
+    expect(groups[0]?.items.map((item) => item.name)).toEqual(['Session']);
+  });
+
+  it('categories 删除：输入对象无该字段仍正常工作，源码零读取', () => {
+    const assetWithoutCategories = asset({ ops: ['load'] });
+    expect('categories' in assetWithoutCategories).toBe(false);
+    expect(
+      surfaceGroups(assetWithoutCategories, surfaceUsage([])).map((group) => group.key),
+    ).toEqual(['ops']);
+
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/lib/surface-items.ts'),
+      'utf8',
+    );
+    expect(source).not.toContain('categories');
   });
 });

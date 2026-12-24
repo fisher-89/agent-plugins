@@ -186,6 +186,7 @@ const GAPS_MODEL: &str = concat!(
     "[element.\"App.Core\"]\n",
     "kind = \"module\"\n",
     "path = [\"./src/core/\"]\n",
+    "api = \"src/core/x.i.ts\"\n",
     "entry = \"none\"\n",
     "\n",
     "[element.\"App.Ui\"]\n",
@@ -211,21 +212,23 @@ const GAPS_MODEL: &str = concat!(
     "to = \"App.Core\"\n",
 );
 
-/// 缺口/资产夹具：`App`（有 doc 无 schema + 入口可用而生成物不在盘）/ `App.Core`
-/// （有 schema 无 doc）/ `App.Ui`（`composite` ⇒ 不适用）/ `App.Plain`（无 `path` 且
+/// 缺口/资产夹具：`App`（有 doc 无协议 + 入口可用而协议不在盘）/ `App.Core`
+/// （协议在盘无 doc）/ `App.Ui`（`composite` ⇒ 不适用）/ `App.Plain`（无 `path` 且
 /// `entry` 未声明）/ `App.Full`（三资产齐备）。
 fn gaps_dir(tag: &str) -> TempDir {
     let temp = TempDir::new(tag);
     temp.write_model("01-gaps.toml", GAPS_MODEL);
     temp.write("src/app/lib.rs", "pub fn root() {}\n");
     temp.write("src/core/x.ts", "export const x = 1;\n");
+    temp.write("src/core/x.i.ts", "export declare function x(): void;\n");
     temp.write("src/ui/y.ts", "export const y = 1;\n");
     temp.write("src/full/mod.ts", "export const full = 1;\n");
-    temp.write("src/full/mod.i.ts", "// 生成物\n");
+    temp.write(
+        "src/full/mod.i.ts",
+        "export declare function full(): void;\n",
+    );
     temp.write_asset("App.md", "# App\n\n## 职能\n\n应用根。\n");
     temp.write_asset("App/Full.md", "# App.Full\n");
-    temp.write_asset("App/Core.schema.json", "{}\n");
-    temp.write_asset("App/Full.schema.json", "{}\n");
     temp
 }
 
@@ -703,17 +706,12 @@ fn resolve三资产缺口四类() {
     assert_eq!(
         report.gaps.docs,
         vec!["App.Core".to_owned()],
-        "有 schema 无 doc ⇒ docs"
+        "协议在盘无 doc ⇒ docs"
     );
     assert_eq!(
-        report.gaps.schemas,
+        report.gaps.protocols,
         vec!["App".to_owned()],
-        "有 doc 无 schema ⇒ schemas"
-    );
-    assert_eq!(
-        report.gaps.generated,
-        vec!["App".to_owned()],
-        "入口可用而生成物不在盘 ⇒ generated"
+        "有协议地址而协议不在盘 ⇒ protocols"
     );
     assert_eq!(
         report.gaps.paths,
@@ -729,8 +727,7 @@ fn resolve三资产缺口四类() {
     let app = element_of(&report, "App");
     assert!(app.assets.applicable, "有 path 且非 composite ⇒ 适用");
     assert!(app.assets.doc.present, "文档在盘");
-    assert!(!app.assets.schema.present, "接口定义不在盘");
-    assert!(!app.assets.generated.present, "生成物不在盘");
+    assert!(!app.assets.protocol.present, "协议不在盘");
     assert_eq!(
         app.assets.doc.path.as_deref(),
         Some(".dev-team/architecture/models/App.md"),
@@ -738,18 +735,17 @@ fn resolve三资产缺口四类() {
     );
 
     let core = element_of(&report, "App.Core");
-    assert!(core.assets.schema.present, "接口定义在盘");
+    assert!(core.assets.protocol.present, "协议在盘");
     assert!(!core.assets.doc.present, "文档不在盘");
 
     let full = element_of(&report, "App.Full");
     assert!(full.assets.doc.present, "三资产齐备：doc");
-    assert!(full.assets.schema.present, "三资产齐备：schema");
-    assert!(full.assets.generated.present, "三资产齐备：generated");
+    assert!(full.assets.protocol.present, "三资产齐备：protocol");
     assert!(full.gaps.is_empty(), "齐备元素零缺口");
     assert_eq!(
-        full.assets.generated.path.as_deref(),
+        full.assets.protocol.path.as_deref(),
         Some("src/full/mod.i.ts"),
-        "生成物落点 = 入口同级 `<主干>.i.<扩展>`"
+        "协议落点 = 入口同级 `<主干>.i.<扩展>`"
     );
 }
 
@@ -765,7 +761,7 @@ fn resolve资产不适用不读成缺口() {
 
     let ui = element_of(&report, "App.Ui");
     assert!(!ui.assets.applicable, "composite ⇒ 不适用");
-    for asset in [&ui.assets.doc, &ui.assets.schema, &ui.assets.generated] {
+    for asset in [&ui.assets.doc, &ui.assets.protocol] {
         assert!(asset.path.is_none(), "不适用的资产零落点");
         assert!(!asset.present, "不适用的资产恒不在盘");
     }
@@ -1184,11 +1180,11 @@ fn ResolveAssets四组合与ResolveAsset两态() {
     let value = serde_json::to_value(&report.elements[0].assets).expect("序列化");
     assert_eq!(
         key_set(&value),
-        ["applicable", "doc", "schema", "generated"]
+        ["applicable", "doc", "protocol"]
             .into_iter()
             .map(str::to_owned)
             .collect::<BTreeSet<String>>(),
-        "四键齐备"
+        "三键齐备"
     );
     assert_eq!(
         key_set(&value["doc"]),
@@ -1205,8 +1201,14 @@ fn ResolveAssets四组合与ResolveAsset两态() {
     let full = &element_of(&report, "App.Full").assets;
     assert!(full.applicable && full.doc.present, "组合 (true, true)");
     let app = &element_of(&report, "App").assets;
-    assert!(app.applicable && !app.schema.present, "组合 (true, false)");
-    assert!(app.schema.path.is_some(), "有落点但不在盘：path 仍给派生串");
+    assert!(
+        app.applicable && !app.protocol.present,
+        "组合 (true, false)"
+    );
+    assert!(
+        app.protocol.path.is_some(),
+        "有落点但不在盘：path 仍给派生串"
+    );
     assert!(
         ui.doc.path.is_none(),
         "无落点（不适用）：path 为 null——与「有落点但不在盘」是两件事"
@@ -1222,7 +1224,7 @@ fn ResolveAssetFiles四列与落点三键() {
     let value = serde_json::to_value(&report.asset_files).expect("序列化");
     assert_eq!(
         key_set(&value),
-        ["model", "doc", "schema", "generated"]
+        ["model", "doc", "protocol"]
             .into_iter()
             .map(str::to_owned)
             .collect::<BTreeSet<String>>(),
@@ -1237,12 +1239,11 @@ fn ResolveAssetFiles四列与落点三键() {
         .asset_files
         .doc
         .iter()
-        .chain(report.asset_files.schema.iter())
-        .chain(report.asset_files.generated.iter())
+        .chain(report.asset_files.protocol.iter())
         .any(|file| file.element == "App.Ui");
     assert!(!ui_in_other_columns, "零资产元素在三资产列零条目");
 
-    let entry = &report.asset_files.generated[0];
+    let entry = &report.asset_files.protocol[0];
     let value = serde_json::to_value(entry).expect("序列化");
     assert_eq!(
         key_set(&value),
@@ -1264,18 +1265,11 @@ fn ResolveGaps六数组键恒在场() {
     let value = serde_json::to_value(&report.gaps).expect("序列化");
     assert_eq!(
         key_set(&value),
-        [
-            "unowned",
-            "paths",
-            "entries",
-            "docs",
-            "schemas",
-            "generated"
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<BTreeSet<String>>(),
-        "六数组键恒在场"
+        ["unowned", "paths", "entries", "docs", "protocols"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<String>>(),
+        "五数组键恒在场"
     );
     for key in keys(&value) {
         assert_eq!(value[key.as_str()], json!([]), "零缺口即空数组：{key}");

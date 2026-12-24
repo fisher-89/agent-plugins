@@ -1,5 +1,5 @@
-//! 归属单点（语言无关）：元素 `path` 条目归一后的**最长前缀匹配** + 生成物的
-//! **入口派生路径恒等命中**。
+//! 归属单点（语言无关）：元素 `path` 条目归一后的**最长前缀匹配** + 协议地址的
+//! **地址索引恒等命中**。
 //!
 //! 归属是**纯事实**——不看 `path` 之外任何字段（归属与档位正交：所有 `path` 非空的元素都
 //! 参与归属，`matched[]` 因此是全量），也不看判据面：
@@ -10,16 +10,15 @@
 //! （`duplicatePath`），那样的模型到不了本模块——故本模块只剩「有主 / 无主」两态，
 //! MUST NOT 增设第三个「同长多命中」变体（它只会让前一句变成假话）。
 //!
-//! **`.i.<ext>` 生成物按入口派生路径的恒等命中判定**：生成物落**实现入口同级**
-//! （`<入口目录>/<入口主干>.i.<ext>`），那条相对路径是 `entry` 的单值函数
-//! （[`crate::api::paths::generated_rel`]），故归属查表即**归一路径 → FQN** 的
-//! `BTreeMap` 命中——不经 `path`、不做候选并集、零启发式。查表未命中时按普通源文件走
-//! 最长前缀（`normalize` / `prefix_matches` / `module_roots` / `contains_count` 语义逐字
-//! 不变）。
+//! **`.i.<ext>` 协议文件按协议地址的恒等命中判定**：协议地址随实现入口同级
+//! （`<入口目录>/<入口主干>.i.<ext>`，或模型 `api` 给出的显式地址），故归属查表即
+//! **归一地址 → FQN** 的 `BTreeMap` 命中——不经 `path`、不做候选并集、零启发式。查表
+//! 未命中时按普通源文件走最长前缀（`normalize` / `prefix_matches` / `module_roots` /
+//! `contains_count` 语义逐字不变）。
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::api::paths::{generated_kind, generated_rel, language_of};
+use crate::api::paths::api_address_of;
 use crate::dto::ArchiElement;
 
 /// 归属结果（封闭二值）。
@@ -35,7 +34,7 @@ pub enum Owner {
 }
 
 /// 归属命中的来源（封闭二值）：`Path` = 最长前缀命中某条 `path` 条目、
-/// `Generated` = 生成物按入口派生路径的**恒等命中**（不经 `path`）。
+/// `Generated` = 协议文件按协议地址的**恒等命中**（不经 `path`）。
 ///
 /// **crate 内面**：实测无跨 crate 消费者（`infra/agent` 只吃 `resolve` 的 JSON），
 /// 且 `&self` 接收器位契约表达不了——跨元素一律经 `ResolveMatch.via` 的 `string` 字段。
@@ -43,7 +42,7 @@ pub enum Owner {
 pub(crate) enum OwnerVia {
     /// 最长前缀命中元素 `path` 条目
     Path,
-    /// 生成物入口派生路径恒等命中
+    /// 协议地址恒等命中（`.i.*`）
     Generated,
 }
 
@@ -64,16 +63,16 @@ impl OwnerVia {
 pub(crate) struct OwnerMatch {
     /// 命中元素 FQN
     pub fqn: String,
-    /// 命中的归一后 `path` 条目（`via = Generated` 时为 `None`——生成物不经 `path`）
+    /// 命中的归一后 `path` 条目（`via = Generated` 时为 `None`——协议文件不经 `path`）
     pub matched: Option<String>,
     /// 命中来源
     pub via: OwnerVia,
 }
 
-/// 归属索引（构建一次复用）：归一后的 `(元素 FQN, 前缀)` 条目表 + 生成物入口索引。
+/// 归属索引（构建一次复用）：归一后的 `(元素 FQN, 前缀)` 条目表 + 协议地址索引。
 pub struct OwnerIndex {
     entries: Vec<OwnerEntry>,
-    /// 生成物的 repo 相对路径 → 元素 FQN（入口派生路径的恒等命中表）
+    /// 协议地址（`api` 显式 / `entry` 派生）→ 元素 FQN（地址键恒等索引，双射）
     generated: BTreeMap<String, String>,
 }
 
@@ -94,10 +93,11 @@ fn normalize(path: &str) -> String {
 }
 
 impl OwnerIndex {
-    /// 构建归属索引：只收 `path` 非空元素（条目归一，空条目丢弃），并按入口建生成物索引。
+    /// 构建归属索引：只收 `path` 非空元素（条目归一，空条目丢弃），并按协议地址建
+    /// **地址索引**（`.i.*` 归属由地址直连，不经 `path`）。
     ///
-    /// 生成物索引的同值后写覆盖**不可达**：同一入口被两元素声明由装载期停摆判据
-    /// （`duplicatePath`）拦下，那样的模型到不了本函数。
+    /// 地址索引的同值后写覆盖**不可达**：同一协议地址被两元素声明（含显式 `api` 与
+    /// `entry` 派生撞车）由装载期停摆判据（`duplicatePath`）拦下，那样的模型到不了本函数。
     pub fn build(elements: &[ArchiElement]) -> OwnerIndex {
         let mut entries = Vec::new();
         let mut generated: BTreeMap<String, String> = BTreeMap::new();
@@ -112,15 +112,9 @@ impl OwnerIndex {
                     prefix,
                 });
             }
-            let Some(entry) = element.entry.as_deref() else {
-                continue;
-            };
-            // `"none"` / 非法形态都在 `generated_rel` 与 `generated_kind` 内被挡下
-            // （语言不可判 ⇒ 无生成物种类 ⇒ 无落点），本层零重复判据
-            let Some(kind) = generated_kind(language_of(entry)) else {
-                continue;
-            };
-            let Some(rel) = generated_rel(entry, kind) else {
+            // 协议地址（`api` 显式或 `entry` 派生）→ FQN 的**恒等索引**（双射）：
+            // `"none"` / 派生不出的形态都在 `api_address_of` 内被挡下，本层零重复判据
+            let Some(rel) = api_address_of(element.api.as_deref(), element.entry.as_deref()) else {
                 continue;
             };
             generated.insert(rel, element.fqn.clone());
@@ -128,7 +122,7 @@ impl OwnerIndex {
         OwnerIndex { entries, generated }
     }
 
-    /// 归属：先按生成物入口索引**恒等命中**（`.i.<ext>` 不经 `path`），否则走最长前缀。
+    /// 归属：先按协议地址索引**恒等命中**（`.i.<ext>` 不经 `path`），否则走最长前缀。
     ///
     /// 前缀判据 = `rel == prefix` 或 `rel.starts_with(prefix + "/")`（目录形态），或
     /// `rel == prefix`（文件型 `path`）。最长档按归一前缀的字符数取最大。
@@ -145,7 +139,7 @@ impl OwnerIndex {
 
     /// 归属的结构面：命中元素的 FQN + 命中的那条 `path` 条目 + 命中来源。
     ///
-    /// 判据与 [`Self::owner_of`] **逐字同源**（后者是本函数的薄包装）：先生成物恒等
+    /// 判据与 [`Self::owner_of`] **逐字同源**（后者是本函数的薄包装）：先协议地址恒等
     /// 命中（`matched = None`），否则走最长前缀（`matched` = 该前缀条目）。
     pub(crate) fn owner_match(&self, rel_path: &str) -> Option<OwnerMatch> {
         let rel = normalize(rel_path);

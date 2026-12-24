@@ -4,7 +4,7 @@
 //! [`ArchiApiFindingKind::as_str`] / [`DiagnosticKind::as_str`]，`severity` 取自
 //! [`crate::drift::report::severity`]（契约侧）与本地 [`drift_severity`]（路径类三条恒
 //! `warn`），路径取自 [`crate::api::paths::contract_path`]（文档）与
-//! [`crate::api::paths::schema_path`]（接口）。
+//! [`crate::api::paths::api_rel`] / `api_address_of`（协议）。
 //!
 //! **零 `drift::check`、零 scan、零第二套模型**：推导只用「写工具已持有的字段值 +
 //! `Path::is_file` / `exists`」两类零成本事实（写是高频动作）；第 6 条另消费调用方**已
@@ -12,9 +12,9 @@
 //!
 //! **降噪不变式**：`action = upsert` 时 `kind` 集合 ⊆ 由 `changed` 诱发的集合
 //! （`created` 视为全字段）——`noPath` / `pathNotFound` / `duplicatePath` 只由 `path`
-//! （或 `kind` / `entry`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由
+//! （或 `kind` / `entry` / `api`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由
 //! `created` 诱发（派生 md 的存在性与字段值无关）；**只改 `summary` /
-//! `metadata` / `doc` ⇒ 恒空**。删除动作只允许孤儿接口文件一条（由动作本身解释）。
+//! `metadata` / `doc` ⇒ 恒空**。删除动作只允许孤儿协议文件一条（由动作本身解释）。
 //!
 //! **第 6 条与装载期共用同一个诊断词**（`duplicatePath`）：写面 `warn` 只提示，下一次
 //! 装载 / 生成 / 门禁会因同一条判据停摆——两侧独立产出、互不引用。
@@ -27,11 +27,14 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::api::paths::{
-    checked_root, contract_path, duplicate_entry, duplicate_root, schema_path,
+    api_address_of, checked_root, contract_path, duplicate_api, duplicate_entry, duplicate_root,
 };
 use crate::drift::report::{ApiFindingSeverity, ArchiApiFindingKind, ArchiDriftKind};
-use crate::dto::{ApiStatus, DiagnosticKind, ElementKind};
+use crate::dto::{DiagnosticKind, ElementKind};
 use crate::model::{Element, Model};
+
+/// `api` 的第二态字面量（与 `paths::ENTRY_NONE` 同值：`"none"`）。
+const API_NONE: &str = "none";
 
 /// 一条写面 warning：判据词 + 档位词 + 判据句与下一步。
 ///
@@ -63,7 +66,7 @@ pub fn upsert_warnings(
     let path_induced = created
         || changed
             .iter()
-            .any(|field| field == "path" || field == "kind" || field == "entry");
+            .any(|field| field == "path" || field == "kind" || field == "entry" || field == "api");
     let api_induced = created || changed.iter().any(|field| field == "api");
     let mut warnings: Vec<EditWarning> = Vec::new();
     if path_induced {
@@ -79,17 +82,20 @@ pub fn upsert_warnings(
     warnings
 }
 
-/// 删除成功后的 warnings：只剩「孤儿接口文件」一条（由动作本身解释，不要求 `changed`）。
-pub fn delete_warnings(root: &Path, fqn: &str) -> Vec<EditWarning> {
-    if !schema_on_disk(root, fqn) {
+/// 删除成功后的 warnings：只剩「孤儿协议文件」一条（由动作本身解释，不要求 `changed`）。
+pub fn delete_warnings(root: &Path, element: &Element) -> Vec<EditWarning> {
+    let Some(rel) = api_address_of(element.api.as_deref(), element.entry.as_deref()) else {
+        return Vec::new();
+    };
+    if !root.join(&rel).is_file() {
         return Vec::new();
     }
     vec![warning(
         ArchiApiFindingKind::ApiUnexpected.as_str(),
         contract_severity(ArchiApiFindingKind::ApiUnexpected),
         format!(
-            "{fqn} 已删除但接口定义文件仍在盘：{}——一并清理（否则无人看管）",
-            schema_relative(root, fqn)
+            "{} 已删除但协议 i 文件仍在盘：{rel}——一并清理（否则无人看管）",
+            element.fqn
         ),
     )]
 }
@@ -122,7 +128,7 @@ fn path_warnings(root: &Path, element: &Element, warnings: &mut Vec<EditWarning>
 }
 
 /// 第 6 条：本元素的某条 `path` 与**另一元素**的某条 `path` 归一后同根，**或**本元素的
-/// `entry` 与另一元素的 `entry` 同值（一次写回既可能制造重复的根，也可能制造重复的入口）。
+/// `entry` 与另一元素的 `entry` 同值，**或**本元素的 `api` 与另一元素的协议地址同值。
 ///
 /// **事实源是「写后视图」**，不是任一份单份快照：`recount` 产出的 `element` 是**写后**的
 /// 本元素（跨文件冲突看不见），`model` 是**写前**的全模型（刚写进去的 `path` 看不见）。
@@ -154,7 +160,7 @@ fn root_warnings(model: &Model, element: &Element, warnings: &mut Vec<EditWarnin
             DiagnosticKind::DuplicatePath.as_str(),
             drift_severity(),
             format!(
-                "{} 与 {} 的 path 归一后同根：`{}`——两个元素不得声明同一条 path；重复的根会让双方都拿不到生成物；改模型，不要改实现",
+                "{} 与 {} 的 path 归一后同根：`{}`——两个元素不得声明同一条 path；重复的根会让双方都拿不到协议地址；改模型，不要改实现",
                 element.fqn, others, conflict.path
             ),
         ));
@@ -173,7 +179,28 @@ fn root_warnings(model: &Model, element: &Element, warnings: &mut Vec<EditWarnin
             DiagnosticKind::DuplicatePath.as_str(),
             drift_severity(),
             format!(
-                "{} 与 {} 的 entry 同值：`{}`——一个入口只能属于一个模块；两方会写同一个 `.i` 生成物；改模型，不要改实现",
+                "{} 与 {} 的 entry 同值：`{}`——一个入口只能属于一个模块；两方会写同一份实现；改模型，不要改实现",
+                element.fqn, others, conflict.entry
+            ),
+        ));
+    }
+    let apis = duplicate_api(candidates.iter().map(|candidate| {
+        (
+            candidate.fqn.as_str(),
+            candidate.api.as_deref(),
+            candidate.entry.as_deref(),
+        )
+    }));
+    for conflict in apis {
+        if !conflict.fqns.contains(&element.fqn) {
+            continue;
+        }
+        let others = others_of(&conflict.fqns, &element.fqn);
+        warnings.push(warning(
+            DiagnosticKind::DuplicatePath.as_str(),
+            drift_severity(),
+            format!(
+                "{} 与 {} 的协议地址同值：`{}`——两个元素不得共用一份协议文件（重复的协议地址）；改模型，不要改实现",
                 element.fqn, others, conflict.entry
             ),
         ));
@@ -201,25 +228,31 @@ fn doc_warnings(root: &Path, element: &Element, warnings: &mut Vec<EditWarning>)
         ArchiApiFindingKind::DocMissing.as_str(),
         contract_severity(ArchiApiFindingKind::DocMissing),
         format!(
-            "{} 已创建但派生文档 {} 不在盘——新建元素待补文档：理由写 `.md`、接口写 `.schema.json`（`bootstrap` 取双草稿）",
+            "{} 已创建但派生文档 {} 不在盘——补 `.md` 写理由；协议写 `<入口主干>.i.<ext>`（`archi_contract` 的 `format`）",
             element.fqn,
             contract_relative(root, &element.fqn)
         ),
     ));
 }
 
-/// 第 4 条：`api = none` 但 `<叶段>.schema.json` 已在盘（留白被违反）。
+/// 第 4 条：`api = "none"` 但协议 i 文件已在盘（留白被违反）。
 fn api_warnings(root: &Path, element: &Element, warnings: &mut Vec<EditWarning>) {
-    if element.api != ApiStatus::None || !schema_on_disk(root, &element.fqn) {
+    if element.api.as_deref() != Some(API_NONE) {
+        return;
+    }
+    // `api = "none"` 时协议地址由 `entry` 派生（模型改了 `api` 但文件仍在盘）
+    let Some(rel) = api_address_of(None, element.entry.as_deref()) else {
+        return;
+    };
+    if !root.join(&rel).is_file() {
         return;
     }
     warnings.push(warning(
         ArchiApiFindingKind::ApiUnexpected.as_str(),
         contract_severity(ArchiApiFindingKind::ApiUnexpected),
         format!(
-            "{} 声明无接口面但接口定义在盘：{}——删该 schema 或改 declared",
-            element.fqn,
-            schema_relative(root, &element.fqn)
+            "{} 声明 `api = \"none\"` 但协议 i 文件在盘：{rel}——删该协议文件或改 `api`（去掉 `\"none\"`）",
+            element.fqn
         ),
     ));
 }
@@ -262,21 +295,9 @@ fn contract_on_disk(root: &Path, fqn: &str) -> bool {
     contract_path(root, fqn).is_some_and(|path| path.is_file())
 }
 
-/// `<叶段>.schema.json` 是否在盘（形态非法的 FQN 同样按「不在盘」处理）。
-fn schema_on_disk(root: &Path, fqn: &str) -> bool {
-    schema_path(root, fqn).is_some_and(|path| path.is_file())
-}
-
 /// 文档的 repo 相对展示串（派生不出路径时给一句成因，不静默留空）。
 fn contract_relative(root: &Path, fqn: &str) -> String {
     contract_path(root, fqn)
         .map(|path| crate::api::display(root, &path))
         .unwrap_or_else(|| "（文档路径不可派生）".to_owned())
-}
-
-/// 接口文件的 repo 相对展示串（同上）。
-fn schema_relative(root: &Path, fqn: &str) -> String {
-    schema_path(root, fqn)
-        .map(|path| crate::api::display(root, &path))
-        .unwrap_or_else(|| "（接口路径不可派生）".to_owned())
 }

@@ -3478,7 +3478,7 @@ fn archi_check_runner_region(source: &str) -> &str {
         .expect("ArchiCheckRunner doc 应在源内");
     let rest = &source[start..];
     let end = rest
-        .find("/// 契约生成缝")
+        .find("/// 协议格式整理缝")
         .expect("ArchiCheckRunner 段之后应接 ArtifactGenerateRunner doc");
     &rest[..end]
 }

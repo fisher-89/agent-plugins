@@ -1,0 +1,26 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\workflow)
+error: invalid format string: expected `}`, found `O`
+    --> crates\core\archi\src\api\extract\ts_test.rs:1875:25
+     |
+1875 |         "`import type { Other } from './other.i'` 是协议依赖事实：{:?}",
+     |                       - ^ expected `}` in format string
+     |                       |
+     |                       because of this opening brace
+     |
+     = note: if you intended to print `{`, you can escape it using `{{`
+
+error: could not compile `archi` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

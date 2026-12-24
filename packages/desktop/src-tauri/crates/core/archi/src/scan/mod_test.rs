@@ -15,7 +15,7 @@ use foundation::cancel::CancelFlag;
 
 use crate::drift::report::ArchiScanReport;
 use crate::drift::CheckError;
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
+use crate::dto::{ArchiElement, ElementKind, NodeMark};
 
 use super::exclude::DEFAULT_EXCLUDE_RULES;
 use super::{
@@ -95,7 +95,7 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
         summary: None,
@@ -1341,8 +1341,14 @@ fn 归一单点源码自证() {
     let drift_source = include_str!("../drift/mod.rs");
     assert_eq!(
         drift_source.matches("normalize_names").count(),
-        2,
-        "`drift` 的两处归一（事实名并集 + 伴生名映射后）都转调 `scan::normalize_names`"
+        0,
+        "伴生名映射随 schema 面退役：`drift` 不再转调 `scan::normalize_names`（协议名字逐字比对）"
+    );
+    let relation_source = include_str!("../relation.rs");
+    assert_eq!(
+        relation_source.matches("normalize_names").count(),
+        3,
+        "`relation` 的三处归一（事实名并集 / 未声明桶 / 未使用桶）都转调 `scan::normalize_names`"
     );
 }
 
@@ -1460,10 +1466,11 @@ fn 扫描产出形状锚() {
     );
 }
 
-/// 正向：`.i.*` 生成物不作为源文件生产依赖事实（它是生成器对 `$defs` 的转写，不是
-/// 手写消费）；文件树仍展示，扫描面与 `matched[]` 均不含。
+/// 正向（AC-2 / AC-5）：`.i.*` 协议文件**是**源文件面的一员——它的 `import` 成为该元素
+/// 声明的对外依赖事实（协议由手写，跨元素引用就写在协议里）；文件树与 `matched[]` 一并
+/// 含它，扫描面计数照实。
 #[test]
-fn 生成物i文件不产依赖事实() {
+fn 协议i文件产依赖事实() {
     let temp = TempDir::new("scan-generated-source");
     temp.write("src/auth/token.ts", "export const token = 1;\n");
     temp.write("src/billing/x.ts", "export const x = 1;\n");
@@ -1473,15 +1480,22 @@ fn 生成物i文件不产依赖事实() {
     );
     let ScanOutcome { report, edges } =
         scan_full(temp.root(), &two_element_model(), &[]).expect("扫描应成功");
-    assert!(edges.is_empty(), "生成物的 import 不产边：{edges:?}");
-    assert_eq!(report.scanned_files, 2, "生成物不占扫描面计数");
-    assert!(report.excluded.is_empty(), "生成物不是 exclude 规则的命中");
+    assert_eq!(edges.len(), 1, "协议文件的 import 产一条边：{edges:?}");
+    assert_eq!(
+        edges[0].file, "src/billing/x.i.ts",
+        "边的事实来源是协议文件"
+    );
+    assert_eq!(report.scanned_files, 3, "协议文件占扫描面计数");
+    assert!(
+        report.excluded.is_empty(),
+        "协议文件不是 exclude 规则的命中"
+    );
     assert!(
         report
             .matched
             .iter()
-            .all(|matched| !matched.files.iter().any(|file| file.ends_with(".i.ts"))),
-        "matched[] 不含生成物：{:?}",
+            .any(|matched| matched.files.iter().any(|file| file.ends_with(".i.ts"))),
+        "matched[] 含协议文件：{:?}",
         report.matched
     );
 }

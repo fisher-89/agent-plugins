@@ -1,0 +1,155 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\notification)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\store)
+error[E0277]: the trait bound `api_gen::ApiSymbol: std::cmp::Eq` is not satisfied
+    --> crates\core\archi\src\lib.i.rs:720:5
+     |
+ 716 | #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+     |                                            -- in this derive macro expansion
+...
+ 720 |     pub symbols: Vec<ApiSymbol>,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `std::cmp::Eq` is not implemented for `api_gen::ApiSymbol`
+     |
+help: the trait `std::cmp::Eq` is implemented for `std::vec::Vec<T, A>`
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\alloc\src\vec\mod.rs:4206:1
+     |
+4206 | impl<T: Eq, A: Allocator> Eq for Vec<T, A> {}
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = note: required for `std::vec::Vec<api_gen::ApiSymbol>` to implement `std::cmp::Eq`
+note: required by a bound in `std::cmp::AssertParamIsEq`
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\cmp.rs:379:31
+     |
+ 379 | pub struct AssertParamIsEq<T: Eq + PointeeSized> {
+     |                               ^^ required by this bound in `AssertParamIsEq`
+help: consider annotating `api_gen::ApiSymbol` with `#[derive(Eq)]`
+     |
+ 732 + #[derive(Eq)]
+ 733 | pub struct ApiSymbol {
+     |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `archi` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3156:16
+     |
+3156 |     let temp = asset_dir("assets-none");
+     |                ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3197:16
+     |
+3197 |     let temp = asset_dir("assets-interface-only");
+     |                ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `write_interface` in this scope
+    --> crates\core\archi\src\dto_test.rs:3198:5
+     |
+3198 |     write_interface(
+     |     ^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3226:16
+     |
+3226 |     let temp = asset_dir("assets-doc-only");
+     |                ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3252:16
+     |
+3252 |     let temp = asset_dir("assets-bad-interface");
+     |                ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `write_interface` in this scope
+    --> crates\core\archi\src\dto_test.rs:3253:5
+     |
+3253 |     write_interface(&temp, "App.Auth", "not-an-object", "");
+     |     ^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3288:20
+     |
+3288 |         let temp = asset_dir(&format!("assets-shape-{}", label.len()));
+     |                    ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `write_interface` in this scope
+    --> crates\core\archi\src\dto_test.rs:3289:9
+     |
+3289 |         write_interface(&temp, "App.Auth", defs, properties);
+     |         ^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3303:16
+     |
+3303 |     let temp = asset_dir("reading-static");
+     |                ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3330:16
+     |
+3330 |     let temp = asset_dir("assets-reexport-annotated");
+     |                ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `write_interface` in this scope
+    --> crates\core\archi\src\dto_test.rs:3331:5
+     |
+3331 |     write_interface(
+     |     ^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3367:20
+     |
+3367 |         let temp = asset_dir(&format!("assets-annotation-{}", key.len()));
+     |                    ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `write_interface` in this scope
+    --> crates\core\archi\src\dto_test.rs:3371:9
+     |
+3371 |         write_interface(&temp, "App.Auth", &defs, "");
+     |         ^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3387:16
+     |
+3387 |     let temp = asset_dir("assets-existing-split");
+     |                ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `write_interface` in this scope
+    --> crates\core\archi\src\dto_test.rs:3388:5
+     |
+3388 |     write_interface(
+     |     ^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `asset_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3410:18
+     |
+3410 |     let broken = asset_dir("assets-broken-json");
+     |                  ^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `write_interface` in this scope
+    --> crates\core\archi\src\dto_test.rs:3411:5
+     |
+3411 |     write_interface(&broken, "App.Auth", "not-an-object", "");
+     |     ^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `reexport_dir` in this scope
+    --> crates\core\archi\src\dto_test.rs:3931:16
+     |
+3931 |     let temp = reexport_dir("reexport-fill");
+     |                ^^^^^^^^^^^^ not found in this scope
+
+Some errors have detailed explanations: E0277, E0425.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `archi` (lib test) due to 19 previous errors
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

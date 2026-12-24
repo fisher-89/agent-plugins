@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-class-missing",
-  "modelHash": "sha256:c77b23662f3ccd2c32d494c3617529e0a22c927050edb57fe4b56f4b44dad962",
+  "modelHash": "sha256:42adf9dca73c0e7103f02f4f947cc54d22e4b289488cedaa68df44b667159d6f",
   "model": {
     "elements": 2,
     "relations": 0,
@@ -15,31 +15,18 @@
         "to": null,
         "message": "元素 App 未声明 path（不参与归属；依赖提取会把它视作无主）",
         "occurrences": []
-      },
-      {
-        "kind": "apiWithoutPath",
-        "from": "App",
-        "to": null,
-        "message": "元素 App（kind = package）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 `.dev-team/architecture/models/App.schema.json` 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
-        "occurrences": [
-          {
-            "file": ".dev-team/architecture/models/App.schema.json",
-            "line": 0,
-            "specifier": null,
-            "typeOnly": false
-          }
-        ]
       }
     ]
   },
   "scan": {
-    "scannedFiles": 1,
+    "scannedFiles": 2,
     "excluded": [],
     "unmatchedFiles": [],
     "matched": [
       {
         "element": "App.Mod",
         "files": [
+          "src/mod/mod.i.rs",
           "src/mod/mod.rs"
         ]
       }
@@ -51,16 +38,16 @@
   "suppressed": [],
   "apiFindings": [
     {
-      "kind": "apiMissing",
+      "kind": "apiUnfulfilled",
       "category": "contract",
       "element": "App.Mod",
-      "target": "Widget",
-      "message": "接口定义 .dev-team/architecture/models/App/Mod.schema.json 声明了 Widget 但代码导出集里没有实现（代码导出集：空）——出路：class 手写 `impl <C>Protocol for <C>`（成员签名照抄生成的 trait，缺成员 / 签名不符由编译器 E0046 / E0053 报）",
+      "target": "build",
+      "message": "协议 src/mod/mod.i.rs 声明了 build 但实现导出集里没有（实现导出集：new / Widget）——出路：实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod api_gen;` 接线；签名见证写 `impl Ops for ()`（转发 `super::…`），不符由编译器 E0053 / E0308 报",
       "occurrences": [
         {
-          "file": ".dev-team/architecture/models/App/Mod.schema.json",
-          "line": 0,
-          "specifier": "Widget",
+          "file": "src/mod/mod.i.rs",
+          "line": 3,
+          "specifier": "build",
           "typeOnly": false
         }
       ]

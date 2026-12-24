@@ -322,10 +322,10 @@ export const commands = {
 	archiDrift: (root: string) => __TAURI_INVOKE<ArchiDriftReport>("archi_drift", { root }),
 	/**  左栏文件树数据（仓库源文件与模块根的扁平条目投影）。 */
 	archiFileTree: (root: string) => __TAURI_INVOKE<ArchiFileTree>("archi_file_tree", { root }),
-	/**  契约生成物新鲜度的检查（零写盘）。 */
+	/**  协议格式与孤儿的检查（零写盘）。 */
 	archiApiCheck: (root: string) => __TAURI_INVOKE<ArchiApiCheck>("archi_api_check", { root }),
-	/**  契约生成物写盘（只增只改、从不删）。 */
-	archiApiGenerate: (root: string) => __TAURI_INVOKE<ArchiApiWriteOutcome>("archi_api_generate", { root }),
+	/**  协议格式整理（按 TOML 收录集刷规则管道；只增只改、从不删）。 */
+	archiApiFormat: (root: string) => __TAURI_INVOKE<ArchiApiWriteOutcome>("archi_api_format", { root }),
 	/**  通用文件读取（唯一内容出口）：字节分页 + 同批 stat。 */
 	readFile: (path: string, offset: number | null, limit: number | null) => __TAURI_INVOKE<FileSlice | null>("read_file", { path, offset, limit }),
 	/**  订阅后端事件通知：返回**当前未读数**作为前端徽标初值。 */
@@ -754,20 +754,7 @@ export type AgentRunStatus =
 "interrupted";
 
 /**
- *  接口承诺开关（封闭二值；缺省 `Declared`）。
- * 
- *  语义：`declared` = 本模块承诺有公共接口面（缺省）、`none` = 显式声明本模块
- *  无 API。它是元素的**属性**而非协议正文——签名 / 符号 / 接口定义 MUST NOT 出现在
- *  模型里（接口权威在同目录的 `<叶段>.schema.json`，本枚举只是状态指针）。
- */
-export type ApiStatus = 
-/**  承诺有接口面（缺省） */
-"declared" | 
-/**  显式声明本模块无 API */
-"none";
-
-/**
- *  应用环境线面：`{ mode, dataRoot, source }`（camelCase，与 specta 生成物
+ *  应用环境线面：`{ mode, dataRoot, source }`（camelCase，与 specta 绑定
  *  字段同形）。字段值只搬运，无第二处加工。
  */
 export type AppEnvironment = {
@@ -780,20 +767,19 @@ export type AppEnvironment = {
 };
 
 /**
- *  生成物新鲜度的出线事实（`archi_api_check` 出参）。
+ *  协议格式与孤儿的出线事实（`archi_api_check` 出参）。
  * 
- *  三类差异合起来恰是「点生成会写什么」的完整清单；三列元素为 repo 相对 POSIX
- *  串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。
+ *  两列合起来恰是「盘上协议与 TOML 收录集对不对得上」的完整清单；元素为 repo 相对
+ *  POSIX 串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。协议缺失
+ *  不进任何列（归判据 `apiMissing`），`orphaned` 不删只报。
  */
 export type ArchiApiCheck = {
 	/**  生成载元（`api::meta()` 投影） */
 	meta: ArchiApiMeta,
-	/**  内容不符（文件在盘但字节与渲染结果不同） */
-	mismatched: string[],
-	/**  应删未删（盘上存在、命名符合生成物判据、不在应生成集） */
+	/**  头注释块过旧 / 未刷（`format_source(原文) != 原文`） */
+	unformatted: string[],
+	/**  孤儿协议（盘上命名符合 `.i.*` 判据、不在 TOML 收录集；不删只报） */
 	orphaned: string[],
-	/**  应生成未生成（盘上缺失；应生成集为空 ⇒ 三列全空是正确读数） */
-	missing: string[],
 };
 
 /**
@@ -813,8 +799,8 @@ export type ArchiApiFinding = {
 	/**  判据种类 */
 	kind: ArchiApiFindingKind,
 	/**
-	 *  报告分组（开放值集，**八值**：`entry` / `contract` / `signature` / `reexport` /
-	 *  `nesting` / `constructor` / `doc` / `schema`——`doc` / `schema` 各自单成员）
+	 *  报告分组（开放值集，**八值**：`entry` / `contract` / `relation` / `reexport` /
+	 *  `nesting` / `protocol` / `doc` / `api`——`doc` / `api` 各自单成员）
 	 */
 	category: string,
 	/**  归属元素 FQN */
@@ -827,37 +813,39 @@ export type ArchiApiFinding = {
 	occurrences: ArchiDriftOccurrence[],
 };
 
-/**  接口判据种类（封闭十一值；线格式 camelCase）。 **本变更两处词汇变化**：`apiSignatureMismatch` 退役（签名归编译器——class 走生成 trait 的 `E0046` / `E0053`，function 走签名见证的 `E0308`；脚本不做归一化比较）； 新增 `apiRelationMismatch`（关系 `apis` / `types` 的名字必须是目标元素的公共导出， class 只许进 `apis`）。总数仍十一值。 **与 [`ArchiDriftKind`] 分立**（不并入的两套封闭词汇）：① 事实源不同—— `ArchiDriftKind` 是「模型 relation 图 vs 代码」，本枚举是「契约文件 vs 代码」； ② 扩展节奏不同——契约判据按迁移进度逐个打开，混装要动既有语料金样与全部 `match` 臂。档位两者共通：都走 [`tier`] 一处规则。 */
+/**  接口判据种类（封闭十二值；线格式 camelCase）。**本变更换面**：`apiMissing` 换面为「应有协议地址而 i 文件不在盘」、`apiUnfulfilled` 承接旧「有约定无兑现」；另增 `protocolForeignDep` / `protocolUndeclaredDep` / `protocolUnlinked` 三值；旧 schema 侧三值随面退役。 */
 export type ArchiApiFindingKind = 
 /**  元素根路径下既无生成物也无实现入口（结构前提失效） */
 "apiEntryMissing" | 
-/**  有约定无兑现（声明的 op / 类型在代码里没有） */
-"apiMissing" | 
-/**  代码有 `external` 面但契约未声明（完备性判据，恒 `warn`） */
+/**  有约定无兑现（协议声明的 op / 类型在代码里没有） */
+"apiUnfulfilled" | 
+/**  代码有 `external` 面但协议未声明（完备性判据，恒 `warn`） */
 "apiUndeclared" | 
-/**  留白与其反面矛盾（**单形态**：`api = none` 而 `<叶段>.schema.json` 在盘） */
+/**  留白与其反面矛盾（`api = "none"` 而 i 文件在盘） */
 "apiUnexpected" | 
-/**  父 `$defs` 与子元素 `$defs` 类型名交集非空 */
+/**  父协议与子元素协议的类型名交集非空 */
 "apiShadowing" | 
-/**  跨模块 `$ref` 目标缺失 / 未 declared / 跨 crate / 指向祖先 / 未导出；射程含 `properties` 层外部 op 指针且目标类别须 Function */
-"apiRefMissing" | 
 /**  嵌套元素父子分属不同 crate */
 "apiNestedCrossCrate" | 
-/**  契约 `### 操作` 声明了构造器（应由生成器产出） */
-"apiConstructorDeclared" | 
-/**  关系 `apis` / `types` 的名字不在目标元素接口协议的公共导出面（`properties` 键） */
+/**  关系 `apis` / `types` 的名字不在目标元素协议的公共导出面 */
 "apiRelationMismatch" | 
-/**  文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘， **与 `api` 状态、`doc` 字段都无关** */
+/**  文档未就位（单成因）：派生的 `<archi_models_dir>/<分层目录…>/<叶段>.md` 不在盘，**与 `api` 状态、`doc` 字段都无关** */
 "docMissing" | 
-/**  接口定义未就位：`api = declared` 而派生的 `<叶段>.schema.json` 不在盘（P4，恒 `warn`——「留白」= 空 schema 在盘，不是文件缺） */
-"schemaMissing";
+/**  应有协议地址而 i 文件不在盘（`api` 省略 / 显式路径 ⇒ 派生地址，文件缺席） */
+"apiMissing" | 
+/**  协议 `use` / `import` 指向非协议文件（跨元素纪律） */
+"protocolForeignDep" | 
+/**  协议 `use` 到的名字不在目标元素 relation 的 `apis ∪ types` 里 */
+"protocolUndeclaredDep" | 
+/**  协议未接线 / 缺见证（S1 / S2 / S3 软性继承链；恒 `warn`） */
+"protocolUnlinked";
 
 /**
  *  生成载元的出线形态（`ArchiApiCheck.meta`）。
  * 
- *  只两项：`ApiMeta` 的 `schemaUri` / `common` 规则表 MUST NOT
+ *  只两项：`ApiMeta` 只出这两项，规则资产本体（头注释常量与规则标识）MUST NOT
  *  出线（前端不消费，出线等于把内部载元变成协议面）。`commonDigest` 出**全量**
- *  `sha256:<hex>`——截断只发生在生成物文本（`api::short_digest`），面板自行截断显示。
+ *  `sha256:<hex>`——面板自行截断显示。
  */
 export type ArchiApiMeta = {
 	/**  生成器 crate 版本（`CARGO_PKG_VERSION`） */
@@ -867,42 +855,33 @@ export type ArchiApiMeta = {
 };
 
 /**
- *  接口状态与三条路径的线面投影（并列字段，**投影只报文件在案事实**）：
+ *  两条路径的线面投影（并列字段，**投影只报文件在案事实**）：
  * 
- *  - `status` = **接口文件在案**（`declared` ⟺ `<叶段>.schema.json` 在盘；`none` 否则）；
- *  - 三条路径**各自独立**：`contractPath` 是文档（`<叶段>.md`，理由）、`schemaPath` 是
- *    接口（`<叶段>.schema.json`，手写真相）、`generatedPath` 是生成物（`.i.rs` /
- *    `.i.ts`）——各自在盘才出串（生成物有可用入口即给串，即便尚未生成）。
+ *  - `contractPath` = **文档**（`<archi_models_dir>/<分层目录…>/<叶段>.md`，理由）；
+ *  - `apiPath` = **协议**（实现入口同级 `<入口主干>.i.<ext>` 或模型 `api` 给出的显式
+ *    地址）——**在盘才给串**。
  * 
- *  该字段 MUST NOT 回写模型字段（模型存的是意图，投影报的是事实——「`declared`
- *  而文件缺失」是迁移期主形态，不得被投影抹平），MUST NOT 承载协议正文。
- *  **字段名 `contract_path` 是文档路径**（历史命名）：名字不改以免动 IPC 形状，
- *  语义以本 doc 为准，改名留清理轮。
+ *  两字段**各自独立**、各自在盘才出串。`api` 是否「承诺协议」由 [`ArchiElement::api`]
+ *  唯一持有（三态）；`apiPath` 非 `null` ⟺ 协议文件在盘。该字段 MUST NOT 回写模型字段
+ *  （模型存的是意图，投影报的是事实），MUST NOT 承载协议正文。
  */
 export type ArchiApiRef = {
-	/**  接口状态（接口文件在案事实） */
-	status: ApiStatus,
 	/**  **文档**（`<archi_models_dir>/<分层目录…>/<叶段>.md`）的 repo 相对路径 */
 	contractPath: string | null,
-	/**  **接口**（同目录 `<叶段>.schema.json`，手写真相而非生成物）的 repo 相对路径 */
-	schemaPath: string | null,
-	/**
-	 *  元素生成物（实现入口同级的 `<入口主干>.i.rs` / `<入口主干>.i.ts`）的 repo 相对
-	 *  路径；无可用入口（`Absent` / `Invalid`）⇒ `null`
-	 */
-	generatedPath: string | null,
+	/**  **协议**（`.i.rs` / `.i.ts`，手写真相）的 repo 相对路径；不在盘 / 无协议地址 ⇒ `null` */
+	apiPath: string | null,
 };
 
 /**
- *  生成物写盘结果（`archi_api_generate` 出参）。
+ *  协议写盘结果（`archi_api_format` 出参）。
  * 
- *  `written` = 本次实际写入（新创建或内容变化）；`unchanged` = 应生成且盘上已一致
- *  （本次零写入、mtime 不动）。两者不交叠；生成从不删文件。
+ *  `written` = 本次实际写入（新创建或内容变化）；`unchanged` = 应收录且盘上已一致
+ *  （本次零写入、mtime 不动）。两者不交叠；从不删文件，缺盘不造。
  */
 export type ArchiApiWriteOutcome = {
-	/**  本次实际写入的生成物（repo 相对 POSIX 串） */
+	/**  本次实际写入的协议文件（repo 相对 POSIX 串） */
 	written: string[],
-	/**  应生成且盘上已一致的生成物（repo 相对 POSIX 串） */
+	/**  应收录且盘上已一致的协议文件（repo 相对 POSIX 串） */
 	unchanged: string[],
 };
 
@@ -915,7 +894,7 @@ export type ArchiApiWriteOutcome = {
 export type ArchiAssetSet = {
 	/**  拓扑（模型声明位置与出入度数；零额外读盘） */
 	topology: ArchiTopologyAsset,
-	/**  接口（`<叶段>.schema.json`；只给键名摘要，不给 content） */
+	/**  协议（`.i.*` 协议文件；只给声明名摘要，不给 content） */
 	interface: ArchiInterfaceAsset,
 	/**  文档（`<叶段>.md`；只给 `##` 段名与体量，不给正文） */
 	doc: ArchiDocAsset,
@@ -1011,9 +990,9 @@ export type ArchiDiagnosticKind =
 "unknownReference" | 
 /**  子元素已声明而祖先未声明 */
 "orphanHierarchy" | 
-/**  `entry` 不在该元素 `path` 的覆盖范围内（I4） */
-"entryOutsidePath" | 
-/**  同一归一路径 / 同一入口被两个元素声明（I7 + I8） */
+/**  `path` / `entry` / `api` 声明的地址不在该元素 `path` 覆盖范围内（I4；message 必点名字段） */
+"outsidePath" | 
+/**  同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9） */
 "duplicatePath";
 
 /**
@@ -1158,16 +1137,19 @@ export type ArchiElement = {
 	modelLine: number,
 	/**  节点标记（本期恒 `none`） */
 	mark: NodeMark,
-	/**  接口承诺开关（模型字段的拷贝；协议正文不进模型） */
-	api: ApiStatus,
+	/**
+	 *  协议地址指针（模型字段的拷贝、三态：`null` = 省略由 `entry` 派生 / `"none"` =
+	 *  显式标记尚未定义 i 文件 / 路径 = 显式协议地址；协议正文不进模型）
+	 */
+	api: string | null,
 	/**
 	 *  实现入口指针（模型字段的拷贝；线格式 `entry`，缺省 `null`，**显式字段不省略**
 	 *  ——与「投影不补默认值」同款）
 	 */
 	entry: string | null,
 	/**
-	 *  入口文档指针（模型字段的拷贝；单值，仅 `api = none` 元素有值；`declared` 的
-	 *  入口文档由派生 `contract_path` 给出）
+	 *  入口文档指针（模型字段的拷贝；单值，仅 `api = none` 元素有值；其余两态（省略 /
+	 *  路径）的入口文档由派生 `contract_path` 给出）
 	 */
 	doc: string | null,
 };
@@ -1215,16 +1197,14 @@ export type ArchiGraph = {
 };
 
 /**
- *  接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
+ *  接口资产：**协议文件**的声明名摘要与一句话判读（**零 content**）。
  * 
- *  四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键
- *  （`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带
- *  `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
- *  `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
- *  且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
- *  `enum` / `variant` / `scalar` / `object` / `array` / `map`，零值键可省）。`reexportedAs`
- *  是父链上的一跳
- *  再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
+ *  四个名字数组即定义（来源 = 协议声明集）：`ops` = `pub trait Ops` 的方法 /
+ *  `export declare function|const`、`classes` = `export declare class`、`types` =
+ *  `pub struct/enum/type` / `export interface|type`、`reexports` = 协议 reexport
+ *  （`pub use …::X;` / `export type { X } from './y.i'`）。整读协议文件会灌爆上下文，且
+ *  键名已够定位。`reexportedAs` 是父链上的一跳再导出别名（只扫本元素 FQN 的父链、不扫
+ *  全仓、不做不动点）。
  */
 export type ArchiInterfaceAsset = {
 	/**  接口定义文件的 repo 相对路径（派生不出路径时为 `null`） */
@@ -1233,19 +1213,17 @@ export type ArchiInterfaceAsset = {
 	present: boolean,
 	/**  文件字节数（不在盘 ⇒ `0`） */
 	bytes: number,
-	/**  操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据） */
+	/**  操作名（`pub trait Ops` 方法 / `export declare function|const`；去重、字典序） */
 	ops: string[],
-	/**  class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序） */
+	/**  class 名（`export declare class`；去重、字典序） */
 	classes: string[],
-	/**  本模块自有类型键（`$defs` 里**非透传条目**者；含 `$defs` x-class） */
+	/**  类型名（`pub struct/enum/type` / `export interface|type`；去重、字典序） */
 	types: string[],
-	/**  透传键（`$defs` 里的**透传条目**者） */
+	/**  协议 reexport 名（`pub use …::X;` / `export type { X } from './y.i'`） */
 	reexports: string[],
-	/**  `$defs` 形状分布（形状名 → 条数；字典序，零条目的形状不出现） */
-	categories: { [key in string]: number },
 	/**  一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线） */
 	abstract: string,
-	/**  一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组） */
+	/**  一跳再导出别名（只扫本元素 FQN 的父链：祖先协议文件的 reexport 带别名者；不扫全仓、不做不动点；`present = false` 时为空数组） */
 	reexportedAs: ArchiReexportAlias[],
 };
 
@@ -1269,11 +1247,11 @@ export type ArchiModuleDetail = {
 	children: string[],
 	/**
 	 *  模型 `doc` 字段的原样投影（**约定字段，零判据读者**：约定只有 `api = none` 的
-	 *  元素会写，`declared` 写了也照原样出线）；呈现规则（只在 `api = none` 渲染
-	 *  「入口文档」段）不在投影层
+	 *  元素会写，其余两态（省略 / 路径）写了也照原样出线）；呈现规则（只在 `api = none`
+	 *  渲染「入口文档」段）不在投影层
 	 */
 	doc: string | null,
-	/**  接口状态与三条路径的并列字段（文档 / 接口 / 生成物各自独立） */
+	/**  两条路径的并列字段（`contractPath` 文档 / `apiPath` 协议，各自独立、在盘才给串） */
 	api: ArchiApiRef,
 	/**  入口解析结果（三态：有值 `path` / `absence` 两值 / 不可用成因 `problem`） */
 	resolvedEntry: ArchiResolvedEntry,
@@ -1311,7 +1289,7 @@ export type ArchiModulePage = {
 	},
 };
 
-/**  `ArchiModulePage.rollup` 的值位内联容器（不出线名、不进 `$defs`）。 */
+/**  `ArchiModulePage.rollup` 的值位内联容器（不出线名、不另立具名类型）。 */
 export type ArchiModuleRollup = {
 	/**  出向汇总组（T 内指向 T 外按 `to` 归组）。 */
 	outgoing: ArchiRollupGroup[],
@@ -1319,7 +1297,7 @@ export type ArchiModuleRollup = {
 	incoming: ArchiRollupGroup[],
 };
 
-/**  `ArchiModulePage.slice` 的值位内联容器（不出线名、不进 `$defs`）。 */
+/**  `ArchiModulePage.slice` 的值位内联容器（不出线名、不另立具名类型）。 */
 export type ArchiModuleSlice = {
 	/**  切片元素（含子树 T 成员与跨界端点；FQN 字典序）。 */
 	elements: ArchiElement[],
@@ -1329,7 +1307,7 @@ export type ArchiModuleSlice = {
 
 /**  接口面的一跳再导出别名：本元素的名字被哪个祖先元素以何别名再导出。 */
 export type ArchiReexportAlias = {
-	/**  本元素内的名字（op 名或 `$defs` 名） */
+	/**  本元素内的名字（op 名或类型名） */
 	name: string,
 	/**  再导出方 FQN */
 	element: string,
@@ -1377,7 +1355,7 @@ export type ArchiResolvedEntry = {
 	problem: string | null,
 };
 
-/**  `ArchiRollupGroup.edges` 项的值位内联容器（不出线名、不进 `$defs`）。 */
+/**  `ArchiRollupGroup.edges` 项的值位内联容器（不出线名、不另立具名类型）。 */
 export type ArchiRollupEdge = {
 	/**  贡献叶子边的起点元素 FQN。 */
 	from: string,
@@ -1786,7 +1764,7 @@ export type ChangeStepKind =
 "finalize" | 
 /**  archi-check 门禁工具步（架构漂移判定，定向反馈边） */
 "archiCheck" | 
-/**  契约生成工具步（dev-design 相位确定性生成一轮；尾部追加） */
+/**  协议格式整理工具步（dev-design 相位整理一轮；尾部追加） */
 "apiGenerate";
 
 /**
@@ -2609,7 +2587,7 @@ export type RunStepKind =
 "finalize" | 
 /**  archi-check 门禁工具步（架构漂移判定；尾部追加——bincode 下标纪律） */
 "archi_check" | 
-/**  契约生成步（dev-design 相位确定性生成一轮；尾部追加——bincode 下标纪律） */
+/**  协议格式整理步（dev-design 相位整理一轮；尾部追加——bincode 下标纪律） */
 "api_generate";
 
 /**  run 步状态四值（线格式 camelCase 词）。 */

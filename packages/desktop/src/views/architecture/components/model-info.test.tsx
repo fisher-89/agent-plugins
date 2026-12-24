@@ -20,7 +20,7 @@ function element(overrides: Partial<ArchiElement> = {}): ArchiElement {
   return {
     fqn: 'App.Auth',
     kind: 'composite',
-    api: 'declared',
+    api: null,
     path: ['./src/auth/', './src/token/'],
     summary: '认证域',
     metadata: { owner: 'core' },
@@ -63,7 +63,7 @@ beforeEach(() => {
           dependedBy: [],
           children: [],
           doc: ENTRY_DOC,
-          api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+          api: { contractPath: null, apiPath: null },
         }),
       );
     }
@@ -181,6 +181,83 @@ describe('取数异常', () => {
   });
 });
 
+describe('ModelInfo：api 三态与两字段夹具', () => {
+  it.each([null, 'none', 'src/auth/lib.i.rs'] as const)(
+    '应在 element.api = %s 下渲染概览并消费 contractPath / apiPath 两字段',
+    async (api) => {
+      invokeMock.mockImplementation((command: string, params?: Record<string, unknown>) => {
+        if (command === 'archi_module') {
+          const fqn = typeof params?.element === 'string' ? params.element : '';
+          return Promise.resolve(
+            pageOfDetail({
+              element: element({ fqn, api }),
+              dependsOn: [{ target: 'App.Billing', description: '认证调用计费' }],
+              dependedBy: [],
+              children: [],
+              doc: ENTRY_DOC,
+              api: {
+                contractPath: '.dev-team/architecture/models/App.Auth.md',
+                apiPath: 'src/auth/lib.i.rs',
+              },
+            }),
+          );
+        }
+        return Promise.reject(new Error(`未预期命令: ${command}`));
+      });
+
+      render(<ModelInfo root={'C:\\demo\\alpha'} element={element({ api })} />);
+      await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
+      expect(screen.getByTestId('archi-drawer').textContent).toContain('App.Auth');
+      expect(callsOf('archi_module')[0]).toEqual({
+        root: 'C:\\demo\\alpha',
+        element: 'App.Auth',
+      });
+      expectTypeOf<ArchiElement['api']>().toEqualTypeOf<string | null>();
+    },
+  );
+
+  it('两字段夹具形状应为 contractPath / apiPath（无旧字段）', () => {
+    const api = {
+      contractPath: '.dev-team/architecture/models/App.Auth.md',
+      apiPath: 'src/auth/lib.i.rs',
+    };
+    expect(Object.keys(api)).toEqual(['contractPath', 'apiPath']);
+    expect('schemaPath' in api).toBe(false);
+    expect('generatedPath' in api).toBe(false);
+    expect('status' in api).toBe(false);
+  });
+});
+
+describe('元素信息面板：旧字段 / 旧调用零命中（源码自证）', () => {
+  const MODEL_INFO_SOURCE = 'src/views/architecture/components/model-info.tsx';
+
+  it('应零 categories / schemaPath / generatedPath / api.status 读取且零 archiApiGenerate 调用', async () => {
+    render(<ModelInfo root={'C:\\demo\\alpha'} element={element()} />);
+    await waitFor(() => expect(callsOf('archi_module')).toHaveLength(1));
+    const called = new Set(invokeMock.mock.calls.map(([name]) => String(name)));
+    expect(called.has('archiApiGenerate')).toBe(false);
+    expect(called.has('archi_api_generate')).toBe(false);
+    const source = readFileSync(resolve(process.cwd(), MODEL_INFO_SOURCE), 'utf8');
+    for (const legacy of [
+      'categories',
+      'schemaPath',
+      'generatedPath',
+      'api.status',
+      'archiApiGenerate',
+    ]) {
+      expect(source.includes(legacy), `model-info.tsx 零 ${legacy}`).toBe(false);
+    }
+  });
+
+  it('面板本体零改动：源码只经既有 useArchiModule 取数、零 api / 契约字段读取', () => {
+    const source = readFileSync(resolve(process.cwd(), MODEL_INFO_SOURCE), 'utf8');
+    expect(source).toContain('useArchiModule');
+    for (const field of ['contractPath', 'apiPath', 'categories', 'schemaPath', 'generatedPath']) {
+      expect(source.includes(field), `面板本体零 ${field} 读取`).toBe(false);
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 零新增 invoke（源码自证：面板数据只来自既有 hook）
 // ---------------------------------------------------------------------------
@@ -191,7 +268,7 @@ describe('元素信息面板：零新增 invoke（源码自证）', () => {
       resolve(process.cwd(), 'src/views/architecture/components/model-info.tsx'),
       'utf8',
     );
-    for (const command of ['archiApiCheck', 'archiApiGenerate', 'archiDrift']) {
+    for (const command of ['archiApiCheck', 'archiApiFormat', 'archiDrift']) {
       expect(source.includes(command), `model-info.tsx 零 ${command} 引用`).toBe(false);
     }
     expect(source).toContain('useArchiModule');

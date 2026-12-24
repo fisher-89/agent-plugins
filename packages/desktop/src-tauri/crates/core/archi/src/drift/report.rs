@@ -3,9 +3,9 @@
 //! 纯数据（零 IO、零判定）：词汇与字段面在这里单点定义，判定与装配在
 //! [`super::check`]，报告落盘在 `crates/infra/archi`。
 //!
-//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**十值**，类型由契约的
-//! `$defs.ArchiDriftKind` 生成）、**接口判据 `kind`（十一值，类型同由契约的
-//! `$defs.ArchiApiFindingKind` 生成）** 各持一份 `ALL` 常量（`ALL` / `as_str` 以同 crate
+//! **词汇封闭且单点**：`status`（五值）、漂移条目 `kind`（**十值**，类型本体是协议文件
+//! `lib.i.rs` 声明的 `ArchiDriftKind`）、**接口判据 `kind`（十二值，类型本体是协议文件
+//! 声明的 `ArchiApiFindingKind`）** 各持一份 `ALL` 常量（`ALL` / `as_str` 以同 crate
 //! 的 inherent impl 留在本文件）——新增变体必须同补 `ALL`（长度即红灯），
 //! 语料对拍覆盖全部取值。三组词汇 MUST NOT 复用既有 DTO 词汇（`DiagnosticKind` 结构
 //! 诊断十一类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
@@ -18,8 +18,8 @@
 //! 环境变量 / 命令行 flag 可改档位。
 //!
 //! **处置层也是函数**：[`FixScope`] / [`FixTarget`] 与私有 [`Principle`] / [`tier`] 同
-//! 类——**进程内派生态**：零绑定、零报告 JSON 键（`FixScope` 类型本体已迁契约
-//! `$defs.FixScope`，`FixTarget` 仍手写；两者都不进任何报告字段），
+//! 类——**进程内派生态**：零绑定、零报告 JSON 键（`FixScope` 类型本体在协议文件
+//! `lib.i.rs` 里声明，`FixTarget` 仍手写；两者都不进任何报告字段），
 //! 故「三组封闭词汇」仍是三组。两张薄壳 [`drift_fix_scope`] / [`api_fix_scope`] 回答
 //! 「这条判据该改哪个对象」，[`FixScope::layer`] 是唯一的层派生点；枚举只有两层、零相位
 //! 名（它不回答「哪个相位能改」）。
@@ -31,10 +31,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::ArchiDiagnostic;
-// 漂移词表、接口判据词表、处置对象与抑制留痕条目已迁进契约（`$defs.ArchiDriftKind` /
-// `$defs.ArchiApiFindingKind` / `$defs.FixScope` / `$defs.ArchiDriftSuppressedEntry`）：
-// 本模块不再定义类型，只再导出它们（三个词表另补进程内面 `ALL` / `as_str`，`FixScope`
-// 另补 `layer`）。
+// 漂移词表、接口判据词表、处置对象与抑制留痕条目已在协议文件（`lib.i.rs` 的
+// `ArchiDriftKind` / `ArchiApiFindingKind` / `FixScope` / `ArchiDriftSuppressedEntry`）
+// 里声明：本模块不再定义类型，只再导出它们（三个词表另补进程内面 `ALL` / `as_str`，
+// `FixScope` 另补 `layer`）。
 // `pub use` 让既有 `crate::drift::report::*` 引用面逐字不变。
 pub use crate::{ArchiApiFindingKind, ArchiDriftKind, ArchiDriftSuppressedEntry, FixScope};
 
@@ -89,8 +89,8 @@ impl ArchiCheckStatus {
     ];
 }
 
-/// 漂移词的进程内面（类型本体是 `$defs.ArchiDriftKind` 的生成枚举，`ALL` / `as_str`
-/// 以同 crate 的 inherent impl 留在这里；十值封闭、新值置末）。
+/// 漂移词的进程内面（类型本体是协议文件 `lib.i.rs` 里 `ArchiDriftKind` 的枚举，`ALL` /
+/// `as_str` 以同 crate 的 inherent impl 留在这里；十值封闭、新值置末）。
 impl ArchiDriftKind {
     /// 线格式 camelCase 词。
     pub fn as_str(self) -> &'static str {
@@ -187,16 +187,16 @@ fn tier(principle: Principle, element_has_code: bool) -> ApiFindingSeverity {
 pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFindingSeverity {
     let principle = match kind {
         ArchiApiFindingKind::ApiShadowing
-        | ArchiApiFindingKind::ApiRefMissing
         | ArchiApiFindingKind::ApiNestedCrossCrate
-        | ArchiApiFindingKind::ApiConstructorDeclared
         | ArchiApiFindingKind::ApiRelationMismatch
-        | ArchiApiFindingKind::ApiUnexpected => Principle::Contradiction,
+        | ArchiApiFindingKind::ApiUnexpected
+        | ArchiApiFindingKind::ProtocolForeignDep
+        | ArchiApiFindingKind::ProtocolUndeclaredDep => Principle::Contradiction,
         ArchiApiFindingKind::ApiUndeclared => Principle::ImplementationUndeclared,
-        ArchiApiFindingKind::ApiMissing => Principle::DeclaredUnbuilt,
-        ArchiApiFindingKind::DocMissing | ArchiApiFindingKind::SchemaMissing => {
-            Principle::AssetMissing
-        }
+        ArchiApiFindingKind::ApiUnfulfilled => Principle::DeclaredUnbuilt,
+        ArchiApiFindingKind::DocMissing
+        | ArchiApiFindingKind::ApiMissing
+        | ArchiApiFindingKind::ProtocolUnlinked => Principle::AssetMissing,
         ArchiApiFindingKind::ApiEntryMissing => Principle::Unavailable,
     };
     tier(principle, element_has_code)
@@ -208,7 +208,7 @@ pub fn severity(kind: ArchiApiFindingKind, element_has_code: bool) -> ApiFinding
 /// 本身能算出唯一答案（归属不受影响），只是声明写得不够严——恒 `warn`，与元素是否有代码
 /// 无关（不设降级档，也没有假阳防线）。**理由落在这里而不是 `ArchiDriftKind` 的变体
 /// doc**：该枚举派生 `specta::Type`，变体 doc 是绑定文本（`bindings.ts` 的 JSDoc 源），
-/// 一句注释会把一次措辞编辑变成一次生成物再生。
+/// 一句注释会把一次措辞编辑变成一次绑定再生（`pnpm run bindings:export`）。
 pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindingSeverity {
     let principle = match kind {
         ArchiDriftKind::UndeclaredDependency
@@ -225,8 +225,8 @@ pub fn drift_severity(kind: ArchiDriftKind, element_has_code: bool) -> ApiFindin
     tier(principle, element_has_code)
 }
 
-/// 处置对象的进程内面（类型本体是 `$defs.FixScope` 的生成枚举，九值封闭；`ALL` /
-/// `as_str` / `layer` 以同 crate 的 inherent impl 留在这里）。
+/// 处置对象的进程内面（类型本体是协议文件 `lib.i.rs` 里 `FixScope` 的枚举，九值封闭；
+/// `ALL` / `as_str` / `layer` 以同 crate 的 inherent impl 留在这里）。
 impl FixScope {
     /// 线格式 camelCase 词（本枚举不进线面，词面只服务人读与对拍）。
     pub fn as_str(self) -> &'static str {
@@ -238,7 +238,7 @@ impl FixScope {
             FixScope::RelationApis => "relationApis",
             FixScope::Path => "path",
             FixScope::Entry => "entry",
-            FixScope::Schema => "schema",
+            FixScope::Api => "api",
             FixScope::Doc => "doc",
         }
     }
@@ -252,7 +252,7 @@ impl FixScope {
         FixScope::RelationApis,
         FixScope::Path,
         FixScope::Entry,
-        FixScope::Schema,
+        FixScope::Api,
         FixScope::Doc,
     ];
 
@@ -269,7 +269,7 @@ impl FixScope {
             FixScope::RelationApis
             | FixScope::Path
             | FixScope::Entry
-            | FixScope::Schema
+            | FixScope::Api
             | FixScope::Doc => FixTarget::Registry,
         }
     }
@@ -318,60 +318,65 @@ pub fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope {
     }
 }
 
-/// 契约判据 → 处置对象（十一行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
+/// 契约判据 → 处置对象（十二行，`match` 穷尽 ⇒ 新增 `kind` 编译期红）。
 ///
-/// 按**字段归属**定档而非按事实位置：`apiMissing` 的事实虽在代码里，处置却可能只是补
-/// 资产（登记段原文已含「或补资产」），故归 `Schema`；`apiRelationMismatch` 的事实是模型
-/// 关系的 `apis` / `types` 名字集，归 `RelationApis`。
+/// 按**字段归属**定档而非按事实位置：`apiUnfulfilled` 的事实虽在代码里，处置却可能只是
+/// 补协议，故归 `Api`；`apiRelationMismatch` 与 `protocolUndeclaredDep` 的事实是模型关系
+/// 的 `apis` / `types` 名字集，归 `RelationApis`。
 pub fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope {
     match kind {
         ArchiApiFindingKind::ApiEntryMissing => FixScope::Entry,
         ArchiApiFindingKind::ApiNestedCrossCrate => FixScope::Hierarchy,
-        ArchiApiFindingKind::ApiRelationMismatch => FixScope::RelationApis,
+        ArchiApiFindingKind::ApiRelationMismatch | ArchiApiFindingKind::ProtocolUndeclaredDep => {
+            FixScope::RelationApis
+        }
         ArchiApiFindingKind::DocMissing => FixScope::Doc,
-        ArchiApiFindingKind::ApiMissing
+        ArchiApiFindingKind::ApiUnfulfilled
         | ArchiApiFindingKind::ApiUndeclared
         | ArchiApiFindingKind::ApiUnexpected
         | ArchiApiFindingKind::ApiShadowing
-        | ArchiApiFindingKind::ApiRefMissing
-        | ArchiApiFindingKind::ApiConstructorDeclared
-        | ArchiApiFindingKind::SchemaMissing => FixScope::Schema,
+        | ArchiApiFindingKind::ApiMissing
+        | ArchiApiFindingKind::ProtocolForeignDep
+        | ArchiApiFindingKind::ProtocolUnlinked => FixScope::Api,
     }
 }
 
-/// 接口判据词表的进程内面（类型本体是 `$defs.ArchiApiFindingKind` 的生成枚举，十一值
-/// 封闭、线格式 camelCase；`ALL` / `as_str` 以同 crate 的 inherent impl 留在这里）。
+/// 接口判据词表的进程内面（类型本体是协议文件 `lib.i.rs` 里 `ArchiApiFindingKind` 的
+/// 枚举，十二值封闭、线格式 camelCase；`ALL` / `as_str` 以同 crate 的 inherent impl
+/// 留在这里）。
 impl ArchiApiFindingKind {
     /// 线格式 camelCase 词。
     pub fn as_str(self) -> &'static str {
         match self {
             ArchiApiFindingKind::ApiEntryMissing => "apiEntryMissing",
-            ArchiApiFindingKind::ApiMissing => "apiMissing",
+            ArchiApiFindingKind::ApiUnfulfilled => "apiUnfulfilled",
             ArchiApiFindingKind::ApiUndeclared => "apiUndeclared",
             ArchiApiFindingKind::ApiUnexpected => "apiUnexpected",
             ArchiApiFindingKind::ApiShadowing => "apiShadowing",
-            ArchiApiFindingKind::ApiRefMissing => "apiRefMissing",
             ArchiApiFindingKind::ApiNestedCrossCrate => "apiNestedCrossCrate",
-            ArchiApiFindingKind::ApiConstructorDeclared => "apiConstructorDeclared",
             ArchiApiFindingKind::ApiRelationMismatch => "apiRelationMismatch",
             ArchiApiFindingKind::DocMissing => "docMissing",
-            ArchiApiFindingKind::SchemaMissing => "schemaMissing",
+            ArchiApiFindingKind::ApiMissing => "apiMissing",
+            ArchiApiFindingKind::ProtocolForeignDep => "protocolForeignDep",
+            ArchiApiFindingKind::ProtocolUndeclaredDep => "protocolUndeclaredDep",
+            ArchiApiFindingKind::ProtocolUnlinked => "protocolUnlinked",
         }
     }
 
-    /// 全部合法值（清单单点：新增变体不同步即语料红）。**恰十一值**。
-    pub const ALL: [ArchiApiFindingKind; 11] = [
+    /// 全部合法值（清单单点：新增变体不同步即语料红）。**恰十二值**。
+    pub const ALL: [ArchiApiFindingKind; 12] = [
         ArchiApiFindingKind::ApiEntryMissing,
-        ArchiApiFindingKind::ApiMissing,
+        ArchiApiFindingKind::ApiUnfulfilled,
         ArchiApiFindingKind::ApiUndeclared,
         ArchiApiFindingKind::ApiUnexpected,
         ArchiApiFindingKind::ApiShadowing,
-        ArchiApiFindingKind::ApiRefMissing,
         ArchiApiFindingKind::ApiNestedCrossCrate,
-        ArchiApiFindingKind::ApiConstructorDeclared,
         ArchiApiFindingKind::ApiRelationMismatch,
         ArchiApiFindingKind::DocMissing,
-        ArchiApiFindingKind::SchemaMissing,
+        ArchiApiFindingKind::ApiMissing,
+        ArchiApiFindingKind::ProtocolForeignDep,
+        ArchiApiFindingKind::ProtocolUndeclaredDep,
+        ArchiApiFindingKind::ProtocolUnlinked,
     ];
 }
 
@@ -421,8 +426,8 @@ pub struct ArchiDriftEntry {
 pub struct ArchiApiFinding {
     /// 判据种类
     pub kind: ArchiApiFindingKind,
-    /// 报告分组（开放值集，**八值**：`entry` / `contract` / `signature` / `reexport` /
-    /// `nesting` / `constructor` / `doc` / `schema`——`doc` / `schema` 各自单成员）
+    /// 报告分组（开放值集，**八值**：`entry` / `contract` / `relation` / `reexport` /
+    /// `nesting` / `protocol` / `doc` / `api`——`doc` / `api` 各自单成员）
     pub category: String,
     /// 归属元素 FQN
     pub element: Option<String>,

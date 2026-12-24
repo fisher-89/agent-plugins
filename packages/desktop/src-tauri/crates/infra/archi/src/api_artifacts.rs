@@ -1,9 +1,9 @@
-//! 生成物写盘单点（本 crate 第二处写盘面，与 [`crate::report::write_report`] 并列）。
+//! 协议写盘单点（本 crate 第二处写盘面，与 [`crate::report::write_report`] 并列）。
 //!
-//! 只做 dumb IO：越根复核 → 读盘比对 → 建目录 → 写文件；零判定、零渲染、零路径
-//! 归一（串一律经 `archi::display`）——应生成集由 `archi::workspace_render` 给定。
+//! 只做 dumb IO：越根复核 → 读盘比对 → 建目录 → 写文件；零判定、零格式化、零路径
+//! 归一（串一律经 `archi::display`）——应写集由 `archi::api::format::plans` 给定。
 //!
-//! **只增只改、从不删**：孤儿生成物只由检查命令报告、由人决定如何处置，故本模块零
+//! **只增只改、从不删**：孤儿协议只由检查命令报告、由人决定如何处置，故本模块零
 //! 删除分支。**非原子**：逐份 `fs::write`，单份失败即 `Err` 且不回滚已写部分（错误
 //! 文案 MUST NOT 声称「全或无」）。
 
@@ -12,7 +12,7 @@ use std::path::Path;
 use archi::dto::ArchiApiWriteOutcome;
 use archi::GeneratedFile;
 
-/// 写一批应生成物（先比对后写；字节相同即计入 `unchanged` 且不重写）。
+/// 写一批应写协议（先比对后写；字节相同即计入 `unchanged` 且不重写）。
 ///
 /// 越根复核是**第二层**拦截（第一层在 `archi::api::paths` 的形态校验）：写盘是本
 /// crate 唯一的危险动作（建目录 + 写文件可触达任意路径），两层判据交叉验证——任一层
@@ -26,7 +26,7 @@ pub fn write_artifacts(
     for file in files {
         if !file.path.starts_with(root) {
             return Err(format!(
-                "生成物目标越出观察根（{} 不在 {} 之下）——拒绝写盘",
+                "应写目标越出观察根（{} 不在 {} 之下）——拒绝写盘",
                 file.path.display(),
                 root.display()
             ));

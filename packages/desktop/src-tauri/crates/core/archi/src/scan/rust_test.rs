@@ -1468,3 +1468,113 @@ fn 清单语法错与语义错分类可辨() {
         "无入口文件归 Invalid：{error:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-5）：`#[path] mod api_gen` 协议接线与 extractor 同一模块树映射
+// ---------------------------------------------------------------------------
+
+/// 穷尽匹配（编译期见证）：`RustError` 只有 `Syntax` / `Invalid` 两态，新增变体即编译不过。
+fn rust_error_tag(error: &RustError) -> &'static str {
+    match error {
+        RustError::Syntax(_) => "syntax",
+        RustError::Invalid(_) => "invalid",
+    }
+}
+
+/// 正向（AC-5 · `resolver 同源()`）：crate 根接线 `#[path = "lib.i.rs"] mod api_gen;`
+/// ⇒ `crate::api_gen::X` 落入口同级 `<入口主干>.i.rs`；嵌套链 `crate::<链>::api_gen::X`
+/// 落 `<链> 所在目录>/<主干>.i.rs`（与 `api/extract/rust.rs` 同一模块树映射：`#[path]`
+/// 值相对**源文件所在目录**，不是模块目录）。
+#[test]
+fn resolver同源解协议地址() {
+    let (temp, entry) = single_crate(
+        "protocol-address",
+        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\nmod state;\n",
+    );
+    temp.write("src/lib.i.rs", "pub trait Ops {}\n");
+    temp.write(
+        "src/state.rs",
+        "#[path = \"state.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
+    );
+    temp.write("src/state.i.rs", "pub trait Ops {}\n");
+
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert_eq!(
+        resolver.resolve(&entry, "crate::api_gen::ResolveInput"),
+        Some("src/lib.i.rs".to_owned()),
+        "crate 根接线：`crate::api_gen::X` 落入口同级 `<入口主干>.i.rs`"
+    );
+    assert_eq!(
+        resolver.resolve(&entry, "crate::state::api_gen::ChangeRunStatus"),
+        Some("src/state.i.rs".to_owned()),
+        "嵌套链：`crate::state::api_gen::X` 落 `state.i.rs`"
+    );
+    assert!(
+        messages(&resolver).is_empty(),
+        "合法协议接线零留痕：{:?}",
+        messages(&resolver)
+    );
+}
+
+/// 边界 / 异常（AC-5 · `resolver 同源()`）：`#[path]` 值反斜杠归一与分段折叠后仍落
+/// `<主干>.i.rs`；上溯越根的形态不采信（留痕「定位不到文件」、`resolve` 不带出仓外、
+/// 不 panic）；错误面仍 `RustError` 两态（零新增变体）。
+#[test]
+fn resolver同源限根三纪律() {
+    let (temp, entry) = single_crate("protocol-root-limit", "mod a;\nmod b;\nmod c;\n");
+    temp.write("src/a.rs", "#[path = \"custom\\\\p.i.rs\"]\nmod api_gen;\n");
+    temp.write("src/custom/p.i.rs", "pub trait Ops {}\n");
+    temp.write(
+        "src/b.rs",
+        "#[path = \"./nested/./deep/../b.i.rs\"]\nmod api_gen;\n",
+    );
+    temp.write("src/nested/b.i.rs", "pub trait Ops {}\n");
+    temp.write("src/c.rs", "#[path = \"../../out/c.i.rs\"]\nmod api_gen;\n");
+
+    let resolver = RustResolver::new(temp.root()).expect("清单可解析");
+    assert_eq!(
+        resolver.resolve(&entry, "crate::a::api_gen::Token"),
+        Some("src/custom/p.i.rs".to_owned()),
+        "反斜杠归一：`custom\\p.i.rs` 落 `src/custom/p.i.rs`"
+    );
+    assert_eq!(
+        resolver.resolve(&entry, "crate::b::api_gen::Token"),
+        Some("src/nested/b.i.rs".to_owned()),
+        "分段折叠：`./nested/./deep/../b.i.rs` 落 `src/nested/b.i.rs`"
+    );
+
+    let escaping = resolver.resolve(&entry, "crate::c::api_gen::Token");
+    assert_eq!(
+        escaping,
+        Some("src/c.rs".to_owned()),
+        "越根形态不采信 ⇒ 该模块不入树，`resolve` 降级到父模块文件（不带出仓外）：{escaping:?}"
+    );
+    assert!(
+        escaping
+            .as_deref()
+            .is_none_or(|file| !file.contains("..") && !file.starts_with('/')),
+        "结果恒为 repo 相对路径（越根路径零外溢）：{escaping:?}"
+    );
+    let reported = messages(&resolver);
+    assert_eq!(
+        reported.len(),
+        1,
+        "恰一条留痕（越根的 `#[path]`）：{reported:?}"
+    );
+    assert!(
+        reported[0].contains("mod api_gen 定位不到文件"),
+        "留痕点名被拒模块与原因：{:?}",
+        reported[0]
+    );
+
+    let broken = TempDir::new("protocol-same-source-error");
+    broken.write("Cargo.toml", "[package]\nname = \"solo\"\n");
+    let error = RustResolver::new(broken.root())
+        .err()
+        .expect("无入口应 Err");
+    assert_eq!(
+        rust_error_tag(&error),
+        "invalid",
+        "错误面仍 `Syntax` / `Invalid` 两态（零新增变体）：{error:?}"
+    );
+}

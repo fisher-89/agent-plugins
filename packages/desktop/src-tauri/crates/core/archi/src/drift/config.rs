@@ -9,8 +9,8 @@
 //! 零豁免、零报错），MUST NOT 报错。
 //!
 //! **`ignore` 两级锚点 + 必填 `checks`**：每条恰是单元素条目（`element`）或元素对条目
-//! （`from` + `to`）之一（混写 / 缺边 / 缺锚点即 `Err`），`checks` 必填非空（21 值封闭
-//! 词表 = 漂移 `ArchiDriftKind` 十值 + 契约 `ArchiApiFindingKind` 十一值，由两组 `ALL`
+//! （`from` + `to`）之一（混写 / 缺边 / 缺锚点即 `Err`），`checks` 必填非空（22 值封闭
+//! 词表 = 漂移 `ArchiDriftKind` 十值 + 契约 `ArchiApiFindingKind` 十二值，由两组 `ALL`
 //! 拼出），且形态 × 检查项 arity 必须匹配；`reason` 必填非空白。
 //!
 //! 边界：纯读盘、零写盘、零 spawn。
@@ -21,12 +21,12 @@ use serde::Deserialize;
 
 use super::report::{ArchiApiFindingKind, ArchiDriftKind};
 
-// 两型已是契约 `$defs` 生成的 struct（`lib.i.rs`，手写侧零同名定义）：本模块只再导出
-// 它们并补 `Default`（生成 struct 不 derive `Default`）。
+// 两型的类型本体在协议文件里声明（`lib.i.rs`，手写侧零同名定义）：本模块只再导出
+// 它们并补 `Default`（协议里的 struct 不 derive `Default`）。
 pub use crate::{CheckConfig, IgnoreRule};
 
-// 生成 struct 不 derive `Default`（契约生成的类型面不可改），故手写空配置实现；
-// clippy 的 `derivable_impls` 只看字段形态、看不到「类型本体不可改」这一约束。
+// 协议里的 struct 不 derive `Default`（协议是手写真相、类型本体不在本模块改），故手写
+// 空配置实现；clippy 的 `derivable_impls` 只看字段形态、看不到「类型本体不可改」这一约束。
 #[allow(clippy::derivable_impls)]
 impl Default for CheckConfig {
     fn default() -> Self {
@@ -222,7 +222,7 @@ fn validate(raw: RawConfig, known: &[String]) -> Result<CheckConfig, String> {
             }
         }
 
-        // 5. `checks` 逐项：封闭 21 值词表 + 形态 × arity 匹配，存词表规范词
+        // 5. `checks` 逐项：封闭 22 值词表 + 形态 × arity 匹配，存词表规范词
         let mut words: Vec<String> = Vec::with_capacity(checks.len());
         for value in &checks {
             let trimmed = value.trim();
@@ -313,19 +313,20 @@ fn api_arity(kind: ArchiApiFindingKind) -> CheckArity {
     match kind {
         ArchiApiFindingKind::ApiEntryMissing
         | ArchiApiFindingKind::ApiMissing
+        | ArchiApiFindingKind::ApiUnfulfilled
         | ArchiApiFindingKind::ApiUndeclared
         | ArchiApiFindingKind::ApiUnexpected
-        | ArchiApiFindingKind::ApiConstructorDeclared
-        | ArchiApiFindingKind::DocMissing
-        | ArchiApiFindingKind::SchemaMissing => CheckArity::Element,
+        | ArchiApiFindingKind::ProtocolUnlinked
+        | ArchiApiFindingKind::DocMissing => CheckArity::Element,
         ArchiApiFindingKind::ApiShadowing
-        | ArchiApiFindingKind::ApiRefMissing
         | ArchiApiFindingKind::ApiNestedCrossCrate
-        | ArchiApiFindingKind::ApiRelationMismatch => CheckArity::Pair,
+        | ArchiApiFindingKind::ApiRelationMismatch
+        | ArchiApiFindingKind::ProtocolForeignDep
+        | ArchiApiFindingKind::ProtocolUndeclaredDep => CheckArity::Pair,
     }
 }
 
-/// 21 值词表（漂移 `ALL` 序 + 契约 `ALL` 序，不去重——两组词无重名）：`checks` 的
+/// 22 值词表（漂移 `ALL` 序 + 契约 `ALL` 序，不去重——两组词无重名）：`checks` 的
 /// 唯一来源，MUST NOT 另列第二份字符串清单。
 fn check_entries() -> Vec<(&'static str, CheckArity)> {
     ArchiDriftKind::ALL
@@ -339,7 +340,7 @@ fn check_entries() -> Vec<(&'static str, CheckArity)> {
         .collect()
 }
 
-/// 某锚点形态可用的检查项（词表序过滤）：单元素 10 值 / 成对 11 值。
+/// 某锚点形态可用的检查项（词表序过滤）：单元素 10 值 / 成对 12 值。
 fn allowed_checks(arity: CheckArity) -> Vec<&'static str> {
     check_entries()
         .into_iter()

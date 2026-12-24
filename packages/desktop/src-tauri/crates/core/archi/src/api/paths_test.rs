@@ -1,8 +1,8 @@
-//! `api::paths` 的单元测试：`<root>` 归一两步法（不去扩展名）、三类路径派生
-//! （契约 / schema / 生成物）、入口三态与两值 `EntryProblem`、范围判据原语、
-//! `#[path]` 值退化为生成物文件名、跨目录 `$ref` 前缀、分层目录段与语言判定。
+//! `api::paths` 的单元测试：`<root>` 归一两步法（不去扩展名）、协议地址派生
+//! （显式 `api` / `entry` 派生）与契约路径、入口三态与两值 `EntryProblem`、范围判据
+//! 原语、`#[path]` 值等值协议文件主干、跨目录 specifier 前缀、分层目录段与语言判定。
 //!
-//! 零 mock：`entry_state` / `generated_path` 的存在性探测用真实临时目录落空文件
+//! 零 mock：`entry_state` / `api_path` 的存在性探测用真实临时目录落空文件
 //! （零内容即足以驱动分支），其余函数零 IO；`foundation::layout` 的真实派生值是
 //! 前缀断言的基准（路径单点即被测语义）。
 
@@ -13,21 +13,27 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use foundation::layout::archi_models_dir;
 
-use crate::api::emit::ts::render as render_ts;
-use crate::api::emit::{EmitTarget, ModuleRef};
-use crate::api::mod_test::{declare_ancestors, mirrored_schema_text, reexport_def};
-use crate::api::{load_contracts, meta, render_all};
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, EntryAbsence, NodeMark};
+use crate::dto::{ArchiElement, ElementKind, EntryAbsence, NodeMark};
 use crate::parse::{SourceParser, TomlParser};
+use crate::scan::is_generated_file_name;
 
 use super::paths::{
-    checked_root, contract_path, crate_root, dir_segments, directory, duplicate_entry,
-    duplicate_root, entry_state, generated_kind, generated_path, generated_rel, generation_entry,
-    is_fqn, is_generated_file_name, is_module_segment, is_rust_keyword, language_of, leaf_name,
-    main_root, module_name, normalize_root, range_covers, ranges_overlap, ranges_strictly_held,
-    ref_relative, rust_module_path, schema_fqn, schema_path, ts_import_specifier, within_path,
-    EntryForm, EntryProblem, EntryState, GeneratedKind, Language, RootConflict,
+    api_path, api_rel, checked_root, contract_path, crate_root, dir_segments, directory,
+    duplicate_entry, duplicate_root, entry_state, generated_kind, generated_rel, generation_entry,
+    is_fqn, is_module_segment, is_rust_keyword, language_of, leaf_name, main_root, module_name,
+    normalize_root, range_covers, ranges_overlap, ranges_strictly_held, rust_module_path,
+    ts_import_specifier, within_path, EntryForm, EntryProblem, EntryState, GeneratedKind, Language,
+    RootConflict,
 };
+
+/// 显式 `api` 的被测元素（`api` 三态探针：显式路径 / `"none"` / 省略）。
+fn api_element(api: Option<&str>, entry: Option<&str>) -> ArchiElement {
+    ArchiElement {
+        api: api.map(str::to_owned),
+        entry: entry.map(str::to_owned),
+        ..element("App.Core.Alpha", &["crates/core/alpha/"])
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 真实临时目录（本 crate 无 dev-dependency，故用 std 自建）
@@ -63,38 +69,6 @@ impl TempDir {
         }
         fs::write(&path, "").expect("落文件失败");
     }
-
-    /// 落一个 repo 相对文件（带内容；模型 / 契约 / 入口源文）。
-    fn write(&self, relative: &str, content: &str) {
-        let path = self.0.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).expect("创建父目录失败");
-        }
-        fs::write(&path, content).expect("写文件失败");
-    }
-
-    /// 落模型（`.dev-team/architecture/graph/model/01-test.toml`）。
-    ///
-    /// 叶元素的祖先链自动补齐：`render_all` 的元素表经 `dto::graph_view` 取数，
-    /// 缺祖先即 `orphanHierarchy` 结构错（fail-closed）。
-    fn write_model(&self, content: &str) {
-        self.write(
-            ".dev-team/architecture/graph/model/01-test.toml",
-            &declare_ancestors(content),
-        );
-    }
-
-    /// 落两资产：文档（`<archi_models_dir>/<分层目录…>/<叶段>.md`，只为「在盘」这一事实）+
-    /// 手写接口定义原文（`.schema.json`）。渲染的输入面是接口定义，两资产成对落盘。
-    fn write_contract(&self, fqn: &str, schema: &str) {
-        let path = contract_path(self.root(), fqn).expect("测试 FQN 恒为合法形态");
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).expect("创建契约目录失败");
-        }
-        fs::write(&path, super::mod_test::doc_of(fqn)).expect("写契约失败");
-        let schema_path = super::paths::schema_path(self.root(), fqn).expect("合法 FQN");
-        fs::write(schema_path, schema).expect("写接口定义失败");
-    }
 }
 
 impl Drop for TempDir {
@@ -108,7 +82,7 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
         summary: None,
@@ -236,25 +210,18 @@ fn normalize_root幂等() {
 }
 
 // ---------------------------------------------------------------------------
-// contract_path / schema_path：同目录、分层目录段
+// contract_path：分层目录段与叶段文件名
 // ---------------------------------------------------------------------------
 
 /// 正向（AC-4）：`App.Backend.Infra.ArchiRuntime` → `<archi_models_dir>/App/Backend/Infra/...`
-/// （FQN 段链去掉叶段）；两函数父目录逐字相等、均以 `archi_models_dir(root)` 为前缀
-/// （零行内段名）。
+/// （FQN 段链去掉叶段），目录与文件名均以 `archi_models_dir(root)` 为前缀（零行内段名）。
 #[test]
-fn contract_path与schema_path同目录同前缀() {
+fn contract_path分层目录段与叶段文件名() {
     let root = Path::new("/ws");
     let fqn = "App.Backend.Infra.ArchiRuntime";
 
     let contract = contract_path(root, fqn).expect("合法 FQN 应可派生");
-    let schema = schema_path(root, fqn).expect("合法 FQN 应可派生");
 
-    assert_eq!(
-        contract.parent(),
-        schema.parent(),
-        "契约与 schema 必须同目录"
-    );
     assert_eq!(
         contract
             .parent()
@@ -269,13 +236,6 @@ fn contract_path与schema_path同目录同前缀() {
             .map(|name| name.to_string_lossy().into_owned()),
         Some(format!("{}.md", leaf_name(fqn))),
         "契约文件名 = <叶段>.md"
-    );
-    assert_eq!(
-        schema
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned()),
-        Some(format!("{}.schema.json", leaf_name(fqn))),
-        "schema 文件名 = <叶段>.schema.json"
     );
     assert_eq!(
         contract.parent(),
@@ -325,7 +285,7 @@ fn contract_path顶层落契约目录根且零穿越() {
 /// 一律 `None`——放行即让 `root.join(fqn)` 替换 base 或上溯，把 `is_file()` 探测
 /// 变成任意文件读、把工具 crate 的写盘变成任意文件写。
 #[test]
-fn contract_path与schema_path拒收越界形态() {
+fn contract_path拒收越界形态() {
     let root = Path::new("/ws");
     for fqn in [
         "",
@@ -341,39 +301,33 @@ fn contract_path与schema_path拒收越界形态() {
         r"App.Core.Alpha\x",
     ] {
         assert_eq!(contract_path(root, fqn), None, "契约路径拒收：{fqn:?}");
-        assert_eq!(schema_path(root, fqn), None, "schema 路径拒收：{fqn:?}");
     }
 }
 
 // ---------------------------------------------------------------------------
-// generated_path：入参是入口（落点 = 入口同级）
+// api_rel / api_path：协议地址（`api` 三态 × `entry` 派生，落入口同级）
 // ---------------------------------------------------------------------------
 
-/// 正向（AC-3）：crate / 子目录模块 / 文件型根三种入口形态的落点均为
-/// `<入口目录>/<入口主干>.i.<后缀>`——入口同级，不再回元素根同级。
+/// 正向（AC-3）：crate / 子目录模块 / 文件型根三种入口形态的协议地址均为
+/// `<入口目录>/<入口主干>.i.<后缀>`——入口同级；`api` 省略时由 `entry` 派生。
 #[test]
-fn generated_path三种入口形态() {
+fn api_path三种入口形态() {
     let root = Path::new("/ws");
     let cases = [
         (
             "crates/infra/archi/src/lib.rs",
-            GeneratedKind::Rust,
             "/ws/crates/infra/archi/src/lib.i.rs",
         ),
         (
             "crates/core/archi/src/scan/mod.rs",
-            GeneratedKind::Rust,
             "/ws/crates/core/archi/src/scan/mod.i.rs",
         ),
-        (
-            "views/welcome-view.tsx",
-            GeneratedKind::TypeScript,
-            "/ws/views/welcome-view.i.ts",
-        ),
+        ("views/welcome-view.tsx", "/ws/views/welcome-view.i.ts"),
     ];
-    for (entry, kind, expected) in cases {
-        let path = generated_path(root, entry, kind).expect("路径应可派生");
-        assert_eq!(path, PathBuf::from(expected), "生成物落点：{entry}");
+    for (entry, expected) in cases {
+        let probe = api_element(None, Some(entry));
+        let path = api_path(root, &probe).expect("路径应可派生");
+        assert_eq!(path, PathBuf::from(expected), "协议落点：{entry}");
         let entry_dir = Path::new(entry).parent().expect("入口有目录段");
         assert_eq!(
             path.parent(),
@@ -383,29 +337,46 @@ fn generated_path三种入口形态() {
     }
 }
 
-/// 边界：`path` 空（容器元素）→ `None`；`path` 首条为空串 → `None`（`<root>` 归一
-/// 后为空即无生成物）；断言均不 panic 且不以 `..` 穿越。
+/// 正向（AC-3）：显式 `api` 归一（剥 `./`、`\` → `/`）优先于 `entry` 派生；`api = "none"`
+/// ⇒ 无协议地址（`None`）；`entry` 缺失 / `"none"` ⇒ 派生不出（静默）。
 #[test]
-fn generated_path路径空为零() {
-    let root = Path::new("/ws");
+fn api_rel显式地址归一与三态() {
+    let explicit = api_element(Some("./crates/core/alpha/src/api.i.rs"), None);
     assert_eq!(
-        generated_path(root, "", GeneratedKind::Rust),
-        None,
-        "容器元素天然无生成物"
+        api_rel(&explicit).as_deref(),
+        Some("crates/core/alpha/src/api.i.rs"),
+        "显式 `api` 归一（剥 `./`）且无 `entry` 也成立"
+    );
+    let backslash = api_element(Some(r"crates\core\alpha\src\api.i.rs"), None);
+    assert_eq!(
+        api_rel(&backslash).as_deref(),
+        Some("crates/core/alpha/src/api.i.rs"),
+        "反斜杠归一为 POSIX"
     );
     assert_eq!(
-        generated_path(root, "", GeneratedKind::Rust),
+        api_rel(&api_element(
+            Some("none"),
+            Some("crates/core/alpha/src/lib.rs")
+        )),
         None,
-        "首条空串归约为空 root → 无生成物"
+        "`api = \"none\"` ⇒ 无协议地址"
+    );
+    assert_eq!(
+        api_rel(&api_element(None, None)),
+        None,
+        "`entry` 缺失 ⇒ 派生不出"
+    );
+    assert_eq!(
+        api_rel(&api_element(None, Some("none"))),
+        None,
+        "`entry = \"none\"` ⇒ 派生不出"
     );
 }
 
-/// 边界（路径形态校验，安全边界）：绝对路径 / 盘符 / 含 `..` 段 / 空段 / `~` 起始 →
-/// `generated_path` 给 `None`、`entry_state` 给 `Absent`（候选表为空）——
-/// `root.join(绝对路径)` 会丢弃 base、`..` 段会上溯、`~` 会被下游 shell 形态展开，
-/// 放行即让生成物落到仓外。
+/// 边界：`entry` 空 / 显式 `api` 形态非法（非源文件 / 越界）→ `api_path` 给 `None`、
+/// `entry_state` 给 `Absent`（安全边界：不放行仓外路径）。
 #[test]
-fn generated_path与entry_state拒收越界形态() {
+fn api_path与entry_state拒收越界形态() {
     let root = Path::new("/ws");
     for raw in [
         "/abs/elsewhere",
@@ -417,9 +388,9 @@ fn generated_path与entry_state拒收越界形态() {
     ] {
         let candidate = element("App.Core.X", &[raw]);
         assert_eq!(
-            generated_path(root, raw, GeneratedKind::Rust),
+            api_path(root, &api_element(Some(raw), None)),
             None,
-            "生成物路径拒收：{raw:?}"
+            "显式 `api` 形态非法拒收：{raw:?}"
         );
         assert_eq!(
             entry_state(root, &candidate),
@@ -427,39 +398,38 @@ fn generated_path与entry_state拒收越界形态() {
             "入口解析拒收：{raw:?}"
         );
     }
+    assert_eq!(
+        api_path(root, &api_element(None, Some(""))),
+        None,
+        "空 entry 无协议地址"
+    );
 }
 
-/// 边界（主干取法）：入口主干 = 文件名最后一次 `.` 之前的部分；无扩展名 / 仓根入口
-/// 不丢文件名；扩展名只随 `kind`（`kind` 由调用方经 `generated_kind` 分派，本函数零
-/// 第二次语言判定）。
+/// 边界（主干取法）：入口主干 = 文件名最后一次 `.` 之前的部分；仓根入口不丢文件名；
+/// 扩展名随入口语言派生；无源文件扩展名 ⇒ 派生不出。
 #[test]
-fn generated_path主干取法与扩展名随kind() {
+fn api_path主干取法与扩展名随语言() {
     let root = Path::new("/ws");
     assert_eq!(
-        generated_path(root, "views/a.b.tsx", GeneratedKind::TypeScript),
+        api_path(root, &api_element(None, Some("views/a.b.tsx"))),
         Some(root.join("views/a.b.i.ts")),
         "主干取最后一次 `.` 之前（`a.b` 整体保留）"
     );
     assert_eq!(
-        generated_path(root, "lib", GeneratedKind::Rust),
-        Some(root.join("lib.i.rs")),
-        "无扩展名入口：整个文件名即主干"
-    );
-    assert_eq!(
-        generated_path(root, "lib.rs", GeneratedKind::Rust),
+        api_path(root, &api_element(None, Some("lib.rs"))),
         Some(root.join("lib.i.rs")),
         "仓根入口不丢文件名（目录段为空）"
     );
-    for (kind, expected) in [
-        (GeneratedKind::Rust, "src/view.i.rs"),
-        (GeneratedKind::TypeScript, "src/view.i.ts"),
-    ] {
-        assert_eq!(
-            generated_path(root, "src/view.ts", kind),
-            Some(root.join(expected)),
-            "扩展名只随 kind：{kind:?}"
-        );
-    }
+    assert_eq!(
+        api_path(root, &api_element(None, Some("lib"))),
+        None,
+        "无源文件扩展名 ⇒ 派生不出协议地址"
+    );
+    assert_eq!(
+        api_path(root, &api_element(None, Some("src/view.ts"))),
+        Some(root.join("src/view.i.ts")),
+        "扩展名随入口语言（TypeScript）"
+    );
 }
 
 /// 异常（D41 / 删除面）：`entry_form` 与 `mod_path_attr` 两个函数体已删——`paths.rs`
@@ -749,34 +719,27 @@ fn 未声明时目录内源文件一律不算入口() {
 // 落点（入口同级）与 `#[path]` 值退化为文件名
 // ---------------------------------------------------------------------------
 
-/// 正向（D6）：crate / 子目录模块 / 文件型根三形态的落点均为 `<入口主干>.i.<后缀>`，
+/// 正向（D6）：crate / 子目录模块 / 文件型根三形态的协议落点均为 `<入口主干>.i.<后缀>`，
 /// 与入口同目录；`<入口主干>` 不是元素根末段。
 #[test]
-fn generated_path落入口同级三形态() {
+fn api_path落入口同级三形态() {
     let root = Path::new("/ws");
-    for (entry, kind, expected) in [
+    for (entry, expected) in [
         (
             "crates/infra/archi/src/lib.rs",
-            GeneratedKind::Rust,
             "crates/infra/archi/src/lib.i.rs",
         ),
         (
             "crates/core/archi/src/scan/mod.rs",
-            GeneratedKind::Rust,
             "crates/core/archi/src/scan/mod.i.rs",
         ),
-        (
-            "views/welcome-view.tsx",
-            GeneratedKind::TypeScript,
-            "views/welcome-view.i.ts",
-        ),
+        ("views/welcome-view.tsx", "views/welcome-view.i.ts"),
         (
             "views/architecture/index.ts",
-            GeneratedKind::TypeScript,
             "views/architecture/index.i.ts",
         ),
     ] {
-        let derived = generated_path(root, entry, kind).expect("形态合法");
+        let derived = api_path(root, &api_element(None, Some(entry))).expect("形态合法");
         assert_eq!(
             derived,
             root.join(expected),
@@ -790,15 +753,15 @@ fn generated_path落入口同级三形态() {
 
     // 入口无目录段：落仓根（主干不丢文件名）
     assert_eq!(
-        generated_path(root, "lib.rs", GeneratedKind::Rust),
+        api_path(root, &api_element(None, Some("lib.rs"))),
         Some(root.join("lib.i.rs")),
         "无目录段时目录为空"
     );
 }
 
-/// 边界（AC-3）：`#[path]` 的值是**字面量**，等值真值源退化为 `generated_path` 的
-/// 文件名——对已编排入口 `crates/infra/archi/src/lib.rs`，入口行字面量逐字等于
-/// `generated_path(entry).file_name()`，且恒无 `../`；`mod_path_attr` 已删，产品 `.rs`
+/// 边界（AC-3）：`#[path]` 的值是**字面量**，等值真值源退化为协议地址的文件名——
+/// 对已编排入口 `crates/infra/archi/src/lib.rs`，入口行字面量逐字等于
+/// `api_rel(entry).file_name()`，且恒无 `../`；`mod_path_attr` 已删，产品 `.rs`
 /// 内零命中。
 #[test]
 fn 入口行字面量等于生成物文件名() {
@@ -816,17 +779,16 @@ fn 入口行字面量等于生成物文件名() {
         .and_then(|tail| tail.strip_suffix("\"]"))
         .expect("入口行含 `#[path = \"…\"]` 字面量");
 
-    let expected = generated_path(
+    let expected = api_path(
         Path::new("/ws"),
-        "crates/infra/archi/src/lib.rs",
-        GeneratedKind::Rust,
+        &api_element(None, Some("crates/infra/archi/src/lib.rs")),
     )
     .and_then(|path| {
         path.file_name()
             .map(|name| name.to_string_lossy().into_owned())
     })
-    .expect("生成物路径可派生");
-    assert_eq!(attribute, expected, "字面量 == generated_path 的文件名");
+    .expect("协议地址可派生");
+    assert_eq!(attribute, expected, "字面量 == 协议地址的文件名");
     assert!(
         !attribute.contains('/') && !attribute.contains(".."),
         "值恒为文件名（零 `../`、零目录段）：{attribute}"
@@ -951,61 +913,8 @@ fn ts_import_specifier入口到入口派生() {
 }
 
 // ---------------------------------------------------------------------------
-// ref_relative / dir_segments / module_name
+// dir_segments / module_name
 // ---------------------------------------------------------------------------
-
-/// 正向（AC-11）：同目录 → `./`；同层跨子树 → `../<段>/`；向上回根层 → 逐层 `../`；
-/// 向下进子层 → `./<段>/`。前缀恒以 `/` 收尾，层数由段链求出（零手算）。
-#[test]
-fn ref_relative同目录同层与跨层() {
-    assert_eq!(
-        ref_relative("App.Backend.Core.Archi", "App.Backend.Core.Foundation"),
-        "./",
-        "同目录用 `./`"
-    );
-    assert_eq!(
-        ref_relative("App.Backend.Infra.ArchiRuntime", "App.Backend.Core.Archi"),
-        "../Core/",
-        "同层跨子树用 `../<段>/`"
-    );
-    assert_eq!(
-        ref_relative("App.Backend.Core.Archi", "App"),
-        "../../../",
-        "目标为单段 FQN（零目录段）→ 从三层逐层上溯到契约目录根"
-    );
-    assert_eq!(
-        ref_relative(
-            "App.Frontend.Components.Agent",
-            "App.Frontend.Components.Agent.AgentInput"
-        ),
-        "./Agent/",
-        "目标在子层 → 向下进一段"
-    );
-    assert_eq!(
-        ref_relative(
-            "App.Frontend.Components.Agent.AgentInput",
-            "App.Backend.Core.Archi"
-        ),
-        "../../../Backend/Core/",
-        "跨层：先上溯到公共祖先再逐段下行"
-    );
-}
-
-/// 边界（R-8）：上下游末段撞名不影响前缀（元素身份是 FQN，撞名只落在不同层次）；
-/// `from == to` → `./`。
-#[test]
-fn ref_relative撞名段与自引用() {
-    let left = ref_relative("App.Backend.Core.Agent", "App.Frontend.Components.Agent");
-    let right = ref_relative("App.Frontend.Components.Agent", "App.Backend.Core.Agent");
-    assert_eq!(left, "../../Frontend/Components/", "目标段链完整给出");
-    assert_eq!(right, "../../Backend/Core/", "反向目标段链完整给出");
-    assert_ne!(left, right, "撞名只影响布局，前缀仍按目标段链算");
-    assert_eq!(
-        ref_relative("App.Backend.Core.Archi", "App.Backend.Core.Archi"),
-        "./",
-        "自引用视为同目录"
-    );
-}
 
 /// 边界：FQN 段链去掉叶段（根段保留）；单段 → 零段（契约落目录根）；空串 → `None`；
 /// 尾点形态可判（空段由 `is_fqn` 挡在派生之外）。
@@ -1069,12 +978,15 @@ fn module_name是透传name的唯一产出点() {
         );
     }
 
-    let ts_source = include_str!("emit/ts.rs");
-    let rust_source = include_str!("emit/rust.rs");
-    for (label, source) in [("ts.rs", ts_source), ("rust.rs", rust_source)] {
+    for (label, source) in [
+        ("mod.rs", include_str!("mod.rs")),
+        ("check.rs", include_str!("check.rs")),
+        ("format.rs", include_str!("format.rs")),
+        ("naming.rs", include_str!("naming.rs")),
+    ] {
         assert!(
             !source.contains("rsplit('.')"),
-            "`emit/{label}` 内零 `rsplit('.')`（FQN 派生第二套命名的在案反例）"
+            "`api/{label}` 内零 `rsplit('.')`（FQN 派生第二套命名的在案反例）"
         );
     }
 }
@@ -1251,27 +1163,6 @@ fn crate_root按src与crates段归一() {
     assert_eq!(crate_root(&[]), None, "空 path 无 crate");
 }
 
-/// 异常（D40 反例在案）：`emit/rust.rs` 的 `pub use` 目标取 `ModuleRef.module_path` 而非
-/// 目标 FQN 的点分段——该文件内零 `rsplit('.')`、零 `replace('.', "::")`，且
-/// `module.module_path` 是唯一模块段来源。
-#[test]
-fn rust_module_path是透传路径的唯一产出点() {
-    let source = include_str!("emit/rust.rs");
-    assert!(
-        !source.contains("rsplit('.')"),
-        "`emit/rust.rs` 零 FQN 点分段切分（D40 反例在案）"
-    );
-    assert!(
-        !source.contains("replace('.', \"::\")"),
-        "零「点 → ::」替换（第二套命名即错）"
-    );
-    assert_eq!(
-        source.matches("module.module_path").count(),
-        1,
-        "`pub use` 的模块段只取自 `ModuleRef.module_path`（单点）"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // language_of：六扩展名与未知面
 // ---------------------------------------------------------------------------
@@ -1350,20 +1241,17 @@ fn 形态判据三单点各一处定义() {
         );
     }
 
-    // 形态校验只经四处：`contract_path` / `schema_path` / `schema_rel` 各调 `is_fqn` 一次（共 3）；
-    // `checked_root` 定义 1 + 六个消费面（`generated_rel` / `resolve` / `main_root` /
-    // `duplicate_root` / `duplicate_entry` / `entry_dir`）
+    // 形态校验只经一处：`contract_path` 调 `is_fqn` 一次（协议地址一系走 `checked_root`）；
+    // `checked_root` 定义 1 + 八个消费面
     assert_eq!(
         source.matches("!is_fqn(").count(),
-        3,
-        "`contract_path` / `schema_path` / `schema_rel` 的形态校验各经 `is_fqn` 一次"
+        1,
+        "`contract_path` 的形态校验经 `is_fqn` 一次（协议地址一系走 `checked_root`）"
     );
     assert_eq!(
         source.matches("checked_root(").count(),
-        7,
-        "`checked_root` 定义 1 + 六个消费面（`generated_rel` / `resolve` / `main_root` / \
-         `duplicate_root` / `duplicate_entry` / `entry_dir`）——根唯一判据经同一处归一与形态闸，\
-         零第二份 trim"
+        9,
+        "`checked_root` 定义 1 + 八个消费面——根唯一判据经同一处归一与形态闸，零第二份 trim"
     );
     // `is_repo_relative` 无第二份实现：定义 1 + `checked_root` 1 + 落位判据 1
     assert_eq!(
@@ -1374,8 +1262,8 @@ fn 形态判据三单点各一处定义() {
 }
 
 /// 边界（D40 同源纪律）：语言 → `GeneratedKind` 的 `match` 只在 `generated_kind`；
-/// `api/` 其余产品文件至多一处语言 `match`，且只许是 `check::remedies` 的实现形态
-/// 出路文案分派（取数面 MUST NOT 各自打第二套语言表）。
+/// `api/` 其余产品文件两处语言 `match`：`check::remedies` 的出路文案分派与
+/// `naming::verify_protocol` 的语法判据分派（取数面 MUST NOT 各自打第二套语言表）。
 #[test]
 fn 语言match点只在paths与check文案() {
     let source = include_str!("paths.rs");
@@ -1395,14 +1283,16 @@ fn 语言match点只在paths与check文案() {
         .collect();
     assert_eq!(
         language_matches.len(),
-        1,
-        "`api/` 其余产品文件至多一处语言 `match`（`check::remedies` 的文案分派）：{language_matches:?}"
+        2,
+        "`api/` 其余产品文件两处语言 `match`（`check::remedies` / `naming::verify_protocol`）：\
+         {language_matches:?}"
     );
-    assert!(
-        language_matches[0].0.ends_with("api/check.rs"),
-        "唯一的语言 `match` 只许落在 `check::remedies`：{:?}",
-        language_matches[0]
-    );
+    for hit in &language_matches {
+        assert!(
+            hit.0.ends_with("api/check.rs") || hit.0.ends_with("api/naming.rs"),
+            "语言 `match` 只许落在 `check::remedies` / `naming::verify_protocol`：{hit:?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1452,293 +1342,19 @@ fn is_module_segment形态判据() {
         "`-` 与 `_` 两态 MUST NOT 被归一成同一结果（零清洗）"
     );
 
-    // 分工断言：Rust 侧的形态闸只在装配点被消费，渲染器零命中（TS 侧用字面量转义）
-    let ts_source = include_str!("emit/ts.rs");
-    assert!(
-        !ts_source.contains("is_module_segment"),
-        "`emit/ts.rs` 内零 `is_module_segment`（TS 的 specifier 落在字符串字面量里，\
-         由 `ts_string_literal` 承接；拿 Rust 标识符判据筛 TS 会误杀合法透传）"
-    );
-    let rust_source = include_str!("emit/rust.rs");
-    assert!(
-        !rust_source.contains("is_module_segment"),
-        "`emit/rust.rs` 内零 `is_module_segment`（形态闸在装配期 `api::module_refs`，\
-         渲染期零二次校验）"
-    );
-}
-
-/// 异常（D48 行为面）：透传目标的元素根末段非法 ⇒ 该 FQN **不在** `EmitTarget.modules`
-/// ——`render_all` 的 Rust 产物只含 `// 透传自 <FQN>` 注释、**不含** `pub use`
-/// （`crate::welcome-view.tsx` 是不可编译文本）；同一目标在 **TS 产物**里**仍入表**
-/// （specifier 落在字面量里、带扩展名合法）⇒ 两侧对同一目标的取舍**刻意不同**；
-/// 空末段（`"./"` 归一后）两语言都不入表。
-///
-/// `kind` 取**消费方契约**的语言（`render_all` 按消费方元素根扩展名经
-/// `paths::generated_kind` 分派）：A（Rust 消费方）与 D（TS 消费方）透传同一批目标，
-/// 于是同一目标在两份产物里的取舍可直接对照。
-#[test]
-fn module_refs的rust分支筛选() {
-    let temp = TempDir::new("module-refs-branch");
-    let rust_consumer = "App.Backend.Infra.ArchiRuntime";
-    let ts_consumer = "App.Frontend.Views.Architecture";
-    let dotted_target = "App.Frontend.Views.Welcome";
-    let empty_target = "App.Core.EmptyTail";
-    let valid_target = "App.Backend.Core.Foundation";
-    let dotted_root = "views/welcome-view.tsx";
-    let empty_root = "./";
-    let valid_root = "crates/core/foundation/";
-
-    // 模型**逐字**声明各元素入口（`render_all` 回读盘上的模型取元素表，不复用下方
-    // `elements` 实参）：A / D / B 各按自己的入口派生 `.i`，C（非法根）与 E（合法目录根
-    // 但无入口）写 `entry = "none"`，明说无入口
-    temp.write_model(&format!(
-        "[element.\"{rust_consumer}\"]\nkind = \"module\"\n\
-         entry = \"crates/infra/archi/src/lib.rs\"\n\
-         path = [\"crates/infra/archi/\"]\n\n\
-         [element.\"{ts_consumer}\"]\nkind = \"module\"\n\
-         entry = \"views/architecture.tsx\"\n\
-         path = [\"views/architecture.tsx\"]\n\n\
-         [element.\"{dotted_target}\"]\nkind = \"module\"\n\
-         entry = \"{dotted_root}\"\n\
-         path = [\"{dotted_root}\"]\n\n\
-         [element.\"{empty_target}\"]\nkind = \"module\"\n\
-         entry = \"none\"\n\
-         path = [\"{empty_root}\"]\n\n\
-         [element.\"{valid_target}\"]\nkind = \"module\"\n\
-         entry = \"none\"\n\
-         path = [\"{valid_root}\"]\n"
-    ));
-
-    // 同一份透传声明由两个消费方共用：B 末段 `welcome-view.tsx`（非法模块段）、
-    // C 的 `./` 归一后为空末段（语言无关的退化）
-    let reexports = |fqn: &str| {
-        mirrored_schema_text(
-            fqn,
-            format!(
-                "{}, {}, {}, {}",
-                reexport_def(fqn, "AgentView", dotted_target),
-                reexport_def(fqn, "Empty", empty_target),
-                reexport_def(fqn, "Base", valid_target),
-                r#""Thing": {"type": "object", "properties": {}}"#
-            ),
-            "",
-        )
-    };
-
-    // A：Rust 消费方（crate 形态入口 `<dir>/src/lib.rs`）
-    temp.write_contract(rust_consumer, &reexports(rust_consumer));
-    temp.write(
-        "crates/infra/archi/src/lib.rs",
-        "pub fn file_stem(timestamp: &str) -> String { String::new() }\n",
-    );
-
-    // D：TS 消费方（元素根本身带 `.tsx` ⇒ 文件型根，入口 = 根文件自身）
-    temp.write_contract(ts_consumer, &reexports(ts_consumer));
-    temp.write("views/architecture.tsx", "export const architecture = 1;\n");
-
-    // B：被透传的 TS 元素（同一个带扩展名的元素根，也有自己的入口 → 自带 `.i.ts`）
-    temp.write_contract(
-        dotted_target,
-        &mirrored_schema_text(
-            dotted_target,
-            r#""Item": {"type": "object", "properties": {}}"#,
-            "",
-        ),
-    );
-    temp.write("views/welcome-view.tsx", "export interface Item {}\n");
-
-    // 入口一律显式声明（约定候选已删）：A / D / B 各按自己的入口派生 `.i`，C（非法根）与
-    // E（合法目录根但无入口）写 `entry = "none"`，明说无入口
-    let elements = [
-        declared(
-            rust_consumer,
-            &["crates/infra/archi/"],
-            "crates/infra/archi/src/lib.rs",
-        ),
-        declared(
-            ts_consumer,
-            &["views/architecture.tsx"],
-            "views/architecture.tsx",
-        ),
-        declared(dotted_target, &[dotted_root], dotted_root),
-        declared(empty_target, &[empty_root], "none"),
-        declared(valid_target, &[valid_root], "none"),
-    ];
-    let snapshot = load_contracts(temp.root(), &elements).expect("装载应成功");
-    let files = render_all(temp.root(), &snapshot).expect("渲染应成功");
-
-    // Rust 侧（A 的 `.i.rs`）：两目标都不入表 ⇒ 只出注释、零 `pub use`
-    let rust_path = generated_path(
-        temp.root(),
-        "crates/infra/archi/src/lib.rs",
-        GeneratedKind::Rust,
-    )
-    .expect("Rust 路径");
-    let rust_file = files
-        .iter()
-        .find(|file| file.path == rust_path)
-        .expect("A 的 .i.rs 在案");
-    for target in [dotted_target, empty_target] {
+    // 分工断言：模块段形态闸只在 `paths::rust_module_path` 内被消费（`api/` 其余
+    // 产品文件零命中）
+    for (path, source) in [
+        ("mod.rs", include_str!("mod.rs")),
+        ("check.rs", include_str!("check.rs")),
+        ("format.rs", include_str!("format.rs")),
+        ("naming.rs", include_str!("naming.rs")),
+    ] {
         assert!(
-            rust_file.content.contains(&format!("// 透传自 {target}")),
-            "非合法 / 空末段的目标只留透传注释（FQN 原文）：\n{}",
-            rust_file.content
+            !source.contains("is_module_segment"),
+            "`api/{path}` 内零 `is_module_segment`（形态闸归 `paths::rust_module_path`）"
         );
     }
-    // 合法末段（`foundation`）一侧仍**入表**并产出 `pub use`（正例对照：闸只拒非法形态，
-    // 不误杀合法透传）
-    assert!(
-        rust_file
-            .content
-            .contains("pub(crate) use crate::foundation::Base;"),
-        "合法模块段仍走 `pub(crate) use <module_path>::<name>`（目标为内部 module）：\n{}",
-        rust_file.content
-    );
-    for forbidden in ["pub use crate::welcome-view.tsx", "pub use crate::::"] {
-        assert!(
-            !rust_file.content.contains(forbidden),
-            "MUST NOT 产出不可编译的 `{forbidden}`：\n{}",
-            rust_file.content
-        );
-    }
-
-    // TS 侧（D 的 `.i.ts`）：同一批目标里 B **仍入表**——带扩展名的 specifier 是前端单文件
-    // 元素合法且必需的引用形式（两侧刻意不对称）；C 的空末段在 TS 侧同样不入表
-    let ts_path = generated_path(
-        temp.root(),
-        "views/architecture.tsx",
-        GeneratedKind::TypeScript,
-    )
-    .expect("TS 路径");
-    let ts_file = files
-        .iter()
-        .find(|file| file.path == ts_path)
-        .expect("D 的 .i.ts 在案");
-    // D 是文件型根（入口 `views/architecture.tsx`）；目标 B 入口为 `views/welcome-view.tsx`
-    // ⇒ 同目录 specifier 指向 B 的生成物主干 `welcome-view.i`
-    let expected = ts_import_specifier("views/architecture.tsx", "views/welcome-view.tsx")
-        .expect("两端 TS 入口应派生 specifier");
-    assert_eq!(expected, "./welcome-view.i");
-    assert!(
-        ts_file.content.contains(&format!("from '{expected}'")),
-        "TS 侧按入口到入口派生 specifier：\n{}",
-        ts_file.content
-    );
-    assert!(
-        ts_file
-            .content
-            .contains(&format!("// 透传自 {empty_target}")),
-        "空末段的目标在 TS 侧同样不入表（语言无关的退化）：\n{}",
-        ts_file.content
-    );
-    assert!(
-        !ts_file.content.contains("Empty }"),
-        "空末段目标零 specifier：\n{}",
-        ts_file.content
-    );
-
-    // 语料落盘形态已改写：文件型根的入口是**根文件本身**，故被透传的 B 自己也产
-    // `.i.ts`（旧 `views/welcome-view.tsx/index.ts` 目录形态在新链下是 `NotOnDisk`）
-    let dotted_generated = generated_path(temp.root(), dotted_root, GeneratedKind::TypeScript)
-        .expect("文件型根的入口形态合法");
-    assert_eq!(
-        dotted_generated,
-        temp.root().join("views/welcome-view.i.ts"),
-        "B 的落点与入口同级（根文件的兄弟文件）"
-    );
-    assert!(
-        files.iter().any(|file| file.path == dotted_generated),
-        "被透传的单文件根元素自身产 `.i.ts`：{:?}",
-        files.iter().map(|file| &file.path).collect::<Vec<_>>()
-    );
-
-    // 形态闸单点在 `paths::rust_module_path`：`api/mod.rs` 只消费其结果，不另判段
-    let api_source = include_str!("mod.rs");
-    assert_eq!(
-        api_source.matches("paths::rust_module_path(").count(),
-        1,
-        "`api/mod.rs` 内 `rust_module_path(` 恰 1 处消费（`module_refs`）"
-    );
-    assert!(
-        !api_source.contains("is_module_segment("),
-        "段形态闸归 `paths::rust_module_path`（装配点零第二份判据）"
-    );
-    assert!(
-        api_source.contains("kind == paths::GeneratedKind::Rust"),
-        "判据按语言分列（`kind == Rust` 才筛，TS 侧零筛选）"
-    );
-}
-
-/// 正向（**D48 ②** / 闸二补漏面）：`render` 的 `from` 经 `ts_string_literal` 产出——
-/// specifier 含 `'` / 反斜杠 / 换行时产物仍是**合法 TS**（不是裸插值）。
-///
-/// 源码自证两条：`ts_string_literal(specifier)` 恰 1 处；裸拼 `from '{<插值}` 形态零命中。
-#[test]
-fn render的from经ts_string_literal() {
-    let fqn = "App.Backend.Infra.ArchiRuntime";
-    let file = ".dev-team/architecture/models/Backend/Infra/App.Backend.Infra.ArchiRuntime.md";
-    let source = mirrored_schema_text(fqn, reexport_def(fqn, "Archived", fqn), "");
-    let (contract, schema): (crate::api::contract::Contract, serde_json::Value) =
-        crate::api::mod_test::prepare(&source, fqn, file);
-
-    for name in ["it's", "a\\b", "a\nb"] {
-        let mut modules = BTreeMap::new();
-        modules.insert(
-            fqn.to_owned(),
-            ModuleRef {
-                module_path: rust_module_path("crates/infra/archi").expect("合法模块路径"),
-                ts_specifier: Some(name.to_owned()),
-                is_public: true,
-            },
-        );
-        let target = EmitTarget {
-            kind: GeneratedKind::TypeScript,
-            form: EntryForm::SubdirModule,
-            is_public: true,
-            modules,
-        };
-        let text = render_ts(&contract, &schema, &meta(), &target, &BTreeMap::new());
-        let literal = crate::api::emit::ts::ts_string_literal(name);
-        assert!(
-            text.contains(&format!("from {literal};")),
-            "specifier 经 `ts_string_literal` 产出（合法 TS，非裸插值；name = {name:?}）：\n{text}"
-        );
-        // 断言单引号串形态：`from '` 开、`';` 收（裸插值同样形，故再钉转义后的差异）
-        assert!(
-            literal.starts_with('\'') && literal.ends_with('\''),
-            "字面量首末均为单引号：{literal:?}"
-        );
-        if name.contains('\'') {
-            assert!(
-                literal.contains("\\'"),
-                "`'` 被转义（裸插值会断串）：{literal:?}"
-            );
-        }
-        if name.contains('\\') {
-            assert!(literal.contains("\\\\"), "反斜杠被转义：{literal:?}");
-        }
-        if name.contains('\n') {
-            assert!(
-                !literal.contains('\n'),
-                "裸换行 MUST NOT 进字面量：{literal:?}"
-            );
-        }
-    }
-
-    let ts_source = include_str!("emit/ts.rs");
-    assert_eq!(
-        ts_source.matches("ts_string_literal(specifier)").count(),
-        1,
-        "`ts_string_literal(specifier)` 恰 1 处（唯一 specifier 转义点）"
-    );
-    assert!(
-        !ts_source.contains("from '{"),
-        "裸拼 `from '{{<插值>` 的形态零命中（D48 ② 的补漏面）"
-    );
-    assert!(
-        !ts_source.contains("from '{specifier}'"),
-        "裸拼 `from '{{specifier}}'` 的形态零命中"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1960,10 +1576,10 @@ fn rust_keywords单点持有() {
 
     // 关键字集零第二份：其余产品文件不各持一份关键字清单
     for (path, other) in [
-        ("emit/rust.rs", include_str!("emit/rust.rs")),
-        ("emit/ts.rs", include_str!("emit/ts.rs")),
-        ("contract.rs", include_str!("contract.rs")),
         ("check.rs", include_str!("check.rs")),
+        ("format.rs", include_str!("format.rs")),
+        ("naming.rs", include_str!("naming.rs")),
+        ("mod.rs", include_str!("mod.rs")),
     ] {
         assert!(
             !other.contains("RUST_KEYWORDS"),
@@ -1990,24 +1606,17 @@ fn 零第二形态与零清洗() {
         "`paths.rs` 内零 `r#{{`（`format!` 侧同样不产原始标识符）"
     );
 
-    // `naming.rs` 的 `r#` 只能出在字段名派生单点（关键字转义是本变更的正式词汇，而非清洗）：
-    // 字面量恰 1 处（`RAW_PREFIX` 常量）、产出恰 1 处（`format!("r#{{name}}")`）。
+    // `naming.rs`（协议命名闸）内零 `r#` 形态：协议是包原生语言手写，不产原始标识符
     let naming = include_str!("naming.rs");
     assert_eq!(
         naming.matches("\"r#\"").count(),
-        1,
-        "`naming.rs` 的 `\"r#\"` 字面量恰 1 处（`RAW_PREFIX` 常量）"
+        0,
+        "`naming.rs` 内零 `\"r#\"` 字面量"
     );
     assert_eq!(
         naming.matches("r#{name}").count(),
-        1,
-        "`naming.rs` 的 `r#{{name}}` 恰 1 处（`field_ident` 的关键字转义单点）"
-    );
-    let rust = include_str!("emit/rust.rs");
-    assert_eq!(
-        rust.matches("\"r#\"").count(),
         0,
-        "字段名派生已迁 `naming.rs`：`emit/rust.rs` 零 `\"r#\"` 字面量"
+        "`naming.rs` 内零 `r#{{name}}`（协议不产原始标识符）"
     );
 
     let source = include_str!("paths.rs");
@@ -2146,34 +1755,6 @@ fn directory边界root形态仍与layout同值() {
     }
 }
 
-/// 边界（AC-1）：`schema_path` 末段恒 `<叶段>.schema.json`、单段 FQN 落契约目录根、root
-/// 三形态父链与 `contract_path` 同源。
-#[test]
-fn schema_path边界形态与contract同源() {
-    for root in [Path::new("/ws"), Path::new(""), Path::new("/ws/")] {
-        let path = schema_path(root, "App")
-            .unwrap_or_else(|| panic!("合法 FQN 应可派生：root = {root:?}"));
-        assert_eq!(
-            path.file_name().and_then(|name| name.to_str()),
-            Some("App.schema.json"),
-            "末段恒 `<叶段>.schema.json`：root = {root:?}"
-        );
-        assert_eq!(
-            path.parent(),
-            Some(directory(root).as_path()),
-            "单段 FQN 落契约目录根：root = {root:?}"
-        );
-
-        let contract = contract_path(root, "App.Backend.Infra.ArchiRuntime").expect("合法 FQN");
-        let schema = schema_path(root, "App.Backend.Infra.ArchiRuntime").expect("合法 FQN");
-        assert_eq!(
-            schema.parent(),
-            contract.parent(),
-            "两函数父目录逐字相等：root = {root:?}"
-        );
-    }
-}
-
 /// 边界：超长合法 FQN（1200 字符、零分隔符）与含换行的合法 FQN 均 `Some` 且不 panic
 /// （判据只看形态，不清洗内容）。
 #[test]
@@ -2186,21 +1767,11 @@ fn contract_path超长与特殊字符fqn放行() {
         Some(directory(root).join("App").as_path()),
         "父目录 = `models/App`（`App.<末段>` 去掉叶段后只剩根段）"
     );
-    assert!(schema_path(root, &long).is_some(), "schema 路径同步放行");
 
     for fqn in ["App.🎯.Target", "App.Core.Line\nBreak"] {
         let contract =
             contract_path(root, fqn).unwrap_or_else(|| panic!("形态合法即放行：{fqn:?}"));
-        let schema = schema_path(root, fqn).unwrap_or_else(|| panic!("形态合法即放行：{fqn:?}"));
-        assert_eq!(
-            contract.parent(),
-            schema.parent(),
-            "两函数父目录同源：{fqn:?}"
-        );
-        assert!(
-            dot_segments(&contract).is_empty() && dot_segments(&schema).is_empty(),
-            "零目录穿越段：{fqn:?}"
-        );
+        assert!(dot_segments(&contract).is_empty(), "零目录穿越段：{fqn:?}");
     }
 }
 
@@ -2212,75 +1783,6 @@ fn function_body<'a>(source: &'a str, signature: &str) -> &'a str {
     let rest = &source[start..];
     let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
     &rest[..end]
-}
-
-// ---------------------------------------------------------------------------
-// schema_fqn：接口文件相对路径（分层目录段 + 叶段主干）的唯一反查
-// ---------------------------------------------------------------------------
-
-/// 正向：分层目录段 + 叶段主干拼回 FQN；与 `schema_path` 的落盘（相对契约目录）往返一致。
-#[test]
-fn 路径反查唯一() {
-    assert_eq!(
-        schema_fqn(Path::new("App/Auth.schema.json")),
-        Some("App.Auth".to_owned())
-    );
-    assert_eq!(
-        schema_fqn(Path::new("App/Backend/Infra/ArchiRuntime.schema.json")),
-        Some("App.Backend.Infra.ArchiRuntime".to_owned())
-    );
-    for fqn in ["App.Auth", "App.Backend.Infra.ArchiRuntime"] {
-        let path = schema_path(Path::new(""), fqn).expect("合法 FQN");
-        let relative = path
-            .strip_prefix(directory(Path::new("")))
-            .expect("落点恒在契约目录内");
-        assert_eq!(
-            schema_fqn(relative),
-            Some(fqn.to_owned()),
-            "落盘路径往返一致：{fqn}"
-        );
-    }
-    assert_eq!(
-        schema_fqn(Path::new("App.schema.json")),
-        Some("App".to_owned()),
-        "单段 FQN 落契约目录根 ⇒ Some"
-    );
-}
-
-/// 异常：非接口后缀 / 旧式全 FQN 文件名（主干带点）/ 空主干 / `..` / 绝对前缀 ⇒ 全 `None`
-/// ——反查只认「分层目录段 + 无点叶段」这一种派生形态。
-#[test]
-fn 非派生形态零命中() {
-    for path in [
-        Path::new("App/Auth.md"),
-        Path::new("schema.json"),
-        Path::new("App/Auth.schema.JSON"),
-        Path::new("App.Core.Auth.schema.json"),
-        Path::new("App/../App/Auth.schema.json"),
-        Path::new("/App/Auth.schema.json"),
-    ] {
-        assert_eq!(schema_fqn(path), None, "非派生形态零命中：{path:?}");
-    }
-}
-
-/// 边界：超长叶段 / 含 emoji 的叶段原样保留；多重后缀 ⇒ 主干仍带点 ⇒ `None`（不 panic）。
-#[test]
-fn 叶段边界不panic() {
-    let long = PathBuf::from(format!("App/{}.schema.json", "a".repeat(1200)));
-    assert!(
-        schema_fqn(&long).is_some_and(|fqn| fqn == format!("App.{}", "a".repeat(1200))),
-        "超长叶段仍按后缀切分"
-    );
-    assert_eq!(
-        schema_fqn(Path::new("App/🎯.schema.json")),
-        Some("App.🎯".to_owned()),
-        "emoji 叶段原样保留"
-    );
-    assert_eq!(
-        schema_fqn(Path::new("App/Auth.schema.json.json")),
-        None,
-        "后缀不在串尾 ⇒ 主干带点 ⇒ None（后缀常量唯一，零模糊匹配）"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2566,11 +2068,12 @@ fn 两面共用resolve单点() {
 // 契约面第二个 op `is_fqn`（AC9）：形态边界零回归，本变更零 delta
 // ---------------------------------------------------------------------------
 
-/// 边界（AC9 契约面零回归）：`is_fqn` 与 `link` / `$ref` 前缀共用形态判据——合法（单段 / 四段 /
-/// 千字符超长）与非法（空串 / 空段 / 尾点 / 首点 / 含 `/` / 含 `\` / 盘符前缀）逐值；带点段的
-/// 「文件名形态」不归本谓词（归 `schema_fqn` 的 stem 判据）。
+/// 边界（AC9 契约面零回归）：`is_fqn` 是契约资产（`<叶段>.md`）落点的形态判据——
+/// 合法（单段 / 四段 / 千字符超长）与非法（空串 / 空段 / 尾点 / 首点 / 含 `/` / 含 `\` /
+/// 盘符前缀）逐值；带点段的「文件名形态」归点段形态判据本身（协议地址一系走
+/// `checked_root`，不反推 FQN，D-5）。
 #[test]
-fn is_fqn边界与schema_fqn分工() {
+fn is_fqn边界与形态分工() {
     let long = "A".repeat(1200);
     for valid in [
         "App",
@@ -2592,20 +2095,7 @@ fn is_fqn边界与schema_fqn分工() {
         assert!(!is_fqn(invalid), "非法 FQN：{invalid:?}");
     }
 
-    assert!(
-        is_fqn("App.Core.Mod.schema.json"),
-        "形态谓词只管点段形态（后缀归 `schema_fqn`）"
-    );
-    assert_eq!(
-        schema_fqn(Path::new("App/Core/Mod.schema.json")),
-        Some("App.Core.Mod".to_owned()),
-        "分层目录段 + 叶段主干拼回 FQN"
-    );
-    assert_eq!(
-        schema_fqn(Path::new("App/Core/Mod.Schema.json")),
-        None,
-        "主干带点 / 后缀不符 ⇒ 反查失败（不把非派生位置当接口）"
-    );
+    assert!(is_fqn("App.Core.Mod.schema.json"), "形态谓词只管点段形态");
 
     let source = include_str!("paths.rs");
     assert_eq!(
@@ -2677,15 +2167,6 @@ fn conflicts(elements: &[(&str, &[&str])]) -> Vec<RootConflict> {
         })
         .collect();
     duplicate_root(owned.iter().map(|(fqn, paths)| (*fqn, paths.as_slice())))
-}
-
-/// 仓库根（`crates/core/archi` 上溯六层）——契约面资产的读面基准。
-fn repo_root() -> PathBuf {
-    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for _ in 0..6 {
-        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
-    }
-    root.to_path_buf()
 }
 
 /// 正向（口径一 / 口径五）：两元素声明同一归一根 ⇒ 恰 1 条，`path` 为**归一根**、`fqns`
@@ -3147,8 +2628,8 @@ fn duplicate_root归一单点与零第二份trim() {
     }
 }
 
-/// 边界（可见性）：`duplicate_root` / `RootConflict` 恰为 `pub(crate)`——`lib.rs` 再导出面、
-/// `lib.i.rs` 生成面与两份契约面 `.schema.json` 全零命中（crate 外零命中）。
+/// 边界（可见性）：`duplicate_root` / `RootConflict` 恰为 `pub(crate)`——`lib.rs` 再导出面
+/// 与 `lib.i.rs` 协议面全零命中（crate 外零命中）。
 #[test]
 #[allow(non_snake_case)]
 fn duplicate_root可见性crate外零命中() {
@@ -3176,21 +2657,7 @@ fn duplicate_root可见性crate外零命中() {
         for forbidden in ["duplicate_root", "RootConflict"] {
             assert!(
                 !text.contains(forbidden),
-                "{label} 零 {forbidden}（不进再导出面 / 生成面）"
-            );
-        }
-    }
-
-    let repo = repo_root();
-    for fqn in ["Backend.Core.Archi", "Backend.Infra.ArchiRuntime"] {
-        let path = schema_path(&repo, fqn).expect("测试 FQN 恒为合法形态");
-        let text = fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("读接口定义失败：{}（{error}）", path.display()));
-        for forbidden in ["duplicate_root", "RootConflict"] {
-            assert!(
-                !text.contains(forbidden),
-                "{}：契约面零 {forbidden}（不进模型接口）",
-                path.display()
+                "{label} 零 {forbidden}（不进再导出面 / 协议面）"
             );
         }
     }
@@ -3271,28 +2738,29 @@ fn is_fqn四条判据逐条打假() {
     assert!(is_fqn(&long), "超长但形态合法的 FQN 仍放行");
 }
 
-/// 异常（判据串门即红）：`is_identifier` 是契约文本的名字判据、`is_repo_relative` 是路径
-/// 形态判据——`paths.rs` 零 `is_identifier(` 调用、`contract.rs` 零 `is_repo_relative`
-/// 调用，`duplicate_root` 的形态闸只经 `is_repo_relative`（收在 `checked_root` 一处）。
+/// 异常（判据串门即红）：`is_repo_relative` 是路径形态判据、协议命名判据只经
+/// `verify_protocol`——`paths.rs` 零 `is_identifier(` 调用、`naming.rs` 零
+/// `is_repo_relative` 调用，`duplicate_root` 的形态闸只经 `is_repo_relative`（收在
+/// `checked_root` 一处）。
 #[test]
 #[allow(non_snake_case)]
-fn is_identifier与路径判据各守一侧() {
+fn 协议命名闸与路径判据各守一侧() {
     let paths = include_str!("paths.rs");
     assert_eq!(
         paths.matches("is_identifier(").count(),
         0,
-        "`paths.rs` 零 `is_identifier(` 调用（doc 述及不算调用）"
+        "`paths.rs` 零 `is_identifier(` 调用"
     );
-    let contract = include_str!("contract.rs");
+    let naming = include_str!("naming.rs");
     assert_eq!(
-        contract.matches("fn is_identifier(").count(),
-        1,
-        "`is_identifier` 在 `api/contract.rs` 恰一处定义"
-    );
-    assert_eq!(
-        contract.matches("is_repo_relative").count(),
+        naming.matches("fn is_identifier(").count(),
         0,
-        "`contract.rs` 全文零 `is_repo_relative`（两个判据各守一侧）"
+        "`is_identifier` 已退役（协议命名判据只经 `verify_protocol`）"
+    );
+    assert_eq!(
+        naming.matches("is_repo_relative").count(),
+        0,
+        "`naming.rs` 全文零 `is_repo_relative`（两个判据各守一侧）"
     );
 
     let checked = function_body(paths, "pub(crate) fn checked_root");
@@ -3555,23 +3023,24 @@ fn 生成物落点非法入口为none() {
     );
 }
 
-/// 正向（委托等价）：`generated_path(root, entry, kind) == Some(root.join(generated_rel))`；
+/// 正向（委托等价）：`api_path(root, element) == Some(root.join(api_rel(element)))`；
 /// `root` 带尾分隔符不产生双分隔符。
 #[test]
 fn 生成物绝对路径委托等价() {
     let root = Path::new("/ws/archi-root");
-    for (entry, kind) in [
-        ("crates/x/src/lib.rs", GeneratedKind::Rust),
-        ("a/index.ts", GeneratedKind::TypeScript),
-    ] {
+    for entry in ["crates/x/src/lib.rs", "a/index.ts"] {
+        let probe = api_element(None, Some(entry));
         assert_eq!(
-            generated_path(root, entry, kind),
-            Some(root.join(generated_rel(entry, kind).expect("落点可用"))),
-            "绝对路径 = root 拼接相对落点"
+            api_path(root, &probe),
+            api_rel(&probe).map(|rel| root.join(rel)),
+            "绝对路径 = root 拼接相对地址"
         );
     }
-    let trailing = generated_path(Path::new("/ws/archi-root/"), "main.rs", GeneratedKind::Rust)
-        .expect("落点可用");
+    let trailing = api_path(
+        Path::new("/ws/archi-root/"),
+        &api_element(None, Some("main.rs")),
+    )
+    .expect("落点可用");
     assert!(
         !trailing.to_string_lossy().contains("//"),
         "尾分隔符不产生双分隔符：{trailing:?}"
@@ -3679,8 +3148,8 @@ fn 索引落点两符号零命中() {
 
 /// 回归（契约 op）：`is_fqn` 的接口面描述所述行为复跑——非空、不含路径分隔符与盘符
 /// 前缀、无空段；`"App.Core.Archi"` 真，`""` / `".App"` / `"App..X"` / `"a/b"` /
-/// `"C:App"` 假；FQN 仍是契约资产落点派生的唯一前置（`contract_path` / `schema_path`
-/// 与 `schema_rel` 三处 `!is_fqn(` 判据各一次）。
+/// `"C:App"` 假；FQN 仍是契约资产落点派生的唯一前置（`contract_path` 一处 `!is_fqn(`
+/// 判据）。
 #[test]
 fn is_fqn判据与落盘派生前置回归() {
     assert!(is_fqn("App.Core.Archi"), "合法多段 FQN");
@@ -3692,8 +3161,8 @@ fn is_fqn判据与落盘派生前置回归() {
     let source = include_str!("paths.rs");
     assert_eq!(
         source.matches("!is_fqn(").count(),
-        3,
-        "`contract_path` / `schema_path` / `schema_rel` 的形态校验各经 `is_fqn` 一次"
+        1,
+        "`contract_path` 的形态校验经 `is_fqn` 一次（协议地址一系走 `checked_root`）"
     );
     assert!(
         source.contains("pub fn leaf_name(") && source.contains("pub fn dir_segments("),
@@ -3702,18 +3171,10 @@ fn is_fqn判据与落盘派生前置回归() {
 }
 
 /// 新增（AC-5 / AC-7）：`throw` 不是 Rust 关键字——`is_rust_keyword("throw") == false`；
-/// `field_ident("throw") == "throw"`（无需 `r#` 转义）；词表恰 51 项且与 `throw` 无交集。
+/// 词表恰 51 项且与 `throw` 无交集。
 #[test]
 fn is_rust_keyword不含throw() {
-    assert!(
-        !is_rust_keyword("throw"),
-        "`throw` 不是 Rust 关键字（它是 `x-function` 的字段名，进字段位无需转义）"
-    );
-    assert_eq!(
-        super::naming::field_ident("throw"),
-        "throw",
-        "`field_ident(\"throw\")` 原样出（不加 `r#`）"
-    );
+    assert!(!is_rust_keyword("throw"), "`throw` 不是 Rust 关键字");
 
     // 词表恰 51 项（本变更零增删）且不含 `throw`
     let source = include_str!("paths.rs");

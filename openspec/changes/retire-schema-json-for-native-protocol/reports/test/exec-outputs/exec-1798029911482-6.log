@@ -1,0 +1,244 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\checks)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\notification)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\workflow)
+error[E0432]: unresolved imports `super::paths::is_generated_file_name`, `super::paths::ref_relative`
+  --> crates\core\archi\src\api\paths_test.rs:22:13
+   |
+22 |     is_fqn, is_generated_file_name, is_module_segment, is_rust_keyword, language_of, leaf_name,
+   |             ^^^^^^^^^^^^^^^^^^^^^^ no `is_generated_file_name` in `api::paths`
+23 |     main_root, module_name, normalize_root, range_covers, ranges_overlap, ranges_strictly_held,
+24 |     ref_relative, rust_module_path, ts_import_specifier, within_path, EntryForm, EntryProblem,
+   |     ^^^^^^^^^^^^ no `ref_relative` in `api::paths`
+
+error[E0599]: no function or associated item named `parse` found for struct `parse::toml::TomlParser` in the current scope
+    --> crates\core\archi\src\api\paths_test.rs:2758:31
+     |
+2758 |     let outcome = TomlParser::parse(source);
+     |                               ^^^^^ function or associated item not found in `parse::toml::TomlParser`
+     |
+    ::: crates\core\archi\src\parse\toml.rs:95:1
+     |
+  95 | pub struct TomlParser;
+     | --------------------- function or associated item `parse` not found for this struct
+     |
+     = help: items from traits can only be used if the trait is in scope
+help: trait `SourceParser` which provides `parse` is implemented but not in scope; perhaps you want to import it
+     |
+   9 + use crate::parse::SourceParser;
+     |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:289:28
+    |
+289 |     let missing = of_kind(&fixture.run(), ArchiApiFindingKind::ApiMissing);
+    |                            ^^^^^^^^^^^^^                                  - temporary value is freed at the end of this statement
+    |                            |
+    |                            creates a temporary value which is freed while still in use
+290 |     assert_eq!(missing.len(), 1, "协议不在盘 ⇒ 一条 `apiMissing`");
+    |                ------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+289 ~     let binding = fixture.run();
+290 ~     let missing = of_kind(&binding, ArchiApiFindingKind::ApiMissing);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:336:31
+    |
+336 |     let unexpected = of_kind(&after.run(), ArchiApiFindingKind::ApiUnexpected);
+    |                               ^^^^^^^^^^^                                     - temporary value is freed at the end of this statement
+    |                               |
+    |                               creates a temporary value which is freed while still in use
+337 |     assert_eq!(unexpected.len(), 1, "`api = \"none\"` 而 i 文件在盘 ⇒ 一条");
+    |                ---------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+336 ~     let binding = after.run();
+337 ~     let unexpected = of_kind(&binding, ArchiApiFindingKind::ApiUnexpected);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:352:28
+    |
+352 |     let missing = of_kind(&absent.run(), ArchiApiFindingKind::DocMissing);
+    |                            ^^^^^^^^^^^^                                  - temporary value is freed at the end of this statement
+    |                            |
+    |                            creates a temporary value which is freed while still in use
+353 |     assert_eq!(missing.len(), 1, "文档不在盘 ⇒ 一条");
+    |                ------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+352 ~     let binding = absent.run();
+353 ~     let missing = of_kind(&binding, ArchiApiFindingKind::DocMissing);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:414:29
+    |
+414 |     let findings = of_kind(&missing.run(), ArchiApiFindingKind::ApiUnfulfilled);
+    |                             ^^^^^^^^^^^^^                                      - temporary value is freed at the end of this statement
+    |                             |
+    |                             creates a temporary value which is freed while still in use
+415 |     assert_eq!(findings.len(), 1, "协议有、实现无 ⇒ 一条");
+    |                -------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+414 ~     let binding = missing.run();
+415 ~     let findings = of_kind(&binding, ArchiApiFindingKind::ApiUnfulfilled);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:468:29
+    |
+468 |     let findings = of_kind(&fixture.run(), ArchiApiFindingKind::ApiUndeclared);
+    |                             ^^^^^^^^^^^^^                                     - temporary value is freed at the end of this statement
+    |                             |
+    |                             creates a temporary value which is freed while still in use
+469 |     assert_eq!(findings.len(), 1, "未声明的 external 类型 ⇒ 一条");
+    |                -------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+468 ~     let binding = fixture.run();
+469 ~     let findings = of_kind(&binding, ArchiApiFindingKind::ApiUndeclared);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:535:29
+    |
+535 |     let findings = of_kind(&fixture.run(), ArchiApiFindingKind::ApiRelationMismatch);
+    |                             ^^^^^^^^^^^^^                                           - temporary value is freed at the end of this statement
+    |                             |
+    |                             creates a temporary value which is freed while still in use
+536 |     assert_eq!(findings.len(), 1, "名单外的名字恰一条");
+    |                -------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+535 ~     let binding = fixture.run();
+536 ~     let findings = of_kind(&binding, ArchiApiFindingKind::ApiRelationMismatch);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:589:29
+    |
+589 |     let findings = of_kind(&fixture.run(), ArchiApiFindingKind::ApiShadowing);
+    |                             ^^^^^^^^^^^^^                                    - temporary value is freed at the end of this statement
+    |                             |
+    |                             creates a temporary value which is freed while still in use
+590 |     assert_eq!(findings.len(), 1, "交集非空 ⇒ 一条");
+    |                -------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+589 ~     let binding = fixture.run();
+590 ~     let findings = of_kind(&binding, ArchiApiFindingKind::ApiShadowing);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:661:29
+    |
+661 |     let findings = of_kind(&fixture.run(), ArchiApiFindingKind::ProtocolForeignDep);
+    |                             ^^^^^^^^^^^^^                                          - temporary value is freed at the end of this statement
+    |                             |
+    |                             creates a temporary value which is freed while still in use
+662 |     assert_eq!(findings.len(), 1, "非协议文件的实现引用恰一条");
+    |                -------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+661 ~     let binding = fixture.run();
+662 ~     let findings = of_kind(&binding, ArchiApiFindingKind::ProtocolForeignDep);
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:707:10
+    |
+707 |         &build(&[]).run(),
+    |          ^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+708 |         ArchiApiFindingKind::ProtocolUndeclaredDep,
+709 |     );
+    |      - temporary value is freed at the end of this statement
+710 |     assert_eq!(missing.len(), 1, "名单未列 ⇒ 一条");
+    |                ------- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+706 ~     let binding = build(&[]).run();
+707 ~     let missing = of_kind(
+708 ~         &binding,
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:719:10
+    |
+719 |         &build(&["Thing"]).run(),
+    |          ^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+720 |         ArchiApiFindingKind::ProtocolUndeclaredDep,
+721 |     );
+    |      - temporary value is freed at the end of this statement
+722 |     assert!(listed.is_empty(), "列进 relation 的 apis ⇒ 零条");
+    |             ------ borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+718 ~     let binding = build(&["Thing"]).run();
+719 ~     let listed = of_kind(
+720 ~         &binding,
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:747:10
+    |
+747 |         &base(false, true).run(),
+    |          ^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+748 |         ArchiApiFindingKind::ProtocolUnlinked,
+749 |     );
+    |      - temporary value is freed at the end of this statement
+750 |     assert_eq!(s1.len(), 1, "未接线 ⇒ 逐元素至多一条");
+    |                -- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+746 ~     let binding = base(false, true).run();
+747 ~     let s1 = of_kind(
+748 ~         &binding,
+    |
+
+error[E0716]: temporary value dropped while borrowed
+   --> crates\core\archi\src\api\check_test.rs:759:10
+    |
+759 |         &base(true, false).run(),
+    |          ^^^^^^^^^^^^^^^^^^^^^^^ creates a temporary value which is freed while still in use
+760 |         ArchiApiFindingKind::ProtocolUnlinked,
+761 |     );
+    |      - temporary value is freed at the end of this statement
+762 |     assert_eq!(s2.len(), 1, "缺见证 ⇒ 一条");
+    |                -- borrow later used here
+    |
+help: consider using a `let` binding to create a longer lived value
+    |
+758 ~     let binding = base(true, false).run();
+759 ~     let s2 = of_kind(
+760 ~         &binding,
+    |
+
+Some errors have detailed explanations: E0432, E0599, E0716.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `archi` (lib test) due to 14 previous errors
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

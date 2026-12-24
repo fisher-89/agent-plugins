@@ -1,0 +1,16 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=16 ===
+[33m19:39:08 (32996) WARN ProjectReader[39m Glob pattern "src/views/architecture/lib/interface-detail.ts" did not result in any files.
+[32m19:39:08 (32996) INFO ProjectReader[39m No incremental result file found at D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/openspec/changes/retire-schema-json-for-native-protocol/reports/test/packages_desktop_vite-plus/mutation/stryker-incremental.json, a full mutation testing run will be performed.
+[32m19:39:08 (32996) INFO ProjectReader[39m Found 15 of 357 file(s) to be mutated.
+[32m19:39:08 (32996) INFO Instrumenter[39m Instrumented 15 source file(s) with 1098 mutant(s)
+[32m19:39:09 (32996) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m19:39:11 (32996) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m19:41:46 (32996) INFO DryRunExecutor[39m Initial test run succeeded. Ran 2990 tests in 2 minutes and 35 seconds (net 85261.34820000026 ms, overhead 69918.65179999974 ms).
+[32m19:53:52 (32996) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/openspec/changes/retire-schema-json-for-native-protocol/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m19:53:52 (32996) INFO MutationTestExecutor[39m Done in 14 minutes and 44 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=184 ===
+Found 435 mutants to test
+435 mutants tested in 10m: 435 unviable
+ WARN No mutants were viable: perhaps there is a problem with building in a scratch directory. Look in mutants.out/log/* for more information.

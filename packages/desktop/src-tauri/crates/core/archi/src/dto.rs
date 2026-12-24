@@ -59,37 +59,6 @@ impl ElementKind {
     }
 }
 
-/// 接口承诺开关（封闭二值；缺省 `Declared`）。
-///
-/// 语义：`declared` = 本模块承诺有公共接口面（缺省）、`none` = 显式声明本模块
-/// 无 API。它是元素的**属性**而非协议正文——签名 / 符号 / 接口定义 MUST NOT 出现在
-/// 模型里（接口权威在同目录的 `<叶段>.schema.json`，本枚举只是状态指针）。
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum ApiStatus {
-    /// 承诺有接口面（缺省）
-    #[default]
-    Declared,
-    /// 显式声明本模块无 API
-    None,
-}
-
-impl ApiStatus {
-    /// 线格式小写词。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ApiStatus::Declared => "declared",
-            ApiStatus::None => "none",
-        }
-    }
-
-    /// 全部合法值（清单单点：全量常量 = 知识文本 `api` 字段行与语料对拍的唯一派生源）。新增
-    /// 变体必须同补本常量（长度即红灯），MUST NOT 在消费侧手抄一份词表字面量。
-    pub const ALL: [ApiStatus; 2] = [ApiStatus::Declared, ApiStatus::None];
-}
-
 /// 结构诊断种类（封闭十一值：parser 免费五 + 自实现六；线格式 camelCase）。
 ///
 /// 类型名带 `Archi` 前缀是**线面约束**：specta 的类型注册表按裸类型名唯一，工作区
@@ -116,9 +85,9 @@ pub enum ArchiDiagnosticKind {
     UnknownReference,
     /// 子元素已声明而祖先未声明
     OrphanHierarchy,
-    /// `entry` 不在该元素 `path` 的覆盖范围内（I4）
-    EntryOutsidePath,
-    /// 同一归一路径 / 同一入口被两个元素声明（I7 + I8）
+    /// `path` / `entry` / `api` 声明的地址不在该元素 `path` 覆盖范围内（I4；message 必点名字段）
+    OutsidePath,
+    /// 同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9）
     DuplicatePath,
 }
 
@@ -138,7 +107,7 @@ impl ArchiDiagnosticKind {
             DiagnosticKind::DependsOnAncestor => "dependsOnAncestor",
             DiagnosticKind::UnknownReference => "unknownReference",
             DiagnosticKind::OrphanHierarchy => "orphanHierarchy",
-            DiagnosticKind::EntryOutsidePath => "entryOutsidePath",
+            DiagnosticKind::OutsidePath => "outsidePath",
             DiagnosticKind::DuplicatePath => "duplicatePath",
         }
     }
@@ -156,7 +125,7 @@ impl ArchiDiagnosticKind {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
-        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::OutsidePath,
         DiagnosticKind::DuplicatePath,
     ];
 }
@@ -280,29 +249,22 @@ impl SearchScope {
 // 线面 DTO（specta::Type → bindings.ts）
 // ---------------------------------------------------------------------------
 
-/// 接口状态与三条路径的线面投影（并列字段，**投影只报文件在案事实**）：
+/// 两条路径的线面投影（并列字段，**投影只报文件在案事实**）：
 ///
-/// - `status` = **接口文件在案**（`declared` ⟺ `<叶段>.schema.json` 在盘；`none` 否则）；
-/// - 三条路径**各自独立**：`contractPath` 是文档（`<叶段>.md`，理由）、`schemaPath` 是
-///   接口（`<叶段>.schema.json`，手写真相）、`generatedPath` 是生成物（`.i.rs` /
-///   `.i.ts`）——各自在盘才出串（生成物有可用入口即给串，即便尚未生成）。
+/// - `contractPath` = **文档**（`<archi_models_dir>/<分层目录…>/<叶段>.md`，理由）；
+/// - `apiPath` = **协议**（实现入口同级 `<入口主干>.i.<ext>` 或模型 `api` 给出的显式
+///   地址）——**在盘才给串**。
 ///
-/// 该字段 MUST NOT 回写模型字段（模型存的是意图，投影报的是事实——「`declared`
-/// 而文件缺失」是迁移期主形态，不得被投影抹平），MUST NOT 承载协议正文。
-/// **字段名 `contract_path` 是文档路径**（历史命名）：名字不改以免动 IPC 形状，
-/// 语义以本 doc 为准，改名留清理轮。
+/// 两字段**各自独立**、各自在盘才出串。`api` 是否「承诺协议」由 [`ArchiElement::api`]
+/// 唯一持有（三态）；`apiPath` 非 `null` ⟺ 协议文件在盘。该字段 MUST NOT 回写模型字段
+/// （模型存的是意图，投影报的是事实），MUST NOT 承载协议正文。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiRef {
-    /// 接口状态（接口文件在案事实）
-    pub status: ApiStatus,
     /// **文档**（`<archi_models_dir>/<分层目录…>/<叶段>.md`）的 repo 相对路径
     pub contract_path: Option<String>,
-    /// **接口**（同目录 `<叶段>.schema.json`，手写真相而非生成物）的 repo 相对路径
-    pub schema_path: Option<String>,
-    /// 元素生成物（实现入口同级的 `<入口主干>.i.rs` / `<入口主干>.i.ts`）的 repo 相对
-    /// 路径；无可用入口（`Absent` / `Invalid`）⇒ `null`
-    pub generated_path: Option<String>,
+    /// **协议**（`.i.rs` / `.i.ts`，手写真相）的 repo 相对路径；不在盘 / 无协议地址 ⇒ `null`
+    pub api_path: Option<String>,
 }
 
 /// 画布数据（停摆判据 = `diagnostics` 非空；停摆态 `elements` / `relations` 恒空）。
@@ -347,9 +309,9 @@ pub struct ArchiFileTree {
 
 /// 生成载元的出线形态（`ArchiApiCheck.meta`）。
 ///
-/// 只两项：`ApiMeta` 的 `schemaUri` / `common` 规则表 MUST NOT
+/// 只两项：`ApiMeta` 只出这两项，规则资产本体（头注释常量与规则标识）MUST NOT
 /// 出线（前端不消费，出线等于把内部载元变成协议面）。`commonDigest` 出**全量**
-/// `sha256:<hex>`——截断只发生在生成物文本（`api::short_digest`），面板自行截断显示。
+/// `sha256:<hex>`——面板自行截断显示。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiMeta {
@@ -359,33 +321,32 @@ pub struct ArchiApiMeta {
     pub common_digest: String,
 }
 
-/// 生成物新鲜度的出线事实（`archi_api_check` 出参）。
+/// 协议格式与孤儿的出线事实（`archi_api_check` 出参）。
 ///
-/// 三类差异合起来恰是「点生成会写什么」的完整清单；三列元素为 repo 相对 POSIX
-/// 串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。
+/// 两列合起来恰是「盘上协议与 TOML 收录集对不对得上」的完整清单；元素为 repo 相对
+/// POSIX 串（经 `api::display` 单点产出，MUST NOT 在命令层或前端另归一）。协议缺失
+/// 不进任何列（归判据 `apiMissing`），`orphaned` 不删只报。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiCheck {
     /// 生成载元（`api::meta()` 投影）
     pub meta: ArchiApiMeta,
-    /// 内容不符（文件在盘但字节与渲染结果不同）
-    pub mismatched: Vec<String>,
-    /// 应删未删（盘上存在、命名符合生成物判据、不在应生成集）
+    /// 头注释块过旧 / 未刷（`format_source(原文) != 原文`）
+    pub unformatted: Vec<String>,
+    /// 孤儿协议（盘上命名符合 `.i.*` 判据、不在 TOML 收录集；不删只报）
     pub orphaned: Vec<String>,
-    /// 应生成未生成（盘上缺失；应生成集为空 ⇒ 三列全空是正确读数）
-    pub missing: Vec<String>,
 }
 
-/// 生成物写盘结果（`archi_api_generate` 出参）。
+/// 协议写盘结果（`archi_api_format` 出参）。
 ///
-/// `written` = 本次实际写入（新创建或内容变化）；`unchanged` = 应生成且盘上已一致
-/// （本次零写入、mtime 不动）。两者不交叠；生成从不删文件。
+/// `written` = 本次实际写入（新创建或内容变化）；`unchanged` = 应收录且盘上已一致
+/// （本次零写入、mtime 不动）。两者不交叠；从不删文件，缺盘不造。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiApiWriteOutcome {
-    /// 本次实际写入的生成物（repo 相对 POSIX 串）
+    /// 本次实际写入的协议文件（repo 相对 POSIX 串）
     pub written: Vec<String>,
-    /// 应生成且盘上已一致的生成物（repo 相对 POSIX 串）
+    /// 应收录且盘上已一致的协议文件（repo 相对 POSIX 串）
     pub unchanged: Vec<String>,
 }
 
@@ -409,13 +370,14 @@ pub struct ArchiElement {
     pub model_line: u32,
     /// 节点标记（本期恒 `none`）
     pub mark: NodeMark,
-    /// 接口承诺开关（模型字段的拷贝；协议正文不进模型）
-    pub api: ApiStatus,
+    /// 协议地址指针（模型字段的拷贝、三态：`null` = 省略由 `entry` 派生 / `"none"` =
+    /// 显式标记尚未定义 i 文件 / 路径 = 显式协议地址；协议正文不进模型）
+    pub api: Option<String>,
     /// 实现入口指针（模型字段的拷贝；线格式 `entry`，缺省 `null`，**显式字段不省略**
     /// ——与「投影不补默认值」同款）
     pub entry: Option<String>,
-    /// 入口文档指针（模型字段的拷贝；单值，仅 `api = none` 元素有值；`declared` 的
-    /// 入口文档由派生 `contract_path` 给出）
+    /// 入口文档指针（模型字段的拷贝；单值，仅 `api = none` 元素有值；其余两态（省略 /
+    /// 路径）的入口文档由派生 `contract_path` 给出）
     pub doc: Option<String>,
 }
 
@@ -467,8 +429,8 @@ pub struct ArchiElementBrief {
     pub fqn: String,
     /// 元素种类
     pub kind: ElementKind,
-    /// 接口承诺开关（模型字段的拷贝）
-    pub api: ApiStatus,
+    /// 协议地址指针（模型字段的拷贝、三态）
+    pub api: Option<String>,
     /// 一行摘要
     pub summary: Option<String>,
     /// `path` 面是否有值（`path` 数组非空；纯投影——不补默认值、不替模型兜底）。
@@ -547,7 +509,7 @@ pub struct ArchiDependedBy {
 pub struct ArchiAssetSet {
     /// 拓扑（模型声明位置与出入度数；零额外读盘）
     pub topology: ArchiTopologyAsset,
-    /// 接口（`<叶段>.schema.json`；只给键名摘要，不给 content）
+    /// 协议（`.i.*` 协议文件；只给声明名摘要，不给 content）
     pub interface: ArchiInterfaceAsset,
     /// 文档（`<叶段>.md`；只给 `##` 段名与体量，不给正文）
     pub doc: ArchiDocAsset,
@@ -569,16 +531,14 @@ pub struct ArchiTopologyAsset {
     pub in_degree: usize,
 }
 
-/// 接口资产：`<叶段>.schema.json` 的键名摘要、形状分布与一句话判读（**零 content**）。
+/// 接口资产：**协议文件**的声明名摘要与一句话判读（**零 content**）。
 ///
-/// 四个名字数组即定义：`ops` = 带 `x-function` 的 `properties` 键 ∨ op reexport 键
-/// （`properties.<k>` 带外部 op 指针者，`is_op_reexport` 共享判据）、`classes` = 带
-/// `x-class` 的条目键（顶层内联与 `$defs` 两处）、`types` = `$defs` 本地定义键、
-/// `reexports` = 透传条目键（含 `$ref` 且其余键 ⊆ 注记集）。整读接口文件会灌爆上下文，
-/// 且键名已够定位。`categories` 是同一次 `$defs` 遍历内的形状分布（`reexport` / `class` /
-/// `enum` / `variant` / `scalar` / `object` / `array` / `map`，零值键可省）。`reexportedAs`
-/// 是父链上的一跳
-/// 再导出别名（只扫本元素 FQN 的父链、不扫全仓、不做不动点）。
+/// 四个名字数组即定义（来源 = 协议声明集）：`ops` = `pub trait Ops` 的方法 /
+/// `export declare function|const`、`classes` = `export declare class`、`types` =
+/// `pub struct/enum/type` / `export interface|type`、`reexports` = 协议 reexport
+/// （`pub use …::X;` / `export type { X } from './y.i'`）。整读协议文件会灌爆上下文，且
+/// 键名已够定位。`reexportedAs` 是父链上的一跳再导出别名（只扫本元素 FQN 的父链、不扫
+/// 全仓、不做不动点）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiInterfaceAsset {
@@ -588,20 +548,18 @@ pub struct ArchiInterfaceAsset {
     pub present: bool,
     /// 文件字节数（不在盘 ⇒ `0`）
     pub bytes: u64,
-    /// 操作键（`properties` 里带 `x-function` 的键 ∨ op reexport 键——`properties.<k>` 带外部 op 指针者，共享 `is_op_reexport` 判据）
+    /// 操作名（`pub trait Ops` 方法 / `export declare function|const`；去重、字典序）
     pub ops: Vec<String>,
-    /// class 键（带 `x-class` 的条目：顶层内联与 `$defs` 两处，去重、字典序）
+    /// class 名（`export declare class`；去重、字典序）
     pub classes: Vec<String>,
-    /// 本模块自有类型键（`$defs` 里**非透传条目**者；含 `$defs` x-class）
+    /// 类型名（`pub struct/enum/type` / `export interface|type`；去重、字典序）
     pub types: Vec<String>,
-    /// 透传键（`$defs` 里的**透传条目**者）
+    /// 协议 reexport 名（`pub use …::X;` / `export type { X } from './y.i'`）
     pub reexports: Vec<String>,
-    /// `$defs` 形状分布（形状名 → 条数；字典序，零条目的形状不出现）
-    pub categories: BTreeMap<String, usize>,
     /// 一句话判读（`abstract` 是 Rust 保留字，故字段名带后缀、线格式由 `rename` 出线）
     #[serde(rename = "abstract")]
     pub abstract_note: String,
-    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先 schema 的 `properties.<alias>` op 指针或 `$defs.<alias>` 透传条目指向本元素；不扫全仓、不做不动点；`present = false` 时为空数组）
+    /// 一跳再导出别名（只扫本元素 FQN 的父链：祖先协议文件的 reexport 带别名者；不扫全仓、不做不动点；`present = false` 时为空数组）
     pub reexported_as: Vec<ArchiReexportAlias>,
 }
 
@@ -609,7 +567,7 @@ pub struct ArchiInterfaceAsset {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiReexportAlias {
-    /// 本元素内的名字（op 名或 `$defs` 名）
+    /// 本元素内的名字（op 名或类型名）
     pub name: String,
     /// 再导出方 FQN
     pub element: String,
@@ -637,23 +595,23 @@ pub struct ArchiDocAsset {
 
 /// 接口面一句话判读的静态常量（`assets.interface.abstract` 的六形态，优先级见
 /// [`interface_asset`]）。
-const INTERFACE_UNREADABLE: &str = "接口文件不可解析（用 `archi_check` 看诊断）";
-/// 接口面留白（schema 在盘、无 op 无类型）。
-const INTERFACE_BLANK: &str = "接口面留白（schema 在盘且无 op / 无类型）";
-/// 接口面未写（schema 不在盘）。
-const INTERFACE_ABSENT: &str = "接口未写（`.schema.json` 不在盘）";
+const INTERFACE_UNREADABLE: &str = "协议不可解析（用 `archi_check` 看诊断）";
+/// 协议留白（协议在盘、无 op 无类型）。
+const INTERFACE_BLANK: &str = "协议留白（i 文件在盘且无 op / 无类型）";
+/// 协议未写（i 文件不在盘）。
+const INTERFACE_ABSENT: &str = "协议未写（i 文件不在盘）";
 /// 只声明了操作。
 const INTERFACE_OPS_ONLY: &str = "只有操作";
 /// 只声明了类型。
 const INTERFACE_TYPES_ONLY: &str = "只有类型";
 /// 操作与类型都有。
 const INTERFACE_BOTH: &str = "既有操作也有类型";
-/// 含透传 alias。
+/// 含协议 reexport。
 const INTERFACE_REEXPORTS: &str = "含透传";
 
 /// `archi_detail` 的读法指引（**静态常量**，零变量插值）：写在响应里而不是 prompt 里——
 /// 这段话写进 prompt 会被 `AGENT.md` 的体量淹没，写进返回值才在调用点生效。
-const READING: &str = "理解本模块已足够：拓扑看 file/line 与出入边、接口看 `assets.interface` 的键名、文档看 `assets.doc` 的段名。文档正文用 `read` 整读（文档无结构，MUST NOT 用 `grep` / `offset` 拼凑）。接口不必整读：键名即定义，需要细节时直接读 `.schema.json` 的相关片段。";
+const READING: &str = "理解本模块已足够：拓扑看 file/line 与出入边、接口看 `assets.interface` 的键名、文档看 `assets.doc` 的段名。文档正文用 `read` 整读（文档无结构，MUST NOT 用 `grep` / `offset` 拼凑）。协议不必整读：键名即定义，需要细节时直接读协议文件（`apiPath`）的相关片段。";
 
 /// 拓扑资产装配（零额外读盘：`file` / `line` 与出入汇总组数都在手）。
 fn topology_asset(element: &Element, rollup: &SubtreeRollup) -> ArchiTopologyAsset {
@@ -665,17 +623,18 @@ fn topology_asset(element: &Element, rollup: &SubtreeRollup) -> ArchiTopologyAss
     }
 }
 
-/// 接口资产装配：只读 `<叶段>.schema.json` 的**键名**与体量。
+/// 接口资产装配：只读**协议文件**的声明集与体量（`ops` / `classes` / `types` / `reexports`
+/// 四数组来自协议声明集）。
 ///
-/// **坏 JSON 不 `Err`**（D-9）：`archi_detail` 是定位 / 导航面，坏文件不能让 agent 连拓扑都
-/// 看不见——`present = true`、`bytes` 照实、三数组为空、`abstract` 指向 `archi_check` 的
+/// **坏协议不 `Err`**（D-9）：`archi_detail` 是定位 / 导航面，坏文件不能让 agent 连拓扑都
+/// 看不见——`present = true`、`bytes` 照实、四数组为空、`abstract` 指向 `archi_check` 的
 /// `apiWarnings`。报告面（`findings` / `drift`）仍 `ApiError` 停摆，不产半真报告。
 fn interface_asset(
     root: &Path,
-    fqn: &str,
+    element: &ArchiElement,
     aliases: Vec<ArchiReexportAlias>,
 ) -> ArchiInterfaceAsset {
-    let path = crate::api::paths::schema_path(root, fqn);
+    let path = crate::api::paths::api_path(root, element);
     let present = path.as_ref().is_some_and(|path| path.is_file());
     let display = path.as_ref().map(|path| crate::api::display(root, path));
     if !present {
@@ -687,7 +646,6 @@ fn interface_asset(
             classes: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
-            categories: BTreeMap::new(),
             abstract_note: INTERFACE_ABSENT.to_owned(),
             reexported_as: Vec::new(),
         };
@@ -705,12 +663,21 @@ fn interface_asset(
             classes: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
-            categories: BTreeMap::new(),
             abstract_note: INTERFACE_UNREADABLE.to_owned(),
             reexported_as: Vec::new(),
         };
     };
-    let Ok(schema) = serde_json::from_str::<serde_json::Value>(&source) else {
+    let rel = crate::api::display(root, &resolved);
+    let parsed = match crate::api::paths::language_of(&rel) {
+        crate::api::paths::Language::Rust => {
+            crate::api::extract::rust::extract_protocol(&rel, &source)
+        }
+        crate::api::paths::Language::TypeScript => {
+            crate::api::extract::ts::extract_protocol(&rel, &source)
+        }
+        crate::api::paths::Language::Unknown => Ok(crate::api::extract::ProtocolSet::default()),
+    };
+    let Ok(set) = parsed else {
         return ArchiInterfaceAsset {
             path: display,
             present: true,
@@ -719,48 +686,32 @@ fn interface_asset(
             classes: Vec::new(),
             types: Vec::new(),
             reexports: Vec::new(),
-            categories: BTreeMap::new(),
             abstract_note: INTERFACE_UNREADABLE.to_owned(),
             reexported_as: Vec::new(),
         };
     };
     let mut ops: Vec<String> = Vec::new();
     let mut classes: Vec<String> = Vec::new();
-    if let Some(properties) = schema
-        .get("properties")
-        .and_then(serde_json::Value::as_object)
-    {
-        for (name, property) in properties {
-            if property.get(crate::api::contract::X_FUNCTION).is_some()
-                || crate::api::contract::is_op_reexport(property)
+    let mut types: Vec<String> = Vec::new();
+    for symbol in &set.symbols {
+        match symbol.kind {
+            crate::api::extract::ApiSymbolKind::Function => ops.push(symbol.name.clone()),
+            crate::api::extract::ApiSymbolKind::Type
+                if symbol.face == crate::api::extract::SymbolFace::Both =>
             {
-                ops.push(name.clone());
-            } else if crate::api::contract::is_class_definition(property) {
-                classes.push(name.clone());
+                classes.push(symbol.name.clone())
             }
+            _ => types.push(symbol.name.clone()),
         }
     }
-    let mut types: Vec<String> = Vec::new();
-    let mut reexports: Vec<String> = Vec::new();
-    let mut categories: BTreeMap<String, usize> = BTreeMap::new();
-    for (name, definition) in schema
-        .get("$defs")
-        .and_then(serde_json::Value::as_object)
-        .into_iter()
-        .flatten()
-    {
-        if crate::api::contract::is_reexport_entry(definition) {
-            reexports.push(name.clone());
-        } else {
-            if crate::api::contract::is_class_definition(definition) && !classes.contains(name) {
-                classes.push(name.clone());
-            }
-            types.push(name.clone());
-        }
-        // 形状分布与键名摘要共用同一次 `$defs` 遍历（`def_shape` 单点，零额外读盘）
-        *categories
-            .entry(crate::api::def_shape(definition).to_owned())
-            .or_insert(0) += 1;
+    let mut reexports: Vec<String> = set
+        .reexports
+        .iter()
+        .map(|reexport| reexport.name.clone())
+        .collect();
+    for names in [&mut ops, &mut classes, &mut types, &mut reexports] {
+        names.sort();
+        names.dedup();
     }
     let abstract_note = interface_abstract(&ops, &classes, &types, &reexports);
     ArchiInterfaceAsset {
@@ -771,7 +722,6 @@ fn interface_asset(
         classes,
         types,
         reexports,
-        categories,
         abstract_note,
         reexported_as: aliases,
     }
@@ -841,10 +791,10 @@ pub struct ArchiModuleDetail {
     /// 直接子元素 FQN（字典序）
     pub children: Vec<String>,
     /// 模型 `doc` 字段的原样投影（**约定字段，零判据读者**：约定只有 `api = none` 的
-    /// 元素会写，`declared` 写了也照原样出线）；呈现规则（只在 `api = none` 渲染
-    /// 「入口文档」段）不在投影层
+    /// 元素会写，其余两态（省略 / 路径）写了也照原样出线）；呈现规则（只在 `api = none`
+    /// 渲染「入口文档」段）不在投影层
     pub doc: Option<String>,
-    /// 接口状态与三条路径的并列字段（文档 / 接口 / 生成物各自独立）
+    /// 两条路径的并列字段（`contractPath` 文档 / `apiPath` 协议，各自独立、在盘才给串）
     pub api: ArchiApiRef,
     /// 入口解析结果（三态：有值 `path` / `absence` 两值 / 不可用成因 `problem`）
     pub resolved_entry: ArchiResolvedEntry,
@@ -874,7 +824,7 @@ pub struct ArchiModulePage {
     pub rollup: ArchiModuleRollup,
 }
 
-/// `ArchiModulePage.slice` 的值位内联容器（不出线名、不进 `$defs`）。
+/// `ArchiModulePage.slice` 的值位内联容器（不出线名、不另立具名类型）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiModuleSlice {
@@ -884,7 +834,7 @@ pub struct ArchiModuleSlice {
     pub relations: Vec<ArchiRelation>,
 }
 
-/// `ArchiModulePage.rollup` 的值位内联容器（不出线名、不进 `$defs`）。
+/// `ArchiModulePage.rollup` 的值位内联容器（不出线名、不另立具名类型）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiModuleRollup {
@@ -911,7 +861,7 @@ pub struct ArchiRollupGroup {
     pub edges: Vec<ArchiRollupEdge>,
 }
 
-/// `ArchiRollupGroup.edges` 项的值位内联容器（不出线名、不进 `$defs`）。
+/// `ArchiRollupGroup.edges` 项的值位内联容器（不出线名、不另立具名类型）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiRollupEdge {
@@ -981,7 +931,7 @@ pub(crate) fn to_element(element: &Element) -> ArchiElement {
         model_file: element.file.clone(),
         model_line: element.line,
         mark: NodeMark::None,
-        api: element.api,
+        api: element.api.clone(),
         entry: element.entry.clone(),
         doc: element.doc.clone(),
     }
@@ -1016,7 +966,7 @@ fn to_brief(element: &Element) -> ArchiElementBrief {
     ArchiElementBrief {
         fqn: element.fqn.clone(),
         kind: element.kind,
-        api: element.api,
+        api: element.api.clone(),
         summary: element.summary.clone(),
         has_path: !element.path.is_empty(),
     }
@@ -1143,7 +1093,7 @@ fn detail_of(
     rollup: &SubtreeRollup,
 ) -> ArchiModuleDetail {
     let model = loaded.graph.model();
-    // 投影一次即够：接口状态与入口解析都吃同一份投影（跨元素唯一判据在装载期已断，不需全表）
+    // 投影一次即够：接口两路径与入口解析都吃同一份投影（跨元素唯一判据在装载期已断，不需全表）
     let current = to_element(element);
     // 父链一跳再导出别名：只扫本元素 FQN 的前缀祖先（不扫全仓、不跑 `load_contracts`）
     let elements: Vec<ArchiElement> = model.elements.iter().map(to_element).collect();
@@ -1176,15 +1126,15 @@ fn detail_of(
         // `doc` 原样投影（该字段零判据读者：写了不报、指不到不报）；前端「入口文档」段
         // 仍只在 `api = none` 渲染，预期呈现规则不进投影层
         doc: element.doc.clone(),
-        // 接口状态的定位与投影单点在 `crate::api`（本层零路径拼接、零二次读模型）
+        // 接口两路径的定位与投影单点在 `crate::api`（本层零路径拼接、零二次读模型）
         api: crate::api::api_ref_of(root, &current),
         resolved_entry: resolve_entry(root, &current),
         // 单文件哈希与 `drift::file_hash` 同一函数（读侧闭环；`modelFile` 已在手 ⇒ 零额外定位）
         file_hash: crate::drift::file_hash(&root.join(&element.file)),
-        // 三资产一次给全：拓扑取模型事实、接口读键名、文档读段名（各自 present 独立）
+        // 三资产一次给全：拓扑取模型事实、接口读协议声明面、文档读段名（各自 present 独立）
         assets: ArchiAssetSet {
             topology: topology_asset(element, rollup),
-            interface: interface_asset(root, fqn, aliases),
+            interface: interface_asset(root, &current, aliases),
             doc: doc_asset(root, fqn),
         },
         reading: READING.to_owned(),

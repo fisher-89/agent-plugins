@@ -1,6 +1,4 @@
-# 契约判据语料：路线 1 的公共 class（`$defs.Widget` x-class + `properties.Widget`
-# `$ref` 导出），实现齐全（`impl WidgetProtocol for Widget` 的构造 / 静态 / 方法都在）
-# ⇒ 零判据、`status = clean`。
+# 协议判据语料：协议与实现齐备（接线 + 见证 + 名字对得上）⇒ 零判据、`status = clean`。
 #
 # `App` 为容器元素（`path = []`）。
 [element."App"]

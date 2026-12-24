@@ -306,6 +306,13 @@
         "apiRelationMismatch"
       ],
       "reason": "债务：`EdgeKind` / `NodeKey` 是 State 的类型别名（`pub type` 不进类型符号集，无契约公共面落点）——待取数器类型别名物化后回收本条"
+    },
+    {
+      "element": "Backend.Core.Archi",
+      "checks": [
+        "apiMissing"
+      ],
+      "reason": "过渡期债务：`Backend/Core/Archi.schema.json` 是旧 schema 载体（已停读停写、留盘死文件），仍声明了已退役的 10 个类型（`ApiStatus` / `ArtifactDiff` / `BootstrapDrafts` / `CommonRule` / `Contract` / `ContractOp` / `EmitTarget` / `ExportKind` / `ModuleRef` / `OpReexport`），旧判据面读它得一条 error 档「声明有、实现无」。新判据不读 `.schema.json`，该元素协议 `crates/core/archi/src/lib.i.rs` 在盘 ⇒ 新 `apiMissing` 本就不会对它产生。回收条件：旧 schema 清成留白，或带本变更的桌面端二进制上线后回收本条"
     }
   ]
 }

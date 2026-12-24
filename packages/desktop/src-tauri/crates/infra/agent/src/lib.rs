@@ -77,9 +77,9 @@ pub struct EngineFacade {
     ask_registry: Arc<agent::AskRegistry>,
     /// ask 编排状态面（组合根注入缝）：仅 `Flow` 档消费
     ask_port: Option<Arc<dyn orchestration::port::AskPort>>,
-    /// 生成物写盘端口（组合根注入缝）：`archi::ArtifactWriter` 的唯一实现由壳层
+    /// 协议写盘端口（组合根注入缝）：`archi::ArtifactWriter` 的唯一实现由壳层
     /// 给出（委托 `write_artifacts` 单点），per-turn 铸造 archi 工具上下文时下传；
-    /// `None` = 未注入（`archi_contract(generate)` 执行体以装配缺失 is_error 回灌）
+    /// `None` = 未注入（`archi_contract(action = "format")` 执行体以装配缺失 is_error 回灌）
     artifact_writer: Option<Arc<dyn archi::ArtifactWriter>>,
 }
 
@@ -229,9 +229,9 @@ impl EngineFacade {
         }
     }
 
-    /// 携生成物写盘端口的门面（builder 缝，与 `with_ask_port` 同型）：组合根注入
+    /// 携协议写盘端口的门面（builder 缝，与 `with_ask_port` 同型）：组合根注入
     /// `archi::ArtifactWriter` 的**唯一实现**（壳层对 `write_artifacts` 的薄委托）；
-    /// `None` = 未注入（`archi_contract(generate)` 执行体以装配缺失 is_error 回灌）。
+    /// `None` = 未注入（`archi_contract(action = "format")` 执行体以装配缺失 is_error 回灌）。
     pub fn with_artifact_writer(self, writer: Option<Arc<dyn archi::ArtifactWriter>>) -> Self {
         Self {
             artifact_writer: writer,

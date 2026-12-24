@@ -172,7 +172,7 @@ function element(fqn: string, overrides: Partial<ArchiElement> = {}): ArchiEleme
   return {
     fqn,
     kind: 'module',
-    api: 'declared',
+    api: null,
     path: [],
     summary: null,
     metadata: {},
@@ -254,18 +254,17 @@ function hubGraph(): ArchiGraph {
   };
 }
 
-/** 八字段接口资产夹具（`path` 可 `null`、`categories` 可 `{}`）；缺省即「不在盘」。 */
+/** 九字段接口资产夹具（`path` 可 `null`；`reexportedAs` 恒在场）；缺省即「不在盘」。 */
 function interfaceOf(overrides: Partial<ArchiInterfaceAsset> = {}): ArchiInterfaceAsset {
   return {
-    path: '.dev-team/architecture/models/App.schema.json',
+    path: '.dev-team/architecture/models/App.md',
     present: false,
     bytes: 0,
     ops: [],
     classes: [],
     types: [],
     reexports: [],
-    categories: {},
-    abstract: '接口未写（`.schema.json` 不在盘）',
+    abstract: '协议未写（i 文件不在盘）',
     reexportedAs: [],
     ...overrides,
   };
@@ -281,7 +280,7 @@ function detailOf(fqn: string, overrides: { asset?: Partial<ArchiInterfaceAsset>
     doc: null,
     // 契约状态投影（`ArchiModuleDetail.api` 为必填）：`declared` 才在左栏契约视图呈现判据列表
     // （`none` 走一行空态）；三路径各自独立出线，取 `null` 即该行不渲
-    api: { status: 'declared', contractPath: null, schemaPath: null, generatedPath: null },
+    api: { contractPath: null, apiPath: null },
     // 入口解析结果（三态之一；本例恒「不可用」成因）
     resolvedEntry: { path: null, absence: 'undeclared' as const, problem: '未声明 `entry`' },
     // 元素声明文件的当前内容哈希（形态即契约）
@@ -1824,18 +1823,17 @@ describe('左栏文件树接线（AC-11 / AC-12 / AC-13）', () => {
 // 本变更：左栏第三视图（contract）+ `apiFindings` 下传 + full 模式权限
 // ---------------------------------------------------------------------------
 
-/** `archi_api_check` 的 DTO 夹具（三列缺省空；`enabled` 已随判据启用口径退役）。 */
+/** `archi_api_check` 的 DTO 夹具（两列缺省空；`enabled` 与旧三列退役）。 */
 function apiCheck(overrides: Record<string, unknown> = {}) {
   return {
     meta: { toolVersion: '0.6.40', commonDigest: `sha256:${'a'.repeat(64)}` },
-    mismatched: [],
+    unformatted: [],
     orphaned: [],
-    missing: [],
     ...overrides,
   };
 }
 
-/** 在既有装置上补 `archi_api_check` / `archi_api_generate` 分发臂。 */
+/** 在既有装置上补 `archi_api_check` / `archi_api_format` 分发臂。 */
 function serveWithApiCheck(
   graph: ArchiGraph,
   report: ArchiDriftReport,
@@ -1850,7 +1848,7 @@ function serveWithApiCheck(
     }
     if (command === 'archi_file_tree') return Promise.resolve(fileTree());
     if (command === 'archi_api_check') return Promise.resolve(check);
-    if (command === 'archi_api_generate') {
+    if (command === 'archi_api_format') {
       return Promise.resolve({ written: [], unchanged: [] });
     }
     return Promise.reject(new Error(`未预期命令: ${command}`));
@@ -1998,7 +1996,7 @@ describe('左栏第三视图（契约）', () => {
     );
   });
 
-  it('应在 full 模式下零生成入口 + 一行只读提示', async () => {
+  it('应在 full 模式下零整理入口 + 一行只读提示', async () => {
     serveWithApiCheck(healthyGraph(), reportWithFindings());
     render(<ArchitecturePanel root={'/ws'} mode="full" />);
     await waitFor(() => expect(screen.getByTestId('archi-tree-mode')).toBeTruthy());
@@ -2006,18 +2004,18 @@ describe('左栏第三视图（契约）', () => {
     await waitFor(() => expect(screen.getByTestId('archi-contract-panel')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('archi-contract-check')).toBeTruthy());
 
-    expect(screen.queryByTestId('archi-contract-generate')).toBeNull();
+    expect(screen.queryByTestId('archi-contract-format')).toBeNull();
     expect(screen.getByTestId('archi-contract-readonly')).toBeTruthy();
-    expect(callsOf('archi_api_generate')).toHaveLength(0);
+    expect(callsOf('archi_api_format')).toHaveLength(0);
   });
 
-  it('应在 incremental 模式下渲染可用的生成入口', async () => {
+  it('应在 incremental 模式下渲染可用的整理入口', async () => {
     serveWithApiCheck(healthyGraph(), reportWithFindings());
     render(<ArchitecturePanel root={'/ws'} mode="incremental" />);
     await waitFor(() => expect(screen.getByTestId('archi-tree-mode')).toBeTruthy());
     switchToContract();
     await waitFor(() =>
-      expect((screen.getByTestId('archi-contract-generate') as HTMLButtonElement).disabled).toBe(
+      expect((screen.getByTestId('archi-contract-format') as HTMLButtonElement).disabled).toBe(
         false,
       ),
     );
@@ -2043,11 +2041,10 @@ describe('左栏第三视图（契约）', () => {
   });
 });
 
-describe('右栏文档分段（api 三路径 → FileViewer → read_file）', () => {
+describe('右栏文档分段（api 两路径 → FileViewer → read_file）', () => {
   it('应在文档分段按非空 api 路径出文件页签并逐页签读取（载荷 = root + repo 相对串）', async () => {
     const contractPath = '.dev-team/architecture/models/App.Auth.md';
-    const schemaPath = '.dev-team/architecture/models/App.Auth.schema.json';
-    const generatedPath = 'src/auth.i.ts';
+    const apiPath = 'src/auth/lib.i.ts';
     invokeMock.mockImplementation((command: string) => {
       if (command === 'archi_graph') return Promise.resolve(healthyGraph());
       if (command === 'archi_drift') return Promise.resolve(driftReport());
@@ -2056,7 +2053,7 @@ describe('右栏文档分段（api 三路径 → FileViewer → read_file）', (
           pageOfDetail(
             {
               ...detailOf('App'),
-              api: { status: 'declared', contractPath, schemaPath, generatedPath },
+              api: { contractPath, apiPath },
             },
             healthyGraph(),
           ),
@@ -2088,17 +2085,17 @@ describe('右栏文档分段（api 三路径 → FileViewer → read_file）', (
       offset: null,
       limit: null,
     });
-    // 三条非空路径各自成页签（路径为 null 才不出页签）
-    expect(docTabs()).toEqual(['文档', '接口契约', '接口代码']);
-    fireEvent.click(screen.getByRole('tab', { name: '接口契约' }));
+    // 两条非空路径各自成页签（路径为 null 才不出页签）
+    expect(docTabs()).toEqual(['文档', '协议']);
+    fireEvent.click(screen.getByRole('tab', { name: '协议' }));
     await waitFor(() => expect(callsOf('read_file')).toHaveLength(2));
     expect(callsOf('read_file')[1]).toEqual({
-      path: `/ws/${schemaPath}`,
+      path: `/ws/${apiPath}`,
       offset: null,
       limit: null,
     });
     // 链路只经既有读面：不触发生成命令
-    expect(callsOf('archi_api_generate')).toHaveLength(0);
+    expect(callsOf('archi_api_format')).toHaveLength(0);
   });
 });
 
@@ -2106,10 +2103,8 @@ describe('右栏文档分段（api 三路径 → FileViewer → read_file）', (
  * 用给定 `api` 三路径跑一次右栏「文档」分段（每条用例各自起一棵临时树，断言互不串门）。
  */
 async function renderDocSection(api: {
-  status: 'declared' | 'none';
   contractPath: string | null;
-  schemaPath: string | null;
-  generatedPath: string | null;
+  apiPath: string | null;
 }): Promise<void> {
   invokeMock.mockImplementation((command: string) => {
     if (command === 'archi_graph') return Promise.resolve(healthyGraph());
@@ -2149,63 +2144,35 @@ function docTabs(): string[] {
     .map((tab) => tab.textContent ?? '');
 }
 
-describe('右栏文档分段：三路径各自独立出线（矩阵 3 形态 + 2 越界态）', () => {
-  it('应在只有接口定义时只出该页签（文档行不渲、零 crash）', async () => {
+describe('右栏文档分段：两路径各自独立出线（矩阵 2 形态 + 空态）', () => {
+  it('应在只有协议时只出该页签（文档行不渲、零 crash）', async () => {
     await renderDocSection({
-      status: 'declared',
       contractPath: null,
-      schemaPath: '.dev-team/architecture/models/App.Auth.schema.json',
-      generatedPath: null,
+      apiPath: 'src/auth/lib.i.ts',
     });
-    expect(docTabs()).toEqual(['接口契约']);
+    expect(docTabs()).toEqual(['协议']);
   });
 
   it('应在只有文档时只出该页签', async () => {
     await renderDocSection({
-      status: 'declared',
       contractPath: '.dev-team/architecture/models/App.Auth.md',
-      schemaPath: null,
-      generatedPath: null,
+      apiPath: null,
     });
     expect(docTabs()).toEqual(['文档']);
   });
 
-  it('应在三条全在时按 文档 → 接口 → 生成物 的序出三个页签', async () => {
+  it('应在两条全在时按 文档 → 协议 的序出两个页签', async () => {
     await renderDocSection({
-      status: 'declared',
       contractPath: '.dev-team/architecture/models/App.Auth.md',
-      schemaPath: '.dev-team/architecture/models/App.Auth.schema.json',
-      generatedPath: 'src/auth.i.ts',
+      apiPath: 'src/auth/lib.i.ts',
     });
-    expect(docTabs()).toEqual(['文档', '接口契约', '接口代码']);
+    expect(docTabs()).toEqual(['文档', '协议']);
   });
 
-  it('应在三条全空时整段零页签（不渲空标题）', async () => {
+  it('应在两条全空时整段零页签（不渲空标题）', async () => {
     await renderDocSection({
-      status: 'declared',
       contractPath: null,
-      schemaPath: null,
-      generatedPath: null,
-    });
-    expect(docTabs()).toEqual([]);
-  });
-
-  it('应在 status = none 而接口路径非空时仍渲接口行（越界态照报事实）', async () => {
-    await renderDocSection({
-      status: 'none',
-      contractPath: null,
-      schemaPath: '.dev-team/architecture/models/App.Auth.schema.json',
-      generatedPath: null,
-    });
-    expect(docTabs()).toEqual(['接口契约']);
-  });
-
-  it('应在 status = none 且三路径全空时零页签（渲染面只看路径事实）', async () => {
-    await renderDocSection({
-      status: 'none',
-      contractPath: null,
-      schemaPath: null,
-      generatedPath: null,
+      apiPath: null,
     });
     expect(docTabs()).toEqual([]);
   });
@@ -2540,13 +2507,12 @@ function serveApiSection(graph: ArchiGraph, payload: (fqn: string) => unknown): 
 /** 「在盘且三组各一项」的接口资产。 */
 const API_ASSET: Partial<ArchiInterfaceAsset> = {
   present: true,
-  path: '.dev-team/architecture/models/App.schema.json',
+  path: '.dev-team/architecture/models/App.md',
   bytes: 2048,
   ops: ['load'],
   classes: [],
   types: ['Session'],
   reexports: ['AgentInput'],
-  categories: { class: 2, enum: 1 },
   abstract: '接口面：一个操作、一个类型、一个透传',
 };
 
@@ -2633,30 +2599,24 @@ describe('右栏公共面分段：分段名与内部键（AC-1）', () => {
     expect(source.includes('>接口<')).toBe(false);
   });
 
-  it('应在三条 / 单条 / 零条路径下保持文档段三页签原样（换名不触文档段）', async () => {
+  it('应在两条 / 单条 / 零条路径下保持文档段页签形态（换名不触文档段）', async () => {
     await renderDocSection({
-      status: 'declared',
       contractPath: '.dev-team/architecture/models/App.Auth.md',
-      schemaPath: '.dev-team/architecture/models/App.Auth.schema.json',
-      generatedPath: 'src/auth.i.ts',
+      apiPath: 'src/auth/lib.i.ts',
     });
-    expect(docTabs()).toEqual(['文档', '接口契约', '接口代码']);
+    expect(docTabs()).toEqual(['文档', '协议']);
 
     cleanup();
     await renderDocSection({
-      status: 'declared',
       contractPath: null,
-      schemaPath: '.dev-team/architecture/models/App.Auth.schema.json',
-      generatedPath: null,
+      apiPath: 'src/auth/lib.i.ts',
     });
-    expect(docTabs()).toEqual(['接口契约']);
+    expect(docTabs()).toEqual(['协议']);
 
     cleanup();
     await renderDocSection({
-      status: 'declared',
       contractPath: null,
-      schemaPath: null,
-      generatedPath: null,
+      apiPath: null,
     });
     expect(docTabs()).toEqual([]);
   });
@@ -2680,10 +2640,8 @@ describe('右栏公共面分段：挂载与取数纪律（AC-2 / AC-5）', () =>
     const payload = (fqn: string) => ({
       ...detailOf(fqn, { asset: API_ASSET }),
       api: {
-        status: 'declared' as const,
         contractPath: '.dev-team/architecture/models/App.md',
-        schemaPath: '.dev-team/architecture/models/App.schema.json',
-        generatedPath: 'src/app.i.ts',
+        apiPath: 'src/app.i.ts',
       },
     });
     serveApiSection(healthyGraph(), payload);
@@ -2708,10 +2666,8 @@ describe('右栏公共面分段：挂载与取数纪律（AC-2 / AC-5）', () =>
     serveApiSection(declaredGraph(), (fqn) => ({
       ...detailOf(fqn, { asset: API_ASSET }),
       api: {
-        status: 'declared' as const,
         contractPath: null,
-        schemaPath: '.dev-team/architecture/models/App.schema.json',
-        generatedPath: null,
+        apiPath: '.dev-team/architecture/models/App.i.rs',
       },
     }));
     await renderPanelReady();
@@ -2765,7 +2721,7 @@ describe('右栏公共面分段：四态接线（AC-6）', () => {
 
     const panel = await openApiSection();
     expect(within(panel).getByTestId('archi-api-empty').textContent).toBe(
-      '接口未写（`.schema.json` 不在盘）',
+      '协议未写（i 文件不在盘）',
     );
   });
 
@@ -2842,14 +2798,12 @@ describe('右栏公共面分段：关系清单接线与聚焦链路（AC-5 / AC-
     expect(screen.getByTestId('archi-drawer-fqn').textContent).toBe('Core');
   });
 
-  it('应在 api.status = none 而接口在盘时照渲摘要与三组（零红字、零「入口」组）', async () => {
+  it('应在协议在盘而文档缺席时照渲摘要与三组（零红字、零「入口」组）', async () => {
     serveApiSection(healthyGraph(), (fqn) => ({
       ...detailOf(fqn, { asset: API_ASSET }),
       api: {
-        status: 'none' as const,
         contractPath: null,
-        schemaPath: '.dev-team/architecture/models/App.schema.json',
-        generatedPath: null,
+        apiPath: '.dev-team/architecture/models/App.i.rs',
       },
     }));
     await renderPanelReady();

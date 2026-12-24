@@ -1,8 +1,9 @@
-# 契约判据语料：未在 `properties` 导出的 `$defs` x-class = **内部 class**。
+# 协议判据语料：关系 `apis` 写 `Hidden`，目标元素协议只声明 `visible` →
+# `apiRelationMismatch` 一条（error 档 ⇒ errors）。
 #
-# `App.Mod` 的接口定义声明 `$defs.Hidden`（x-class）但不导出；`App.Consumer` 的关系把
-# `Hidden` 写进 `apis` → `apiRelationMismatch`（未导出 / 内部）一条，error 档 ⇒ errors。
-# 内部 class 不跑公共实现检查（编译器兜底），故无 `apiMissing`。
+# `App.Mod` 的协议 `src/mod/mod.i.ts` 显式声明（`api =` 地址）且实现导出 `visible`（无
+# `apiUnfulfilled`）；实现入口接上了线但缺 `satisfies typeof apiGen.x` 见证 ⇒ 另有一条
+# `protocolUnlinked`（warn 档）。
 #
 # `App` 为容器元素（`path = []`）；`Consumer` 明说无接口面（`api = "none"`）与无入口。
 [element."App"]
@@ -10,7 +11,8 @@ kind = "package"
 
 [element."App.Mod"]
 kind = "module"
-entry = "none"
+api = "src/mod/mod.i.ts"
+entry = "src/mod/mod.ts"
 path = ["./src/mod/"]
 
 [element."App.Consumer"]

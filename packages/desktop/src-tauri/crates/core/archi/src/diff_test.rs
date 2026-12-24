@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use crate::diff::{model_diff, ModelDiff};
-use crate::dto::{ApiStatus, ElementKind};
+use crate::dto::ElementKind;
 use crate::model::{Element, Model, Relation};
 
 /// 元素构造器（缺省 `module`；`file` / `line` 参与「非身份」断言）。
@@ -14,7 +14,7 @@ fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: Vec::new(),
         doc: None,

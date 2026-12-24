@@ -8,6 +8,11 @@ import { ZodLazy, ZodObject, ZodType, type z } from 'zod';
 import {
   type AgentEngineKind,
   type AgentEvent,
+  type ArchiApiCheck,
+  type ArchiApiFindingKind,
+  type ArchiApiMeta,
+  type ArchiApiRef,
+  type ArchiApiWriteOutcome,
   type ArchiElement,
   type ArchiInterfaceAsset,
   type ArchiModuleDetail,
@@ -34,6 +39,9 @@ import {
   commands,
 } from '../types/generated/bindings';
 import {
+  ArchiApiCheckSchema,
+  type ArchiApiFindingKindSchema,
+  ArchiApiRefSchema,
   ArchiElementSchema,
   ArchiGraphSchema,
   ArchiInterfaceAssetSchema,
@@ -778,7 +786,7 @@ function archiElement(overrides: Partial<ArchiElement> = {}): ArchiElement {
     modelFile: '.dev-team/architecture/graph/model/01-core.toml',
     modelLine: 1,
     mark: 'none',
-    api: 'declared',
+    api: null,
     entry: null,
     doc: null,
     ...overrides,
@@ -901,7 +909,6 @@ function interfaceAsset(
     classes: [],
     types: [],
     reexports: [],
-    categories: {},
     abstract: '',
     reexportedAs: [],
     ...overrides,
@@ -972,56 +979,6 @@ describe('ArchiResolvedEntry 三字段投影', () => {
       expect(ArchiResolvedEntrySchema.safeParse(without).success, `缺 ${key} 应被拒`).toBe(false);
     }
     expect(ArchiResolvedEntrySchema.safeParse({ ...entry, via: 'explicit' }).success).toBe(false);
-  });
-});
-
-describe('ArchiInterfaceAsset.categories', () => {
-  it('正常：字段位在 reexports 与 abstract 之间（线序即 dto 定义序）', () => {
-    expectTypeOf<
-      MutualAssignable<z.infer<typeof ArchiInterfaceAssetSchema>, ArchiInterfaceAsset>
-    >().toEqualTypeOf<true>();
-    expectTypeOf<
-      MutualAssignable<
-        z.infer<typeof ArchiInterfaceAssetSchema>['categories'],
-        Record<string, number>
-      >
-    >().toEqualTypeOf<true>();
-    expect(Object.keys(ArchiInterfaceAssetSchema.shape)).toEqual([
-      'path',
-      'present',
-      'bytes',
-      'ops',
-      'classes',
-      'types',
-      'reexports',
-      'categories',
-      'abstract',
-      'reexportedAs',
-    ]);
-  });
-
-  it('边界：空对象合法、六键分布可解析、非数被拒', () => {
-    expect(ArchiInterfaceAssetSchema.parse(interfaceAsset()).categories).toEqual({});
-    const categories: Record<string, number> = {
-      class: 2,
-      enum: 1,
-      object: 3,
-      reexport: 4,
-      scalar: 1,
-      variant: 2,
-    };
-    expect(ArchiInterfaceAssetSchema.parse(interfaceAsset({ categories })).categories).toEqual(
-      categories,
-    );
-    for (const bad of [{ class: '2' }, { class: null }, { class: true }, 3, 'x']) {
-      expect(
-        ArchiInterfaceAssetSchema.safeParse({ ...interfaceAsset(), categories: bad }).success,
-        `categories = ${JSON.stringify(bad)} 应被拒`,
-      ).toBe(false);
-    }
-    // 数型闸只判 `number`：非负由 `def_shape` 的计数口径保证，schema 不设第二份非负判据
-    const negative = interfaceAsset({ categories: { class: -1 } });
-    expect(ArchiInterfaceAssetSchema.safeParse(negative).success).toBe(true);
   });
 });
 
@@ -1183,7 +1140,8 @@ describe('ArchiReexportAlias 与 ArchiInterfaceAsset.reexportedAs', () => {
       assetSetShape.interface as unknown as { shape: Record<string, unknown> }
     ).shape;
     expect(Object.keys(interfaceShape)).toContain('reexportedAs');
-    expect(Object.keys(interfaceShape)).toHaveLength(10);
+    expect(Object.keys(interfaceShape)).not.toContain('categories');
+    expect(Object.keys(interfaceShape)).toHaveLength(9);
   });
 
   it('既有导出面零变化：命令清单与三表键集不因新类型新增命令', () => {
@@ -1208,7 +1166,7 @@ function moduleDetail(overrides: Partial<ArchiModuleDetail> = {}): ArchiModuleDe
     dependedBy: [],
     children: [],
     doc: null,
-    api: { status: 'declared', contractPath: null, schemaPath: null, generatedPath: null },
+    api: { contractPath: null, apiPath: null },
     resolvedEntry: resolvedEntry(),
     fileHash: `sha256:${'0'.repeat(64)}`,
     assets: {
@@ -1382,5 +1340,228 @@ describe('ArchiModulePage / ArchiRollupGroup 与关系详情退役（生成物�
       MutualAssignable<z.infer<typeof ArchiModulePageSchema>, { detail: ArchiModuleDetail }>
     >().toEqualTypeOf<false>();
     expectTypeOf<MutualAssignable<ArchiModulePage, { counts: unknown }>>().toEqualTypeOf<false>();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 本变更：协议载体换面（bindings.ts / bindings.zod.ts 观察面）——`archiApiFormat`
+// 进场、`archiApiCheck` 三键、`ArchiApiRef` 两字段、`api` 可空串、12 值判据词
+// ---------------------------------------------------------------------------
+
+/** 一份最小的合法 `ArchiApiCheck`（三键；两列各一条）。 */
+function apiCheckPayload(overrides: Partial<ArchiApiCheck> = {}): ArchiApiCheck {
+  return {
+    meta: { toolVersion: '0.9.0', commonDigest: `sha256:${'a'.repeat(64)}` },
+    unformatted: ['crates/core/archi/src/lib.i.rs'],
+    orphaned: ['crates/loose/ghost.i.ts'],
+    ...overrides,
+  };
+}
+
+const API_FINDING_KINDS = [
+  'apiEntryMissing',
+  'apiUnfulfilled',
+  'apiUndeclared',
+  'apiUnexpected',
+  'apiShadowing',
+  'apiNestedCrossCrate',
+  'apiRelationMismatch',
+  'docMissing',
+  'apiMissing',
+  'protocolForeignDep',
+  'protocolUndeclaredDep',
+  'protocolUnlinked',
+] as const;
+
+describe('bindings.ts 命令与 DTO 换面（生成物观察面）', () => {
+  it('archiApiFormat 包装进场、archiApiGenerate 零命中', () => {
+    const source = readFileSync(resolve('src/types/generated/bindings.ts'), 'utf8');
+    expect(source).toContain(
+      'archiApiFormat: (root: string) => __TAURI_INVOKE<ArchiApiWriteOutcome>("archi_api_format", { root })',
+    );
+    for (const retired of ['archiApiGenerate', 'archi_api_generate']) {
+      expect(source, `bindings.ts 零 ${retired}`).not.toContain(retired);
+    }
+    expect(Object.keys(commands)).toContain('archiApiFormat');
+    expect(Object.keys(commands)).not.toContain('archiApiGenerate');
+  });
+
+  it('ArchiElement.api 为可空字符串（三态），ArchiInterfaceAsset 无 categories', () => {
+    const source = readFileSync(resolve('src/types/generated/bindings.ts'), 'utf8');
+    const elementStart = source.indexOf('export type ArchiElement = {');
+    expect(elementStart).toBeGreaterThan(-1);
+    const elementBody = source.slice(elementStart, source.indexOf('\n};', elementStart));
+    expect(elementBody).toContain('api: string | null');
+
+    const assetStart = source.indexOf('export type ArchiInterfaceAsset = {');
+    expect(assetStart).toBeGreaterThan(-1);
+    const assetBody = source.slice(assetStart, source.indexOf('\n};', assetStart));
+    expect(assetBody).not.toContain('categories');
+    expect(assetBody).toContain('reexportedAs: ArchiReexportAlias[]');
+  });
+
+  it('ArchiApiCheck 三键 / ArchiApiRef 两字段：类型与 schema 同源', () => {
+    expectTypeOf<
+      MutualAssignable<ArchiApiCheck, z.infer<typeof ArchiApiCheckSchema>>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<
+      MutualAssignable<ArchiApiRef, z.infer<typeof ArchiApiRefSchema>>
+    >().toEqualTypeOf<true>();
+    expectTypeOf<ArchiApiMeta>().toEqualTypeOf<{ toolVersion: string; commonDigest: string }>();
+    expect(Object.keys(ArchiApiCheckSchema.shape)).toEqual(['meta', 'unformatted', 'orphaned']);
+    expect(Object.keys(ArchiApiRefSchema.shape)).toEqual(['contractPath', 'apiPath']);
+
+    for (const payload of [apiCheckPayload(), apiCheckPayload({ unformatted: [], orphaned: [] })]) {
+      expect(ArchiApiCheckSchema.parse(payload)).toEqual(payload);
+    }
+    for (const ref of [
+      { contractPath: null, apiPath: null },
+      {
+        contractPath: '.dev-team/architecture/models/App/Auth.md',
+        apiPath: 'src/auth/src/lib.i.rs',
+      },
+    ]) {
+      expect(ArchiApiRefSchema.parse(ref)).toEqual(ref);
+    }
+  });
+
+  it('ArchiElement.api 三态 schema：null / "none" / 路径均过，异型被拒', () => {
+    for (const api of [null, 'none', 'src/auth/src/lib.i.rs']) {
+      expect(ArchiElementSchema.parse(archiElement({ api })).api).toBe(api);
+    }
+    expect(ArchiElementSchema.safeParse({ ...archiElement(), api: 1 }).success).toBe(false);
+  });
+
+  it('ArchiApiFindingKind 恰 12 值，旧两值零命中', () => {
+    const zodSource = readFileSync(resolve('src/types/generated/bindings.zod.ts'), 'utf8');
+    const marker = 'export const ArchiApiFindingKindSchema = z.union([';
+    const start = zodSource.indexOf(marker);
+    expect(start).toBeGreaterThan(-1);
+    const block = zodSource.slice(start, zodSource.indexOf(']);', start));
+    const literals = [...block.matchAll(/z\.literal\("([^"]+)"\)/g)].map((match) => match[1]!);
+    expect(literals).toEqual([...API_FINDING_KINDS]);
+    expectTypeOf<z.infer<typeof ArchiApiFindingKindSchema>>().toEqualTypeOf<ArchiApiFindingKind>();
+    expectTypeOf<ArchiApiFindingKind>().toEqualTypeOf<(typeof API_FINDING_KINDS)[number]>();
+
+    const typesSource = readFileSync(resolve('src/types/generated/bindings.ts'), 'utf8');
+    for (const kind of API_FINDING_KINDS) {
+      expect(typesSource, `bindings.ts 含判据值 ${kind}`).toContain(`"${kind}"`);
+    }
+    for (const retired of ['apiConstructorDeclared', 'apiRefMissing', 'schemaMissing']) {
+      expect(typesSource, `bindings.ts 零 ${retired}`).not.toContain(retired);
+      expect(zodSource, `bindings.zod.ts 零 ${retired}`).not.toContain(retired);
+    }
+  });
+
+  it('退役项离场与旧载荷负向：生成物零旧字段、strictObject 拒旧键', () => {
+    for (const relative of [
+      'src/types/generated/bindings.ts',
+      'src/types/generated/bindings.zod.ts',
+    ]) {
+      const source = readFileSync(resolve(relative), 'utf8');
+      for (const retired of [
+        'schemaPath',
+        'generatedPath',
+        'ApiStatus',
+        'mismatched',
+        'apiConstructorDeclared',
+        'apiRefMissing',
+        'categories',
+        'archiApiGenerate',
+        'archi_api_generate',
+      ]) {
+        expect(source, `${relative} 零 ${retired}`).not.toContain(retired);
+      }
+      // 旧 `ArchiApiCheck` 的 `missing` 键不在生成物（`missingField` / `missingArtifacts` 不误伤）
+      expect(source, `${relative} 零旧键 missing`).not.toMatch(/(^|[^A-Za-z])missing:/);
+    }
+
+    for (const bad of [
+      { ...apiCheckPayload(), mismatched: [] },
+      { ...apiCheckPayload(), missing: [] },
+      { ...apiCheckPayload(), extra: 1 },
+    ]) {
+      expect(
+        ArchiApiCheckSchema.safeParse(bad).success,
+        `旧载荷 ${JSON.stringify(bad)} 应被 strictObject 拒`,
+      ).toBe(false);
+    }
+    for (const bad of [
+      { contractPath: null, apiPath: null, status: 'declared' },
+      { contractPath: null, apiPath: null, schemaPath: 'x' },
+      { contractPath: null, apiPath: null, generatedPath: 'x' },
+    ]) {
+      expect(
+        ArchiApiRefSchema.safeParse(bad).success,
+        `ArchiApiRef 旧字段 ${JSON.stringify(bad)} 应被拒`,
+      ).toBe(false);
+    }
+    expect(
+      ArchiInterfaceAssetSchema.safeParse({ ...interfaceAsset(), categories: {} }).success,
+    ).toBe(false);
+  });
+});
+
+describe('bindings.zod.ts schema 换面（生成物观察面）', () => {
+  it('resultSchemas.archiApiCheck 三键 / argsSchemas.archiApiFormat 形参 { root }', () => {
+    const checkShape = (
+      unwrapLazySchema(resultSchemas.archiApiCheck) as unknown as {
+        shape: Record<string, unknown>;
+      }
+    ).shape;
+    expect(Object.keys(checkShape)).toEqual(['meta', 'unformatted', 'orphaned']);
+
+    const args = Reflect.get(argsSchemas, 'archiApiFormat') as ZodObject;
+    expect(Object.keys(args.shape)).toEqual(['root']);
+    expect(args.safeParse({ root: '/repo' }).success).toBe(true);
+    expect(args.safeParse({}).success).toBe(false);
+    expect(Object.keys(argsSchemas)).not.toContain('archiApiGenerate');
+    expect(Object.keys(resultSchemas)).not.toContain('archiApiGenerate');
+    expectTypeOf<
+      z.infer<(typeof resultSchemas)['archiApiFormat']>
+    >().toEqualTypeOf<ArchiApiWriteOutcome>();
+  });
+
+  it('DTO schema 随换：ArchiApiRef 两字段 / ArchiElement.api 可空串 / ArchiInterfaceAsset 无 categories', () => {
+    expect(ArchiApiRefSchema.parse({ contractPath: null, apiPath: null })).toEqual({
+      contractPath: null,
+      apiPath: null,
+    });
+    expect(ArchiElementSchema.parse(archiElement()).api).toBeNull();
+    for (const api of ['none', 'src/x/index.i.ts']) {
+      expect(ArchiElementSchema.parse(archiElement({ api })).api).toBe(api);
+    }
+    expect(Object.keys(ArchiInterfaceAssetSchema.shape)).toHaveLength(9);
+    expect(Object.keys(ArchiInterfaceAssetSchema.shape)).not.toContain('categories');
+    expect(Object.keys(interfaceAsset())).toHaveLength(9);
+  });
+
+  it('resultSchemas.archiApiCheck 两列空数组 / 非空数组均合法，缺键 / 异型被拒', () => {
+    for (const payload of [apiCheckPayload({ unformatted: [], orphaned: [] }), apiCheckPayload()]) {
+      expect(ArchiApiCheckSchema.safeParse(payload).success).toBe(true);
+    }
+    const { meta, ...withoutMeta } = apiCheckPayload();
+    expect(meta.toolVersion.length).toBeGreaterThan(0);
+    expect(ArchiApiCheckSchema.safeParse(withoutMeta).success).toBe(false);
+    expect(ArchiApiCheckSchema.safeParse({ ...apiCheckPayload(), unformatted: [42] }).success).toBe(
+      false,
+    );
+    expect(ArchiApiCheckSchema.safeParse({ ...apiCheckPayload(), orphaned: 'x' }).success).toBe(
+      false,
+    );
+  });
+
+  it('重导出幂等锚：生成物带生成头、自检桩在场（生成物不得手改）', () => {
+    // Stryker 沙箱（disableTypeChecks）会在所有 TS 文件前置 `// @ts-nocheck`，先剥离该行走原生成头语义
+    const stripNocheck = (source: string) =>
+      source.replace(/^(?:[ \t]*\/\/[ \t]*@ts-nocheck[^\n]*\n)+/, '');
+    const zodSource = stripNocheck(
+      readFileSync(resolve('src/types/generated/bindings.zod.ts'), 'utf8'),
+    );
+    expect(zodSource.startsWith('// 本文件由 `cargo run -p export-bindings` 生成')).toBe(true);
+    const tsSource = stripNocheck(readFileSync(resolve('src/types/generated/bindings.ts'), 'utf8'));
+    expect(tsSource.startsWith('// This file has been generated by Tauri Specta.')).toBe(true);
+    const stub = readFileSync(resolve('src/types/generated/bindings.zod.check.ts'), 'utf8');
+    expect(stub).toContain("import * as zodSchemas from './bindings.zod';");
   });
 });

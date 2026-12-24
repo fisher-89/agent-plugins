@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::dto::{ApiStatus, ElementKind};
+use crate::dto::ElementKind;
 use crate::model::{Element, Model};
 use crate::suggest::{block, near, Candidate, MAX_CANDIDATES, SUMMARY_BUDGET};
 
@@ -163,7 +163,7 @@ fn element(fqn: &str, summary: Option<&str>) -> Element {
     Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::None,
+        api: Some("none".to_owned()),
         entry: None,
         path: Vec::new(),
         doc: None,

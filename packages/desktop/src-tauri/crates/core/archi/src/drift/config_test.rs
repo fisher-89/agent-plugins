@@ -822,7 +822,7 @@ fn 单元素锚点FQN与glob拒绝() {
     );
 }
 
-/// 21 值词表（`ArchiDriftKind::ALL` 十值 + `ArchiApiFindingKind::ALL` 十一值，顺序固定
+/// 22 值词表（`ArchiDriftKind::ALL` 十值 + `ArchiApiFindingKind::ALL` 十二值，顺序固定
 /// 不去重）——未知项文案并列全部合法值的取数面。
 fn check_words() -> Vec<String> {
     let mut words: Vec<String> = crate::drift::report::ArchiDriftKind::ALL
@@ -837,15 +837,21 @@ fn check_words() -> Vec<String> {
     words
 }
 
-/// 异常（AC-1）：未知检查项（拼错 / 空串 / 下划线形态）⇒ `Err` 且文案并列**全部 21 个
+/// 异常（AC-1）：未知检查项（拼错 / 空串 / 下划线形态）⇒ `Err` 且文案并列**全部 22 个
 /// 合法值**。
 #[test]
 fn 未知检查项并列全部合法值() {
     let words = check_words();
-    assert_eq!(words.len(), 21, "词表 = 10 + 11 = 21 值");
+    assert_eq!(words.len(), 22, "词表 = 10 + 12 = 22 值");
     let joined = words.join(" / ");
 
-    for value in ["siblingOverlapp", "", "undeclared_dependency"] {
+    for value in [
+        "siblingOverlapp",
+        "",
+        "undeclared_dependency",
+        "apiConstructorDeclared",
+        "apiRefMissing",
+    ] {
         let temp = TempDir::new("unknown-check");
         temp.write_config(&format!(
             "{{ \"ignore\": [{{ \"from\": \"App.Billing\", \"to\": \"App.Auth\", \"checks\": [\"{value}\"], \"reason\": \"迁移期\" }}] }}"
@@ -857,7 +863,7 @@ fn 未知检查项并列全部合法值() {
         );
         assert!(
             error.contains(&joined),
-            "文案并列全部 21 个合法值（{value:?}）：{error}"
+            "文案并列全部 22 个合法值（{value:?}）：{error}"
         );
     }
 }
@@ -866,8 +872,8 @@ fn 未知检查项并列全部合法值() {
 /// 项 ⇒ `Err` 并并列「本形态可用检查项」；混合列表同样整条 `Err`（不静默保留合法项）。
 #[test]
 fn arity不匹配报错并并列可用检查项() {
-    let element_usable = "pathNotFound / noPath / apiWithoutPath / apiEntryMissing / apiMissing / apiUndeclared / apiUnexpected / apiConstructorDeclared / docMissing / schemaMissing";
-    let pair_usable = "undeclaredDependency / undeclaredApi / unfulfilledDeclaration / unusedDeclaration / siblingOverlap / ancestorContainment / globImport / apiShadowing / apiRefMissing / apiNestedCrossCrate / apiRelationMismatch";
+    let element_usable = "pathNotFound / noPath / apiWithoutPath / apiEntryMissing / apiUnfulfilled / apiUndeclared / apiUnexpected / docMissing / apiMissing / protocolUnlinked";
+    let pair_usable = "undeclaredDependency / undeclaredApi / unfulfilledDeclaration / unusedDeclaration / siblingOverlap / ancestorContainment / globImport / apiShadowing / apiNestedCrossCrate / apiRelationMismatch / protocolForeignDep / protocolUndeclaredDep";
 
     let single = TempDir::new("arity-element-mismatch");
     single.write_config(
@@ -888,7 +894,7 @@ fn arity不匹配报错并并列可用检查项() {
     assert!(
         error.contains("须配元素对锚点")
             && error.contains(&format!("本形态可用检查项：{pair_usable}")),
-        "成对 11 值清单：{error}"
+        "成对 12 值清单：{error}"
     );
 
     let mixed = TempDir::new("arity-mixed");
@@ -902,13 +908,13 @@ fn arity不匹配报错并并列可用检查项() {
     );
 }
 
-/// 边界（AC-1）：词表单点与 arity 分表——21 值无重名且顺序固定（漂移十值 + 契约十一
+/// 边界（AC-1）：词表单点与 arity 分表——22 值无重名且顺序固定（漂移十值 + 契约十二
 /// 值）、`DiagnosticKind` 值不进 `checks`（按未知项 `Err`）、两 arity 函数为穷尽 `match`。
 #[test]
 fn 词表单点与arity分表() {
     let words = check_words();
     let unique: std::collections::BTreeSet<&str> = words.iter().map(String::as_str).collect();
-    assert_eq!(unique.len(), 21, "21 值无重名");
+    assert_eq!(unique.len(), 22, "22 值无重名");
     assert_eq!(
         words[..10].to_vec(),
         crate::drift::report::ArchiDriftKind::ALL
@@ -923,7 +929,7 @@ fn 词表单点与arity分表() {
             .iter()
             .map(|kind| kind.as_str().to_owned())
             .collect::<Vec<_>>(),
-        "后 11 值即契约 ALL 序"
+        "后 12 值即契约 ALL 序"
     );
 
     for value in ["duplicatePath", "orphanHierarchy", "dependsOnAncestor"] {
@@ -1048,8 +1054,9 @@ fn 两型形状与契约生成锚() {
     }
     assert!(
         generated
-            .contains("pub type LoadConfig = fn(&str, &[String]) -> Result<CheckConfig, String>;"),
-        "契约见证别名与公开签名一致"
+            .contains("pub type LoadConfig = fn(&str, &[String]) -> Result<CheckConfig, String>;")
+            && generated.contains("const _: LoadConfig = super::load_config;"),
+        "协议 function 别名与签名见证在位（签名与公开面一致）"
     );
 
     let config_source = include_str!("config.rs");
@@ -1104,8 +1111,9 @@ fn pathRules三件套删除零命中() {
 }
 
 /// 边界：本仓 `.dev-team/architecture/config.json` 保持 `exclude: ["openspec/**"]` +
-/// `ignore` 每条均为成对条目（`from` + `to`，零 `element` 锚点）、`checks` 非空、
-/// `reason` 非空白，原条目在列，零 `pathRules`。只读真实文件面，不写盘。
+/// `ignore` 每条恰一种锚点形态（成对 `from` + `to`，或单元素 `element`——后者只允许
+/// 一条过渡期债务豁免：`Backend.Core.Archi` 的旧 `apiMissing`，理由见该条 `reason`）、
+/// `checks` 非空、`reason` 非空白，原条目在列，零 `pathRules`。只读真实文件面，不写盘。
 #[test]
 fn 本仓看护配置成对条目均带检查项与理由() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1126,23 +1134,34 @@ fn 本仓看护配置成对条目均带检查项与理由() {
     assert!(!ignore.is_empty(), "ignore 非空（原条目 + 债务豁免）");
     for (index, entry) in ignore.iter().enumerate() {
         let entry = entry.as_object().expect("条目为对象");
-        assert!(
-            entry.get("element").is_none(),
-            "第 {} 条：本仓豁免均为成对条目（零单元素锚点）",
-            index + 1
-        );
-        assert!(
-            entry["from"]
-                .as_str()
-                .is_some_and(|value| !value.is_empty()),
-            "第 {} 条：from 锚点非空",
-            index + 1
-        );
-        assert!(
-            entry["to"].as_str().is_some_and(|value| !value.is_empty()),
-            "第 {} 条：to 锚点非空",
-            index + 1
-        );
+        // 锚点恰一种形态：单元素（`element`）与成对（`from` + `to`）互斥
+        if entry.get("element").is_some() {
+            assert!(
+                entry.get("from").is_none() && entry.get("to").is_none(),
+                "第 {} 条：单元素锚点与成对锚点互斥",
+                index + 1
+            );
+            assert!(
+                entry["element"]
+                    .as_str()
+                    .is_some_and(|value| !value.is_empty()),
+                "第 {} 条：element 锚点非空",
+                index + 1
+            );
+        } else {
+            assert!(
+                entry["from"]
+                    .as_str()
+                    .is_some_and(|value| !value.is_empty()),
+                "第 {} 条：from 锚点非空",
+                index + 1
+            );
+            assert!(
+                entry["to"].as_str().is_some_and(|value| !value.is_empty()),
+                "第 {} 条：to 锚点非空",
+                index + 1
+            );
+        }
         let checks = entry["checks"].as_array().expect("checks 为数组");
         assert!(
             !checks.is_empty()
@@ -1173,4 +1192,26 @@ fn 本仓看护配置成对条目均带检查项与理由() {
         "原条目按检查项屏蔽"
     );
     assert!(!text.contains("pathRules"), "旧第三键 `pathRules` 零残留");
+
+    // 单元素锚点的**唯一**例外：过渡期债务（旧 `apiMissing` 由旧 schema 死文件产生），
+    // 新判据不读 `.schema.json` 且该元素协议在盘 ⇒ 新 `apiMissing` 本就不对它产生。
+    let element_entries: Vec<&serde_json::Value> = ignore
+        .iter()
+        .filter(|entry| entry.get("element").is_some())
+        .collect();
+    assert_eq!(
+        element_entries.len(),
+        1,
+        "单元素锚点条目恰一条（过渡期债务），其余均为成对条目"
+    );
+    assert_eq!(
+        element_entries[0]["element"],
+        serde_json::json!("Backend.Core.Archi"),
+        "过渡期债务挂在 `Backend.Core.Archi`"
+    );
+    assert_eq!(
+        element_entries[0]["checks"],
+        serde_json::json!(["apiMissing"]),
+        "只免旧 `apiMissing` 一条（不扩大到别的检查项）"
+    );
 }

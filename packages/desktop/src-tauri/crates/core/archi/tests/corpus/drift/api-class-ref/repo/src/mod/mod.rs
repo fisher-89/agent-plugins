@@ -1,15 +1,12 @@
-pub struct Widget;
+#[path = "mod.i.rs"]
+mod api_gen;
 
-impl WidgetProtocol for Widget {
-    fn new(kind: String) -> Widget {
-        Widget { kind }
-    }
+pub use api_gen::*;
 
-    fn build() -> String {
-        String::new()
-    }
+pub fn new(_kind: &str) -> Widget {
+    Widget
+}
 
-    fn label(&self) -> String {
-        String::new()
-    }
+pub fn build() -> String {
+    String::new()
 }

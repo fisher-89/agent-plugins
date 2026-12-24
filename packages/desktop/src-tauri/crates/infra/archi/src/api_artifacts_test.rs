@@ -193,6 +193,68 @@ fn write_artifacts父目录自动创建() {
     }
 }
 
+/// 正向（换源 / D-1）：应写集来自 `archi::plans`（收录集 × `format_source`，只含在盘
+/// 协议文件）→ `write_artifacts` 先比对后写；首轮写头注释块，复跑应写集字节相同 ⇒
+/// 零 `written` / 计入 `unchanged` 且 mtime 不动；`plans` 只收在盘协议（缺盘不造）。
+#[test]
+fn write_artifacts应写集来自format计划() {
+    let temp = new_temp();
+    let root = temp.path();
+    let model = root.join(".dev-team/architecture/graph/model/01-test.toml");
+    fs::create_dir_all(model.parent().expect("模型目录")).expect("建模型目录失败");
+    fs::write(
+        &model,
+        "[element.\"App\"]\nkind = \"package\"\n\n\
+         [element.\"App.Core\"]\nkind = \"module\"\nentry = \"src/core/lib.rs\"\n\
+         path = [\"./src/core/\"]\n",
+    )
+    .expect("写模型失败");
+    let protocol = root.join("src/core/lib.i.rs");
+    fs::create_dir_all(protocol.parent().expect("协议目录")).expect("建协议目录失败");
+    fs::write(
+        root.join("src/core/lib.rs"),
+        "pub fn load() -> String { String::new() }\n",
+    )
+    .expect("写入口失败");
+    fs::write(
+        &protocol,
+        "pub trait Ops {\n    fn load(&self) -> String;\n}\n",
+    )
+    .expect("写协议失败");
+
+    let planned = archi::plans(root).expect("应写集应成功");
+    assert_eq!(planned.len(), 1, "只收在盘一份协议：{planned:?}");
+    assert_eq!(planned[0].path, protocol, "应写集落点 = 协议地址");
+
+    let first = write_artifacts(root, &planned).expect("首轮写盘应成功");
+    assert_eq!(
+        first.written,
+        vec!["src/core/lib.i.rs".to_owned()],
+        "首轮写入"
+    );
+    assert!(first.unchanged.is_empty(), "首轮零 unchanged");
+    assert!(
+        read(&protocol).starts_with("// >>> archi-protocol-header"),
+        "写出内容带头注释块：{}",
+        read(&protocol)
+    );
+
+    let stamp = mtime(&protocol);
+    let replanned = archi::plans(root).expect("复跑应写集应成功");
+    let second = write_artifacts(root, &replanned).expect("次轮写盘应成功");
+    assert!(
+        second.written.is_empty(),
+        "字节相同 ⇒ 零写入：{:?}",
+        second.written
+    );
+    assert_eq!(
+        second.unchanged,
+        vec!["src/core/lib.i.rs".to_owned()],
+        "计入 unchanged"
+    );
+    assert_eq!(mtime(&protocol), stamp, "未重写 ⇒ mtime 不动");
+}
+
 // ---------------------------------------------------------------------------
 // 异常：越根 / 单份失败不回滚 / 从不删
 // ---------------------------------------------------------------------------
@@ -457,5 +519,37 @@ fn write_artifacts写盘实现单点() {
         source.matches("pub fn ").count(),
         1,
         "公共面恰一个函数（write_artifacts）"
+    );
+}
+
+/// 异常（写盘单点·跨文件自证）：`fs::write` / `create_dir_all` 只在 `api_artifacts.rs` 与
+/// `report.rs` 两个写盘单点出现，本 crate 其余产品 `.rs`（剔测试文件与注释行）零命中。
+#[test]
+fn 写盘单点仅两处其余文件零命中() {
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut owners: Vec<String> = Vec::new();
+    for entry in fs::read_dir(&src_dir).expect("读 src 目录失败") {
+        let path = entry.expect("目录项").path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !name.ends_with(".rs") || name.ends_with("_test.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("读源文件失败");
+        let code: String = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if code.contains("fs::write") || code.contains("create_dir_all") {
+            owners.push(name.to_owned());
+        }
+    }
+    owners.sort();
+    assert_eq!(
+        owners,
+        vec!["api_artifacts.rs".to_owned(), "report.rs".to_owned()],
+        "写盘调用只在两个写盘单点，其余文件零命中：{owners:?}"
     );
 }

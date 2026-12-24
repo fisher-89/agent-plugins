@@ -1,44 +1,37 @@
-//! 取数器分派与签名归一：按元素语言分派到 [`rust`] / [`ts`]，产出候选
-//! [`ApiSymbol`]（名字 / 归属 / 形态 / 归一签名 / `visibility` / 位置）。
+//! 双集合抽取：按元素语言分派到 [`rust`] / [`ts`]，产出两组同构 [`ApiSymbol`]——**实现
+//! 导出集**（元素源码的公开面）与**协议声明集**（[`ProtocolSet`]，只读协议文件）。
 //!
-//! **取数器非权威**：它只供 bootstrap 起草与判据的「代码导出集」一侧；契约权威在
-//! `<archi_models_dir>/<分层目录…>/<叶段>.md`。两套事实源各自单点，判据在
-//! [`crate::api::check`] 汇合。
+//! **取数器非权威**：它只供判据两侧里的「实现导出集」一侧与「协议声明集」一侧；协议权威
+//! 在协议文件（`<入口主干>.i.rs` / `.i.ts`，地址由 TOML `api` 三态 / `entry` 派生）、模块
+//! 文档权威在 `<archi_models_dir>/<分层目录…>/<叶段>.md`。两集各自单点，判据在
+//! [`crate::api::check`] 汇合（零第二套比较器）。
 //!
-//! **构造器识别不在取数器**：取数器如实抽名、MUST NOT 过滤构造器——过滤只在两处调用
-//! [`crate::api::contract::is_constructor`]（判据的声明集 / 导出集比对与 `emit` 的
-//! 自动构造器产出）。
+//! **构造器识别不在取数器**：取数器如实抽名、MUST NOT 过滤构造器——TS class 的隐式默认
+//! 构造器只在 [`extract_element`] 的继承链物化里按语言语义补齐。
 //!
 //! **两个取数入口的能力面不同**：[`extract_element`] 是**整元素导出集**（Rust 从实现入口沿
 //! `mod` 树走、TS 从入口沿 `export … from` / `export * from` 走入口导出闭包；两者都在
 //! 同一取数面**物化继承链**——trait supertrait / 默认方法与 TS `extends` 链的成员按
 //! `owner = 派生类型` 入集，判据因此不需要第二套祖先解析；TS class 自身未声明构造器且
-//! 可解析继承链没有公共构造器时，同批补一条隐式默认构造器 `new`——判据与 bootstrap 的唯一取数面）；[`extract`] 是**单文件入口面**（只抽一份源
-//! 文本），**本期产品路径零调用者**——判据与 bootstrap 一律经 `extract_element`，`extract`
-//! 保留为「按文件而非按元素起草」这一能力面的预留接口（`extract/mod_test.rs` 的调用测的是
-//! **接口正确性**，不是接线状态）；退出条件 = 首个「按文件起草」的 bootstrap 需求落地时
-//! 接线。MUST NOT 为让判据变绿而新增产品调用者（「造消费者满足判据」比零调用者更坏），
-//! MUST NOT 因本条把 `rust::extract_file` 的 `pub` 降级（删 `extract` 会让它产品侧零调用
-//! 者，两件事必须一起不做）。
+//! 可解析继承链没有公共构造器时，同批补一条隐式默认构造器 `new`）；[`extract`] 是**单文件
+//! 入口面**（只抽一份源文本），**本期产品路径零调用者**——判据一律经 `extract_element`，
+//! `extract` 保留为「按文件而非按元素起草」这一能力面的预留接口（`extract/mod_test.rs`
+//! 的调用测的是**接口正确性**，不是接线状态）；MUST NOT 为让判据变绿而新增产品调用者
+//! （「造消费者满足判据」比零调用者更坏），MUST NOT 因本条把 `rust::extract_file` 的
+//! `pub` 降级（删 `extract` 会让它产品侧零调用者，两件事必须一起不做）。
 //!
-//! **类型词汇三层各有唯一落点**（D43）：逻辑类型词汇 = [`ApiType`]；位置词汇 =
-//! [`Position`]（`Param` / `Return` / `Field`，产品侧只此一处）；短形写出点 = 本文件的私有
-//! `render`（仅 [`normalize_signature`] 与 [`signature_of`] 消费）。[`schema_type`] 是 JSON
-//! Schema → 逻辑类型的单点，语言无关（「位置 × 语言 → 文本形」的映射在 `emit`，判据只调用
-//! 本文件的公开函数、MUST NOT 自建第二份）。
+//! **类型词汇单点**（D43）：逻辑类型词汇 = [`ApiType`]（语言无关，判据与协议声明集共用，
+//! MUST NOT 自建第二份）。
 //!
-//! 边界：[`extract`]（与 `ts` / 归一纯函数）只吃调用方给的 `source`，零读盘、零写盘、
+//! 边界：[`extract`]（与 `ts` 抽取纯函数）只吃调用方给的 `source`，零读盘、零写盘、
 //! 零 spawn；[`extract_element`]（与 [`rust::extract_crate`]）按入口与闭包内目标文件、
 //! 继承链祖先文件**读盘**，零写盘、零 spawn。
 
 pub mod rust;
 pub mod ts;
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-
-use serde_json::Value;
 
 use crate::dto::ArchiElement;
 use crate::scan::owner::{Owner, OwnerIndex};
@@ -46,7 +39,7 @@ use crate::scan::ts::TsResolver;
 
 use super::paths::{self, Language};
 
-/// 代码符号形态（封闭四值；构造器不单独成值——用 `is_constructor(name)` 判）。
+/// 代码符号形态（封闭四值；构造器不单独成值——按名字 `new` 判）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiSymbolKind {
     /// 类型（`struct` / `interface` / `class` / `type`）
@@ -84,25 +77,7 @@ pub enum ApiType {
     Unknown(String),
 }
 
-/// 类型出现的位置（**位置词汇的唯一落点**，D43）。
-///
-/// 同一段 JSON Schema 在不同位置对应不同逻辑类型：`{"type": "string"}` 在入参位是
-/// [`ApiType::Str`]（代码 `&str`）、在返回位与字段位是 [`ApiType::OwnedString`]
-/// （代码 `String`）。故「schema → 逻辑类型」必须带位置，而位置词汇只在此处定义——
-/// 两侧渲染器与判据一律 `use` 本枚举，MUST NOT 各建一份（`emit` 只负责
-/// 「位置 × 语言 → 文本形」的映射，判据只调用本文件的 [`schema_type`] /
-/// [`signature_of`]）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Position {
-    /// 入参位
-    Param,
-    /// 返回位
-    Return,
-    /// 字段位与容器元素位（`items` / `additionalProperties`）
-    Field,
-}
-
-/// 单参数（名字不参与签名比对，仅供 bootstrap 起草与人读）。
+/// 单参数（名字不参与判据比对，仅供人读）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiParam {
     /// 参数名
@@ -113,7 +88,7 @@ pub struct ApiParam {
     pub optional: bool,
 }
 
-/// 可见性（封闭四值，bootstrap 剪枝的机械判据）。
+/// 可见性（封闭四值，判据剪枝的机械判据）。
 ///
 /// **词表封闭，本期可判值域按语言分列**：Rust 侧四值全可判（`pub mod` 链 / `pub(crate)` /
 /// `#[cfg(test)]` 树 / 由调用方按引用事实降级 `Unused`）；TS 侧**生产面只产
@@ -203,7 +178,7 @@ impl SymbolFace {
     }
 }
 
-/// 一个候选代码符号（bootstrap 与判据共用的中间形态）。
+/// 一个候选代码符号（实现导出集与协议声明集共用的中间形态）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiSymbol {
     /// 符号名
@@ -221,7 +196,7 @@ pub struct ApiSymbol {
     pub params: Vec<ApiParam>,
     /// 返回类型（`Function`）；类型别名（`kind = Type ∧ face = Type`）也复用本字段存别名 RHS——错误面已拆到 `throw`，本字段只答正常返回
     pub returns: ApiType,
-    /// 错误通道（`Function` 才有意义；`x-constructor` 禁 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
+    /// 错误通道（`Function` 才有意义；构造器不写 `throw`）：失败面类型，与 `returns` 同值位；无错误面为 `null`
     pub throw: Option<ApiType>,
     /// 是否异步（`Function` 才有意义）
     pub is_async: bool,
@@ -232,23 +207,94 @@ pub struct ApiSymbol {
     /// 语言无关同义「这个符号写在哪」：TS 取抽取面（[`ts::extract_surface`] /
     /// [`ts::extract_file`]）的 `file` 形参（闭包一跳之后它就是目标文件，不再是入口）；
     /// Rust 取贯穿 [`rust::extract_crate`] 模块树的**当前模块文件**（内联 `mod` 与父同文件）。
-    /// MUST NOT 填入口串——注记（[`crate::api::bootstrap`]）据此指向真实定义处，指错文件
-    /// 比没有注记更坏。
+    /// MUST NOT 填入口串——注记（[`crate::api::load_contracts`] 装配的符号事实）据此指向
+    /// 真实定义处，指错文件比没有注记更坏。
     pub file: String,
     /// 可见性
     pub visibility: Visibility,
 }
 
+/// 协议里的一条 `use` / `import` 事实（红线两闸的输入）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolImport {
+    /// 原始模块路径 / specifier（Rust = 模块路径段，TS = 原文字面量）
+    pub path: String,
+    /// 引用的名字（`use a::b::{X, Y}` / `import type { X }`）
+    pub names: Vec<String>,
+    /// 是否指向**别的元素的协议文件**（Rust `…::api_gen::X` / TS `'./y.i'`）
+    pub protocol: bool,
+    /// 声明行（1 起始）
+    pub line: u32,
+}
+
+/// 协议里的一条 reexport（`pub use …::X;` / `pub use …::X as A;` / `export type { X } from './y.i'`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolReexport {
+    /// 被再导出的名字
+    pub name: String,
+    /// 别名（`as <alias>`）
+    pub alias: Option<String>,
+    /// 目标（Rust 模块路径 / TS specifier）
+    pub target: String,
+    /// 声明行（1 起始）
+    pub line: u32,
+}
+
+/// 协议声明集（**只读协议文件**）：名字清单的唯一持有者。
+///
+/// 与实现导出集产出同构 [`ApiSymbol`]，判据（`apiUnfulfilled` / `apiUndeclared` /
+/// `apiMissing` / `apiRelationMismatch` / `apiShadowing`）零第二套比较器。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProtocolSet {
+    /// 声明面符号（`Function` = op、`Type` / `Enum` = type / class）
+    pub symbols: Vec<ApiSymbol>,
+    /// 协议 reexport（祖先元素的别名来源）
+    pub reexports: Vec<ProtocolReexport>,
+    /// 依赖事实（红线 `protocolForeignDep` / `protocolUndeclaredDep` 的输入）
+    pub imports: Vec<ProtocolImport>,
+    /// S2 见证（Rust `impl Ops for ()` / TS `satisfies typeof apiGen.x`）
+    pub witnessed: bool,
+    /// S3 构造面认领（TS 类值侧 `export const X: typeof apiGen.X = class { … }`）
+    pub constructor_claimed: bool,
+}
+
+impl ProtocolSet {
+    /// 声明面名字集（字典序去重）：`apiUndeclared` / `apiRelationMismatch` 的取值域。
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .symbols
+            .iter()
+            .map(|symbol| symbol.name.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// 类型名集（`Type` / `Enum`）：`apiShadowing` 的取值域。
+    pub fn type_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.kind != ApiSymbolKind::Function)
+            .map(|symbol| symbol.name.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+}
+
 /// 按元素语言分派取数（未知语言 → 空 `Vec`——不猜测）。
 ///
-/// 单文件形态（bootstrap 的入口文件面）：只抽这一份源文本。元素 `path` 为空时
+/// 单文件形态（按文件起草的入口面）：只抽这一份源文本。元素 `path` 为空时
 /// `<root>` 取空串（[`paths::module_name`] 对空串返回空串，`crate_name` 只作诊断
 /// 留痕，不影响抽取面）——**MUST NOT 索引 `path[0]`**：容器元素无 `path`，索引会
 /// panic 而「无 path 的元素问它自己的符号集」是合法调用。
 ///
-/// **显式留白（D52）：本期产品路径零调用者**——判据与 bootstrap 一律经 [`extract_element`]
+/// **显式留白（D52）：本期产品路径零调用者**——判据一律经 [`extract_element`]
 /// （整元素导出集），本函数是**单文件入口面**的预留接口；`extract/mod_test.rs` 的调用测的是
-/// **接口正确性**，不是接线状态。退出条件 = 首个「按文件而非按元素起草」的 bootstrap 需求
+/// **接口正确性**，不是接线状态。退出条件 = 首个「按文件而非按元素起草」的需求
 /// 落地时接线（届时同批补判据与 spec 措辞）。MUST NOT 新增产品调用者，MUST NOT 删除接口。
 pub fn extract(element: &ArchiElement, file: &str, source: &str) -> Vec<ApiSymbol> {
     let element_root = paths::main_root(&element.path).unwrap_or_default();
@@ -287,7 +333,11 @@ pub fn extract_element(
 ) -> Vec<ApiSymbol> {
     match paths::language_of(entry) {
         Language::Rust => {
-            let boundaries = nested_boundaries(elements, element);
+            let mut boundaries = nested_boundaries(elements, element);
+            // 协议文件**不进实现导出集**（否则 `#[path] mod api_gen` 让协议自证）
+            if let Some(protocol) = paths::api_rel(element) {
+                boundaries.push(protocol);
+            }
             rust::extract_crate(root, entry, &boundaries)
         }
         Language::TypeScript => {
@@ -366,6 +416,10 @@ impl<'a> Closure<'a> {
     /// 有限），**MUST NOT 再叠深度上限**——触顶就会多出「部分面冒充完整面」的第二套语义。
     /// 顺序 = 入口语句序 + 目标文件声明序，故同一输入两次调用逐字相等（不依赖哈希序）。
     fn collect(&mut self, file: &str, names: Option<&[String]>, type_only: bool) -> Vec<ApiSymbol> {
+        // 协议文件（`.i.ts`）**不进实现导出集**：协议声明集是这些符号的唯一来源
+        if crate::scan::is_generated_file_name(file) {
+            return Vec::new();
+        }
         if !self.visited.insert(visited_key(file, names, type_only)) {
             return Vec::new();
         }
@@ -456,7 +510,7 @@ impl<'a> Closure<'a> {
     ///
     /// **隐式构造器同批补齐**：class 自身未声明构造器（任意可见性）且可解析的继承链没有
     /// 公共构造器时，语言自动提供默认构造器（派生类把参数转发给 `super`）——补一条无参
-    /// `new`，否则契约声明 `x-constructor` 而代码用隐式构造器时恒报 `apiMissing`。
+    /// `new`，否则协议声明类而实现用隐式构造器时成员面恒缺一条。
     ///
     /// **type-only 同批收窄**：`export type { Base }` / `export type { Base as B }` 的
     /// 继承成员与取回的声明面符号同口径（`face.type_only()` + `type_only = true`）。
@@ -718,228 +772,6 @@ fn dedupe(symbols: Vec<ApiSymbol>) -> Vec<ApiSymbol> {
         kept.push(symbol);
     }
     kept
-}
-
-/// 归一签名（`fn(<类型序列>) -> <返回类型>`）：参数名 / 空白 / 多行排列不参与，故
-/// 契约 `input: string` 与代码 `input: &str` 归一后一致。判据比对与 bootstrap 投影
-/// 共用本函数（MUST NOT 各写一份）。带错误通道时出短形 `result<T, E>`。
-pub fn normalize_signature(symbol: &ApiSymbol) -> String {
-    let params = symbol
-        .params
-        .iter()
-        .map(|param| render(&param.ty))
-        .collect::<Vec<String>>()
-        .join(", ");
-    match &symbol.throw {
-        Some(throw) => format!(
-            "fn({params}) -> result<{}, {}>",
-            render(&symbol.returns),
-            render(throw)
-        ),
-        None => format!("fn({params}) -> {}", render(&symbol.returns)),
-    }
-}
-
-/// 契约侧归一签名（与 [`normalize_signature`] 同一短形词汇；判据的唯一契约侧写出点）。
-///
-/// 入参是 `api-op` fence 原文：既接受裸形态（`params` / `returns` / `throw` / `async`），
-/// 也接受 `{"x-function": …}` 包裹形态（装配后的 `properties` 值即该形态）。逐参数
-/// `schema_type(param["schema"] 或 param, Position::Param)`，**`optional == true` 的参数
-/// 包 [`ApiType::Optional`]**（漏该分支即「契约写可选参数、代码写 `Option<T>`」恒不等，
-/// 属静默假阳）；返回位走 `Position::Return`，`throw` 同在返回位并折进短形
-/// `result<T, E>`。缺 `params` / `returns` 时按空序列 / 空返回处理（与代码侧 `()` 的
-/// [`ApiType::Unknown`] 留痕同形）。
-pub fn signature_of(signature: &Value) -> String {
-    let function = signature.get("x-function").unwrap_or(signature);
-    let params = function
-        .get("params")
-        .and_then(Value::as_array)
-        .map(|params| {
-            params
-                .iter()
-                .map(|param| {
-                    let ty = schema_type(param.get("schema").unwrap_or(param), Position::Param);
-                    let ty = if param.get("optional").and_then(Value::as_bool) == Some(true) {
-                        ApiType::Optional(Box::new(ty))
-                    } else {
-                        ty
-                    };
-                    render(&ty)
-                })
-                .collect::<Vec<String>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
-    let returns = match function.get("returns") {
-        Some(schema) => render(&schema_type(schema, Position::Return)),
-        // 空返回是「无结果」而非「未知类型」，故不落 `Unknown` 的 `?` 前缀（与代码侧
-        // 零返回的 `Unknown("()")` 同形命名，两侧都写 `()`）
-        None => "()".to_owned(),
-    };
-    match function.get("throw") {
-        Some(schema) => format!(
-            "fn({params}) -> result<{returns}, {}>",
-            render(&schema_type(schema, Position::Return))
-        ),
-        None => format!("fn({params}) -> {returns}"),
-    }
-}
-
-/// 可空形状识别的一次判定结果（[`nullable_breakdown`] 的产出）。
-///
-/// `non_null` = 可渲染的非空分支（`None` = 纯 `null` 档，无任何非空分支可取）；
-/// `explicit_null` = 显式 null 的存在，是渲染面 `| null` 的**唯一依据**（渲染器 MUST NOT
-/// 回到 `schema.get("type")` 二次判 null）。分支数组里的 null 分支走 `Cow::Borrowed`
-/// （零克隆），`type` 数组形态走 `Cow::Owned`（窄化克隆，与既有 `nullable_inner`
-/// 同一次开销）。
-#[derive(Debug, Clone)]
-pub(crate) struct NullableBreakdown<'a> {
-    /// 可渲染的非空分支（`None` = 纯 `null` 档）
-    pub non_null: Option<Cow<'a, Value>>,
-    /// 显式 null 的存在（渲染面 `| null` 的唯一依据）
-    pub explicit_null: bool,
-}
-
-/// 可空**形状**识别的唯一单点：`Option::Some` ⟺ schema 含显式 null。
-///
-/// 三分支（纯 `null` 的 `type` / 含 `null` 的 `type` 数组 / `anyOf`-`oneOf` 内含
-/// `{"type": "null"}` 的分支数组）的识别在此整体收口，判据面（[`schema_type`] 的
-/// nullable 一支）与两侧渲染面（`emit::{ts,rust}::value_type`）共用同一份判定——两端
-/// 各写一份即「判据认得、渲染不认得」的不对称。
-///
-/// **本函数不收字段级语境**：可选轴不属它（可选性只在字段级单点判定），MUST NOT 因
-/// 可选性扩参——同一 schema 片段在必填位与可选位必须判出同值。
-/// 多分支 union 沿用既有「取首个非空分支」语义（完整表达不在本期）。
-pub(crate) fn nullable_breakdown(schema: &Value) -> Option<NullableBreakdown<'_>> {
-    if let Some(branches) = schema
-        .get("anyOf")
-        .or_else(|| schema.get("oneOf"))
-        .and_then(Value::as_array)
-    {
-        if branches.iter().any(is_null_schema) {
-            return Some(NullableBreakdown {
-                non_null: branches
-                    .iter()
-                    .find(|branch| !is_null_schema(branch))
-                    .map(Cow::Borrowed),
-                explicit_null: true,
-            });
-        }
-    }
-    match schema.get("type") {
-        Some(Value::String(kind)) if kind == "null" => Some(NullableBreakdown {
-            non_null: None,
-            explicit_null: true,
-        }),
-        Some(Value::Array(kinds)) => {
-            let mut names: Vec<&str> = kinds.iter().filter_map(Value::as_str).collect();
-            if !names.contains(&"null") {
-                return None;
-            }
-            names.retain(|name| *name != "null");
-            let Some(inner_kind) = names.first() else {
-                return Some(NullableBreakdown {
-                    non_null: None,
-                    explicit_null: true,
-                });
-            };
-            let mut narrowed = schema.as_object()?.clone();
-            narrowed.insert("type".to_owned(), Value::String((*inner_kind).to_owned()));
-            Some(NullableBreakdown {
-                non_null: Some(Cow::Owned(Value::Object(narrowed))),
-                explicit_null: true,
-            })
-        }
-        // 三形态穷尽（字符串 `null` / 类型数组 / 其余），零兜底臂：语言与形态的分派都不
-        // 猜测——兜底臂会让「新形态」静默落进某个既有分支
-        Some(_) | None => None,
-    }
-}
-
-/// JSON Schema 片段 → 逻辑类型（**schema → 类型的唯一单点**，D43）。
-///
-/// 语言无关：产出 [`ApiType`]，**零语言文本形**（`&str` / `Vec<T>` / `Record<…>` 一类是
-/// `emit` 的射程）。判据与两侧渲染器一律经本函数取逻辑类型，MUST NOT 各写一份映射。
-///
-/// 判序固定：`$ref` → [`ApiType::Named`]（`ref_name` 剥 `#/$defs/` 取末段，与代码侧
-/// 具名类型同口径——契约「引用」与代码「裸名」归一成同一短形）；nullable 三分支 →
-/// [`ApiType::Optional`]；其余按 `type` 分派（`string` 按位置分流 `Str` /
-/// `OwnedString`，`array` 与对象型 `additionalProperties` 的内容位固定
-/// [`Position::Field`]）。
-///
-/// nullable 一支的**形状识别**在 [`nullable_breakdown`]，本函数只消费其非空分支——渲染面
-/// 同源取数，MUST NOT 保留「判据认得、渲染不认得」的不对称。
-pub fn schema_type(schema: &Value, position: Position) -> ApiType {
-    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-        return ApiType::Named(super::ref_name(reference));
-    }
-    if let Some(inner) = nullable_inner(schema, position) {
-        return ApiType::Optional(Box::new(inner));
-    }
-    match schema.get("type").and_then(Value::as_str) {
-        Some("string") => match position {
-            Position::Param => ApiType::Str,
-            Position::Return | Position::Field => ApiType::OwnedString,
-        },
-        Some("integer") => ApiType::Int,
-        Some("number") => ApiType::Float,
-        Some("boolean") => ApiType::Bool,
-        Some("array") => ApiType::List(Box::new(match schema.get("items") {
-            Some(items) => schema_type(items, Position::Field),
-            None => ApiType::Unknown(String::new()),
-        })),
-        Some("object") => match schema
-            .get("additionalProperties")
-            .filter(|value| value.is_object())
-        {
-            Some(values) => ApiType::Map(Box::new(schema_type(values, Position::Field))),
-            None => ApiType::Unknown("object".to_owned()),
-        },
-        Some(other) => ApiType::Unknown(other.to_owned()),
-        None => ApiType::Unknown(String::new()),
-    }
-}
-
-/// nullable 三分支（`"type": "null"` / 含 `"null"` 的 `type` 数组 / 分支数组内含
-/// `{"type": "null"}` 分支）→ 非空分支的逻辑类型（由 [`schema_type`] 包成
-/// [`ApiType::Optional`]）。非 nullable 形态 → `None`（交回常规分派）。
-///
-/// 位置语义不因 nullable 改变：`{"type": ["string", "null"]}` 在入参位仍按
-/// [`Position::Param`] 解成 `Str`，故「契约写可选参数」与「代码写 `Option<T>`」两侧同形。
-///
-/// 形状识别已收口到 [`nullable_breakdown`]（判据面与两侧渲染面共用）。
-fn nullable_inner(schema: &Value, position: Position) -> Option<ApiType> {
-    let breakdown = nullable_breakdown(schema)?;
-    Some(match breakdown.non_null {
-        Some(inner) => schema_type(inner.as_ref(), position),
-        None => ApiType::Unknown("null".to_owned()),
-    })
-}
-
-/// `{"type": "null"}` 判据（nullable 分支的识别面）。
-fn is_null_schema(schema: &Value) -> bool {
-    schema.get("type").and_then(Value::as_str) == Some("null")
-}
-
-/// 逻辑类型的规范短形（**唯一写出点**，D43）。
-///
-/// 唯一消费方是同文件的 [`normalize_signature`] 与 [`signature_of`]（公开函数），故
-/// **保持私有**——升格为 `pub` 即成为「仅测试可见的导出」。`String` → `str`、
-/// `OwnedString` → `String`、…、`Unknown(raw)` → `?raw`；`emit` / `check` MUST NOT 各拼
-/// 一份短形。
-fn render(ty: &ApiType) -> String {
-    match ty {
-        ApiType::Str => "str".to_owned(),
-        ApiType::OwnedString => "String".to_owned(),
-        ApiType::Int => "int".to_owned(),
-        ApiType::Float => "float".to_owned(),
-        ApiType::Bool => "bool".to_owned(),
-        ApiType::List(inner) => format!("list<{}>", render(inner)),
-        ApiType::Map(inner) => format!("dict<{}>", render(inner)),
-        ApiType::Optional(inner) => format!("optional<{}>", render(inner)),
-        ApiType::Named(name) => name.clone(),
-        ApiType::Unknown(raw) => format!("?{raw}"),
-    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 
-import type { ArchiModuleDetail, ArchiModulePage } from '../../../types/generated/bindings';
+import type {
+  ArchiElement,
+  ArchiModuleDetail,
+  ArchiModulePage,
+} from '../../../types/generated/bindings';
 import { useArchiModule, type ArchiModuleState } from './use-archi-module';
 
 /**
@@ -22,7 +29,7 @@ function detailOf(fqn: string): ArchiModuleDetail {
     element: {
       fqn,
       kind: 'composite',
-      api: 'declared',
+      api: null,
       path: ['./src/auth/'],
       summary: '认证域',
       metadata: { owner: 'core' },
@@ -36,7 +43,7 @@ function detailOf(fqn: string): ArchiModuleDetail {
     dependedBy: [],
     children: [`${fqn}.Token`],
     doc: null,
-    api: { status: 'declared', contractPath: null, schemaPath: null, generatedPath: null },
+    api: { contractPath: null, apiPath: null },
     resolvedEntry: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
     fileHash: 'sha256:0f'.padEnd(71, '0'),
     assets: {
@@ -54,7 +61,6 @@ function detailOf(fqn: string): ArchiModuleDetail {
         classes: [],
         types: [],
         reexports: [],
-        categories: {},
         abstract: '',
         reexportedAs: [],
       },
@@ -145,41 +151,89 @@ describe('useArchiModule 入口投影透传', () => {
     expect(JSON.stringify(result.current.detail)).not.toContain('"via"');
   });
 
-  it('边界：interface.categories 六键随响应透传（hook 不裁剪字段）', async () => {
-    const categories: Record<string, number> = {
-      class: 2,
-      enum: 1,
-      object: 3,
-      reexport: 4,
-      scalar: 1,
-      variant: 2,
-    };
+  it('边界：interface 四数组随响应透传（hook 不裁剪字段）', async () => {
     const base = detailOf('App.Auth');
     serveDetail({
       assets: {
         ...base.assets,
         interface: {
           ...base.assets.interface,
-          path: '.dev-team/architecture/models/App.Auth.schema.json',
+          path: 'src/auth/lib.i.rs',
           present: true,
           bytes: 1819,
           ops: ['is_fqn'],
           classes: [],
           types: ['App.Auth.Token'],
           reexports: ['archi::ElementKind'],
-          categories,
-          abstract: '认证域契约',
+          abstract: '既有操作也有类型',
         },
       },
     });
 
-    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+    const { result } = renderHook(() => useArchiModule('C:demoalpha', 'App.Auth'));
     await waitFor(() => expect(result.current.detail).not.toBeNull());
-    expect(result.current.detail?.assets.interface.categories).toEqual(categories);
-    expect(Object.keys(result.current.detail!.assets.interface.categories)).toHaveLength(6);
-    // 同趟遍历的三列互不吞并（`types` / `reexports` / `categories` 各自在场）
+    expect(result.current.detail?.assets.interface.ops).toEqual(['is_fqn']);
     expect(result.current.detail?.assets.interface.types).toEqual(['App.Auth.Token']);
     expect(result.current.detail?.assets.interface.reexports).toEqual(['archi::ElementKind']);
+  });
+});
+
+describe('useArchiModule：element.api 三态与 detail.api 两字段透传', () => {
+  const API_STATES: [string, ArchiElement['api']][] = [
+    ['省略（null）⇒ 由 entry 派生', null],
+    ['api = "none" ⇒ 明说无协议', 'none'],
+    ['显式路径 ⇒ 原样透传', 'src/auth/lib.i.rs'],
+  ];
+
+  it.each(API_STATES)('应原样透传 element.api 三态（%s）', async (_label, api) => {
+    const base = detailOf('App.Auth');
+    serveDetail({ element: { ...base.element, api } });
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(result.current.detail?.element.api).toBe(api);
+    expect(Object.keys(result.current.detail!.element)).toContain('api');
+    expect(JSON.stringify(result.current.detail?.element)).not.toContain('ApiStatus');
+    expect(callsOf('archi_module')).toHaveLength(1);
+  });
+
+  it('应消费 detail.api 两字段（contractPath / apiPath 逐字透传）', async () => {
+    const api: ArchiModuleDetail['api'] = {
+      contractPath: '.dev-team/architecture/models/App.Auth.md',
+      apiPath: 'src/auth/lib.i.rs',
+    };
+    serveDetail({ api });
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(result.current.detail?.api).toEqual(api);
+    expect(Object.keys(result.current.detail!.api)).toEqual(['contractPath', 'apiPath']);
+  });
+
+  it('categories 删除：载荷 / 结果 / 源码均零 categories 透传', async () => {
+    const base = detailOf('App.Auth');
+    expect('categories' in base.assets.interface).toBe(false);
+    serveDetail({
+      assets: {
+        ...base.assets,
+        interface: {
+          ...base.assets.interface,
+          path: 'src/auth/lib.i.rs',
+          present: true,
+          ops: ['is_fqn'],
+        },
+      },
+    });
+    const { result } = renderHook(() => useArchiModule('C:\\demo\\alpha', 'App.Auth'));
+
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    expect(Object.keys(result.current.detail!.assets.interface)).not.toContain('categories');
+    expect(JSON.stringify(result.current.detail)).not.toContain('categories');
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/hooks/use-archi-module.ts'),
+      'utf8',
+    );
+    expect(source).not.toContain('categories');
   });
 });
 

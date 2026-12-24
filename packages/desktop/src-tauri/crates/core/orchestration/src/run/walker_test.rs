@@ -678,7 +678,7 @@ struct FakeTools {
     mutation: Mutex<VecDeque<MutationTestOutcome>>,
     /// archi-check 产出可编程序列（耗尽回落恒通过零诊断——本变更新形参的默认臂）
     archi_check: Mutex<VecDeque<ArchiCheckOutcome>>,
-    /// 契约生成产出可编程序列（耗尽回落零产出成功——dev-design 真实三步序的中间步）
+    /// 协议格式整理产出可编程序列（耗尽回落零产出成功——dev-design 真实三步序的中间步）
     api_generate: Mutex<VecDeque<ArtifactGenerateOutcome>>,
     /// 命中即 Err 的步标签（phase-next / phase-start / phase-log / backtrack /
     /// decision-log / static-check / test-execution / mutation-test /
@@ -766,7 +766,7 @@ impl FakeTools {
         self
     }
 
-    /// 契约生成产出序列预录（零产出 / 计数面 / 诊断面 / fault 三态；耗尽回落零产出
+    /// 协议格式整理产出序列预录（零产出 / 计数面 / 诊断面 / fault 三态；耗尽回落零产出
     /// 成功——生成步在既有链路里零扰动）。
     fn with_api_generate(mut self, outcomes: Vec<ArtifactGenerateOutcome>) -> Self {
         self.api_generate = Mutex::new(outcomes.into());
@@ -1032,7 +1032,7 @@ impl ToolStepPort for FakeTools {
                     });
                 Box::pin(async move { Ok(ToolStepOutput::ArchiveSeal(outcome)) })
             }
-            // 契约生成臂：预录产出逐次弹出（零产出 / 计数 / 诊断 / fault 三态），耗尽
+            // 协议格式整理臂：预录产出逐次弹出（零产出 / 计数 / 诊断 / fault 三态），耗尽
             // 回落**零产出成功**——dev-design 真实三步序的中间步不被装配缺席打断
             ToolCommand::ApiGenerate { .. } => {
                 let outcome = self
@@ -5303,7 +5303,7 @@ impl TestExecutionRunner for NullTestExecutionRunner {
 /// mutation-test 空清单跳过占位（真实 LocalToolSteps 组合用例的注入 runner
 /// ——EmptyDiff 跳过面恒 Pass 零反馈，非突变用例不被扰动；可编程序列用例由
 /// FakeTools 可编程臂承载）。
-/// 契约生成 runner 的测试替身：恒**零产出成功**（既有全链路用例不含生成面断言；
+/// 协议格式整理 runner 的测试替身：恒**零产出成功**（既有全链路用例不含生成面断言；
 /// 生成步的三态断言由生成步扩展节的预录替身承载）。
 struct NullGenerateRunner;
 
@@ -16221,7 +16221,7 @@ impl ToolStepPort for ScriptedTools {
                 };
                 Box::pin(async move { Ok(ToolStepOutput::ArchiveSeal(outcome)) })
             }
-            // 契约生成臂：默认**零产出成功**（dev-design 真实三步序的中间步；本装置
+            // 协议格式整理臂：默认**零产出成功**（dev-design 真实三步序的中间步；本装置
             // 只保证既有链路不被「装配缺席」打断——生成面的产出 / 诊断 / fault 三态
             // 由生成步扩展节另行预录）
             ToolCommand::ApiGenerate { .. } => Box::pin(async move {
@@ -23706,7 +23706,7 @@ async fn 归档半程快照真件_锚host含域外index条目() {
 }
 
 // ---------------------------------------------------------------------------
-// 契约生成步（AC-6 / AC-10）：成功分派 / 反馈边 / fault 分派 / 决策输入 change 填充点
+// 协议格式整理步（AC-6 / AC-10）：成功分派 / 反馈边 / fault 分派 / 决策输入 change 填充点
 // ---------------------------------------------------------------------------
 
 /// 生成面产出（`written` / `unchanged` 计数面 + 诊断 + fault 三态直构）。
@@ -23737,13 +23737,13 @@ fn route_with_steps(phase: &str, steps: Vec<StepDefinition>) -> PhaseNextOutcome
     outcome
 }
 
-/// 生成步反馈边会话数（`prompt` 携「契约生成失败」的 executor 会话——零反馈边 ⇔ 零条）。
+/// 生成步反馈边会话数（`prompt` 携「协议格式整理失败」的 executor 会话——零反馈边 ⇔ 零条）。
 /// 相位首发 executor 会话不算反馈会话（`dev-design` 首步恒开一次会话）。
 fn api_generate_fix_sessions(requests: &[WorkerTurnRequest]) -> usize {
     requests
         .iter()
         .filter(|request| request.role == WorkerRole::Executor)
-        .filter(|request| request.prompt.contains("契约生成失败"))
+        .filter(|request| request.prompt.contains("协议格式整理失败"))
         .count()
 }
 
@@ -23757,7 +23757,7 @@ fn api_generate_nodes(finish: &workflow::state::RunFinishCommand) -> Vec<&RunNod
 }
 
 /// 正向（AC-6 成功分派）：dev-design 三步序驱动（`Executor → ApiGenerate →
-/// Evaluator`）——生成步节点 `passed`，detail = `生成物：写入 N 份 / 未变 M 份` 与
+/// Evaluator`）——生成步节点 `passed`，detail = `协议格式整理：写入 N 份 / 未变 M 份` 与
 /// outcome 计数一致；随后 evaluator 照常执行（步序不跳、attempt 不变）。
 #[tokio::test]
 async fn api_generate步成功分派_detail计数且步序不跳() {
@@ -23830,7 +23830,7 @@ async fn api_generate步成功分派_detail计数且步序不跳() {
     assert_eq!(nodes[0].phase, "dev-design", "归属 dev-design 相位");
     assert_eq!(
         nodes[0].detail.as_deref(),
-        Some("生成物：写入 2 份 / 未变 1 份"),
+        Some("协议格式整理：写入 2 份 / 未变 1 份"),
         "detail 与 outcome 计数一致"
     );
 
@@ -23900,7 +23900,7 @@ async fn api_generate步on_fail非feedbackloop即计划图漂移失败() {
 }
 
 /// 边界（AC-6 / DD-19）：`diagnostics` 空且两计数皆零 ⇒ `passed` 且 detail =
-/// `生成物：零产出（契约面留白或入口未解析）`；`written` 非空 / `unchanged` 空与反之
+/// `协议格式整理：零产出（协议留白或入口未解析）`；`written` 非空 / `unchanged` 空与反之
 /// 两形态 detail 逐字（零产出是成功，不是失败）。
 #[tokio::test]
 async fn api_generate步零产出passed且计数形态detail逐字() {
@@ -23908,17 +23908,17 @@ async fn api_generate步零产出passed且计数形态detail逐字() {
         (
             "零产出",
             zero_output(),
-            "生成物：零产出（契约面留白或入口未解析）",
+            "协议格式整理：零产出（协议留白或入口未解析）",
         ),
         (
             "仅写入",
             generate_outcome(&["a.i.rs"], &[], &[], None),
-            "生成物：写入 1 份 / 未变 0 份",
+            "协议格式整理：写入 1 份 / 未变 0 份",
         ),
         (
             "仅未变",
             generate_outcome(&[], &["a.i.rs", "b.i.rs"], &[], None),
-            "生成物：写入 0 份 / 未变 2 份",
+            "协议格式整理：写入 0 份 / 未变 2 份",
         ),
     ];
     for (label, outcome, expected_detail) in cases {
@@ -23961,7 +23961,7 @@ async fn api_generate步零产出passed且计数形态detail逐字() {
 
 /// 正向（AC-6 反馈边）：首轮 `diagnostics` 非空 ⇒ failed 节点 + Feedback 边注回**同一
 /// executor 会话**（`cursor.executor_session` 覆写为返回值），prompt 含
-/// `契约生成失败（第 1/3 次反馈修复）` 与诊断原文；次轮空诊断 ⇒ passed。
+/// `协议格式整理失败（第 1/3 次反馈修复）` 与诊断原文；次轮空诊断 ⇒ passed。
 #[tokio::test]
 async fn api_generate反馈边同会话注入修复() {
     let timeline = Arc::new(Mutex::new(Vec::new()));
@@ -24001,13 +24001,13 @@ async fn api_generate反馈边同会话注入修复() {
     let fix_requests: Vec<&WorkerTurnRequest> = requests
         .iter()
         .filter(|request| request.role == WorkerRole::Executor)
-        .filter(|request| request.prompt.contains("契约生成失败"))
+        .filter(|request| request.prompt.contains("协议格式整理失败"))
         .collect();
     assert_eq!(fix_requests.len(), 1, "一次反馈修复会话");
     assert!(
         fix_requests[0]
             .prompt
-            .contains("契约生成失败（第 1/3 次反馈修复）"),
+            .contains("协议格式整理失败（第 1/3 次反馈修复）"),
         "反馈计数递进到 1/3：{}",
         fix_requests[0].prompt
     );
@@ -24076,8 +24076,8 @@ async fn api_generate反馈边同会话注入修复() {
 }
 
 /// 异常（AC-6 反馈边超限）：连续 3 次非空诊断 ⇒ 第 4 轮升格相位 fail（代写 fail
-/// `phase_log`，item = `契约生成`）+ 不跑 evaluator；反馈边恰 ≤3 次、fail 条目只携
-/// executor 槽位。
+/// `phase_log`，item = `协议格式整理`）+ 不跑 evaluator；反馈边恰 ≤3 次、fail 条目只
+/// 携 executor 槽位。
 #[tokio::test]
 async fn api_generate三次超限升格相位fail不跑evaluator() {
     let timeline = Arc::new(Mutex::new(Vec::new()));
@@ -24124,12 +24124,12 @@ async fn api_generate三次超限升格相位fail不跑evaluator() {
     assert_eq!(upgrade.checklist.len(), 1, "fail 条目恰一条");
     assert!(!upgrade.checklist[0].pass, "升格落账为 fail checklist");
     assert!(
-        upgrade.checklist[0].item.contains("契约生成"),
-        "条目名指向契约生成：{}",
+        upgrade.checklist[0].item.contains("协议格式整理"),
+        "条目名指向协议格式整理：{}",
         upgrade.checklist[0].item
     );
     assert!(
-        upgrade.report.contains("契约生成反馈边超限"),
+        upgrade.report.contains("协议格式整理反馈边超限"),
         "report 点名反馈边超限：{}",
         upgrade.report
     );

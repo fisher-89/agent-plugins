@@ -10,23 +10,22 @@ import { commands, type ArchiApiCheck, type ArchiApiFinding } from '@/types/gene
 import { useArchiApiCheck } from '../../hooks/use-archi-api-check';
 import type { CanvasMode } from '../model-info';
 
-/** `sha256:<hex>` → 短形（与生成物头注释同形；DTO 出的始终是全量摘要）。 */
+/** `sha256:<hex>` → 短形（与协议头注释同形；DTO 出的始终是全量摘要）。 */
 function shortDigest(digest: string): string {
   const [, hex] = digest.split(':');
   return (hex ?? digest).slice(0, 12);
 }
 
-/** 生成物差异的三组（次序即声明序：内容不符 → 孤儿 → 缺失）。 */
-const ARTIFACT_GROUPS: { kind: 'mismatched' | 'orphaned' | 'missing'; label: string }[] = [
-  { kind: 'mismatched', label: '不符' },
+/** 协议对账的两组（次序即声明序：头注释未刷 → 孤儿）。 */
+const ARTIFACT_GROUPS: { kind: 'unformatted' | 'orphaned'; label: string }[] = [
+  { kind: 'unformatted', label: '未刷格式' },
   { kind: 'orphaned', label: '孤儿' },
-  { kind: 'missing', label: '缺失' },
 ];
 
 export interface ContractPanelProps {
   /** 观察根（`null` 时零 invoke） */
   root: string | null;
-  /** 能力差异：`full` 只读 / `incremental` 可生成 */
+  /** 能力差异：`full` 只读 / `incremental` 可整理格式 */
   mode: CanvasMode;
   /** 契约判据（父级同一份漂移报告，零新取数） */
   findings: ArchiApiFinding[];
@@ -34,7 +33,7 @@ export interface ContractPanelProps {
   onFocus: (fqn: string) => void;
 }
 
-/** 生成物差异的一条（路径行 + 「打开」走通用读面）。 */
+/** 协议对账差异的一条（路径行 + 「打开」走通用读面）。 */
 function ArtifactRow({
   root,
   path,
@@ -97,36 +96,33 @@ function FindingRow({
   );
 }
 
-/** 生成确认正文（三件事写死：写入份数 / 保留孤儿 / 非原子）。 */
-function generatePrompt(check: ArchiApiCheck): React.JSX.Element {
+/** 整理格式确认正文（三件事写死：改写份数 / 保留孤儿 / 非原子）。 */
+function formatPrompt(check: ArchiApiCheck): React.JSX.Element {
   return (
     <div className="flex flex-col gap-1 text-[13px]">
-      <div>
-        将写入 {check.mismatched.length + check.missing.length} 份（不符 {check.mismatched.length} +
-        缺失 {check.missing.length}）
-      </div>
-      <div>保留 {check.orphaned.length} 份孤儿生成物不做处理</div>
+      <div>将改写 {check.unformatted.length} 份协议文件的头注释块</div>
+      <div>保留 {check.orphaned.length} 份孤儿协议不做处理</div>
       <div className="text-muted-foreground">写盘非原子：中途失败时失败点之前已写，不回滚</div>
     </div>
   );
 }
 
 /**
- * 面板头部：标题 + 「检查」+（`incremental`）二次确认的「生成」。生成入口在
- * `check` 未回时也在场但禁用——入口缺席会让「可生成」被误读成「不能生成」。
+ * 面板头部：标题 + 「检查」+（`incremental`）二次确认的「整理格式」。入口在 `check`
+ * 未回时也在场但禁用——入口缺席会让「可整理」被误读成「不能整理」。
  */
 function ContractHeader({
   check,
   mode,
   busy,
   onCheck,
-  onGenerate,
+  onFormat,
 }: {
   check: ArchiApiCheck | null;
   mode: CanvasMode;
   busy: boolean;
   onCheck: () => void;
-  onGenerate: () => void;
+  onFormat: () => void;
 }): React.JSX.Element {
   return (
     <header className="flex shrink-0 items-center justify-between gap-1">
@@ -144,25 +140,25 @@ function ContractHeader({
         {mode === 'incremental' &&
           (check === null ? (
             // 载入中 / 未载入：生成入口在场但禁用（确认正文的份数无从取值，MUST NOT 缺席）
-            <Button data-testid="archi-contract-generate" disabled size="sm" variant="default">
-              生成
+            <Button data-testid="archi-contract-format" disabled size="sm" variant="default">
+              整理格式
             </Button>
           ) : (
             <StandardDialog
-              title="生成契约生成物"
-              content={generatePrompt(check)}
+              title="整理协议格式"
+              content={formatPrompt(check)}
               onSubmit={(close) => {
                 close();
-                onGenerate();
+                onFormat();
               }}
               trigger={
                 <Button
-                  data-testid="archi-contract-generate"
+                  data-testid="archi-contract-format"
                   disabled={busy}
                   size="sm"
                   variant="default"
                 >
-                  生成
+                  整理格式
                 </Button>
               }
             />
@@ -172,7 +168,7 @@ function ContractHeader({
   );
 }
 
-/** 上轴：生成物差异（三类分组 + 各自计数；合计只在本轴出现）。 */
+/** 上轴：协议对账（两组分组 + 各自计数；合计只在本轴出现）。 */
 function ArtifactsAxis({
   check,
   root,
@@ -180,11 +176,10 @@ function ArtifactsAxis({
   check: ArchiApiCheck | null;
   root: string | null;
 }): React.JSX.Element {
-  const total =
-    check === null ? 0 : check.mismatched.length + check.orphaned.length + check.missing.length;
+  const total = check === null ? 0 : check.unformatted.length + check.orphaned.length;
   return (
     <div className="flex flex-col gap-1" data-testid="archi-contract-axis-artifacts">
-      <h3 className="m-0 text-[13px] font-medium text-muted-foreground">生成物差异（{total}）</h3>
+      <h3 className="m-0 text-[13px] font-medium text-muted-foreground">协议对账（{total}）</h3>
       {check === null
         ? null
         : ARTIFACT_GROUPS.map((group) => {
@@ -265,8 +260,8 @@ function FindingsAxis({
 /**
  * 面板状态词（五态里「呈文字」的四个；`check` 失败不渲状态词，成因只由错误块承载）。
  *
- * 冷启动态（应生成集为空 ⇒ 三类差异三列全空是正确读数）不再有专门的「未启用」文案：它
- * 由判据轴的读数（`schemaMissing` / `docMissing` / `apiEntryMissing`）表达，本函数零二次
+ * 冷启动态（收录集与盘上一致 ⇒ 两列全空是正确读数）不再有专门的「未启用」文案：它由
+ * 判据轴的读数（`apiMissing` / `docMissing` / `apiEntryMissing`）表达，本函数零二次
  * 判据、零额外 invoke。
  */
 function statusText(
@@ -279,16 +274,16 @@ function statusText(
   if (root === null) return '无工作区根';
   if (error !== null) return null;
   if (loading || check === null) return '解析中…';
-  const artifacts = check.mismatched.length + check.orphaned.length + check.missing.length;
-  if (artifacts === 0 && findings.length === 0) return '生成物最新，判据 0 条';
+  const artifacts = check.unformatted.length + check.orphaned.length;
+  if (artifacts === 0 && findings.length === 0) return '协议格式已对齐，判据 0 条';
   return null;
 }
 
 /**
- * 左栏契约视图：两轴并列（上轴 = 生成物新鲜度，可机器修；下轴 = 契约 vs 代码，要人或
+ * 左栏契约视图：两轴并列（上轴 = 协议格式对账，可机器修；下轴 = 协议 vs 代码，要人或
  * agent 修），**MUST NOT** 出现跨轴合并总数（两轴可修复者不同）。chip 由 `findings` 的
  * `category` 派生（零前端词表、零计数类别不渲 chip）；条目点击 = 聚焦（与元素树同语义）；
- * 路径行经 `FileViewer` + 通用 `read_file` 打开。生成仅 `incremental` 且有二次确认。
+ * 路径行经 `FileViewer` + 通用 `read_file` 打开。整理格式仅 `incremental` 且有二次确认。
  */
 export function ContractPanel({
   root,
@@ -297,23 +292,23 @@ export function ContractPanel({
   onFocus,
 }: ContractPanelProps): React.JSX.Element {
   const { check, loading, error, refresh } = useArchiApiCheck(root);
-  const [generating, setGenerating] = useState(false);
-  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [formatting, setFormatting] = useState(false);
+  const [formatError, setFormatError] = useState<string | null>(null);
 
-  const runGenerate = (): void => {
+  const runFormat = (): void => {
     if (root === null) return;
-    setGenerating(true);
-    setGenerateError(null);
+    setFormatting(true);
+    setFormatError(null);
     commands
-      .archiApiGenerate(root)
+      .archiApiFormat(root)
       .then((outcome) => {
-        notify('info', `写入 ${outcome.written.length} 份 / 未变 ${outcome.unchanged.length} 份`);
-        setGenerating(false);
+        notify('info', `改写 ${outcome.written.length} 份 / 未变 ${outcome.unchanged.length} 份`);
+        setFormatting(false);
         refresh();
       })
       .catch((reason: unknown) => {
-        setGenerating(false);
-        setGenerateError(String(reason));
+        setFormatting(false);
+        setFormatError(String(reason));
       });
   };
 
@@ -324,27 +319,27 @@ export function ContractPanel({
         <ContractHeader
           check={check}
           mode={mode}
-          busy={loading || generating}
+          busy={loading || formatting}
           onCheck={refresh}
-          onGenerate={runGenerate}
+          onFormat={runFormat}
         />
         {mode === 'full' && (
           <div className="text-[11px] text-muted-foreground" data-testid="archi-contract-readonly">
-            生成需开 change，或让左侧会话生成
+            整理格式需开 change，或让左侧会话调用工具
           </div>
         )}
         {check !== null && (
           <div className="shrink-0 text-[11px] text-muted-foreground">
-            契约面 {check.meta.toolVersion} · 映射 {shortDigest(check.meta.commonDigest)}
+            协议面 {check.meta.toolVersion} · 规则 {shortDigest(check.meta.commonDigest)}
           </div>
         )}
-        {generateError !== null && (
+        {formatError !== null && (
           <div
             className="break-all rounded-md bg-fail-bg px-2 py-1 text-xs text-fail"
-            data-source="generate"
+            data-source="format"
             data-testid="archi-contract-error"
           >
-            生成失败：{generateError}（非原子：失败点之前已写，不回滚）
+            整理失败：{formatError}（非原子：失败点之前已写，不回滚）
           </div>
         )}
         {error !== null && (

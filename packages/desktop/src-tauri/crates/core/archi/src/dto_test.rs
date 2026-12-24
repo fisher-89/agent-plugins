@@ -13,9 +13,9 @@ use foundation::layout::archi_graph_model_dir;
 use serde_json::json;
 
 use crate::dto::{
-    self, ApiStatus, ArchiApiCheck, ArchiApiMeta, ArchiApiWriteOutcome, ArchiDiagnostic,
-    ArchiElement, ArchiFileEntry, ArchiFileTree, ArchiGraph, ArchiRelation, DiagnosticKind,
-    EdgeMark, ElementKind, FileEntryKind, FileTreeMark, NodeMark, SearchScope,
+    self, ArchiApiCheck, ArchiApiMeta, ArchiApiWriteOutcome, ArchiDiagnostic, ArchiElement,
+    ArchiFileEntry, ArchiFileTree, ArchiGraph, ArchiRelation, DiagnosticKind, EdgeMark,
+    ElementKind, FileEntryKind, FileTreeMark, NodeMark, SearchScope,
 };
 
 // ---------------------------------------------------------------------------
@@ -385,7 +385,7 @@ fn graph_view包根越界诊断file回填到出错文件() {
     );
 }
 
-/// 正向（两新诊断进停摆面）：模型含同根 `duplicatePath` / `entryOutsidePath` 各一例 →
+/// 正向（两新诊断进停摆面）：模型含同根 `duplicatePath` / `outsidePath` 各一例 →
 /// `Ok`（不 `Err`）、`elements` / `relations` 清空、`diagnostics` 原样带出，message 点名
 /// 双方 FQN（同根）与入口值 / 覆盖范围（越界）。
 #[test]
@@ -435,8 +435,8 @@ fn graph_view重复的根与入口越界同样停摆() {
         ),
         (
             &outside,
-            DiagnosticKind::EntryOutsidePath,
-            &["入口越界", "App.Auth", "src/other/lib.rs", "src/auth/"],
+            DiagnosticKind::OutsidePath,
+            &["`entry`", "App.Auth", "src/other/lib.rs", "src/auth/"],
             "入口越界",
         ),
     ];
@@ -926,7 +926,7 @@ fn 词汇serde线形逐值() {
         (DiagnosticKind::DependsOnAncestor, "dependsOnAncestor"),
         (DiagnosticKind::UnknownReference, "unknownReference"),
         (DiagnosticKind::OrphanHierarchy, "orphanHierarchy"),
-        (DiagnosticKind::EntryOutsidePath, "entryOutsidePath"),
+        (DiagnosticKind::OutsidePath, "outsidePath"),
         (DiagnosticKind::DuplicatePath, "duplicatePath"),
     ];
     assert_eq!(
@@ -1000,7 +1000,7 @@ fn 缺省与可选字段显式线形() {
     let element = ArchiElement {
         fqn: "App".to_owned(),
         kind: ElementKind::Package,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: Vec::new(),
         summary: None,
@@ -1048,7 +1048,7 @@ const DIAGNOSTIC_LINES: [&str; 11] = [
     "dependsOnAncestor",
     "unknownReference",
     "orphanHierarchy",
-    "entryOutsidePath",
+    "outsidePath",
     "duplicatePath",
 ];
 
@@ -1100,7 +1100,7 @@ fn 诊断all无重复且全覆盖() {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
-        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::OutsidePath,
         DiagnosticKind::DuplicatePath,
     ];
     let from_explicit: std::collections::BTreeSet<&str> =
@@ -1165,238 +1165,6 @@ fn 既有全量常量复用面零回归() {
 
 use crate::api::paths;
 
-/// 四字段契约引用（`Declared` 形态，三路径全 `Some`）的构造器。
-fn declared_ref(root: &Path, fqn: &str) -> serde_json::Value {
-    let element = crate::dto::ArchiElement {
-        fqn: fqn.to_owned(),
-        kind: ElementKind::Module,
-        api: ApiStatus::Declared,
-        entry: Some("src/mod/src/lib.rs".to_owned()),
-        path: vec!["src/mod/".to_owned()],
-        summary: None,
-        metadata: std::collections::BTreeMap::new(),
-        model_file: ".dev-team/architecture/graph/model/01.toml".to_owned(),
-        model_line: 1,
-        mark: NodeMark::None,
-        doc: None,
-    };
-    // 入口同级后生成物路径是入口的函数：先落一个入口文件，投影才给 `generatedPath`
-    std::fs::create_dir_all(root.join("src/mod/src")).expect("建入口目录");
-    std::fs::write(root.join("src/mod/src/lib.rs"), "pub fn f() {}\n").expect("落入入口");
-    let reference = crate::api::api_ref_of(root, &element);
-    serde_json::to_value(&reference).expect("序列化成功")
-}
-
-/// 正向（AC-10 / D22）：`ArchiApiRef` 四字段 camelCase 键名；`Declared` + 三路径
-/// `Some` → 文本三键皆为 repo 相对 POSIX 串。
-#[test]
-fn archi_api_ref四字段线形() {
-    let temp = TempDir::new("api-ref-line");
-    let fqn = "App.Core.Mod";
-    let schema_path = paths::schema_path(temp.root(), fqn).expect("合法 FQN");
-    temp.write(
-        &schema_path
-            .strip_prefix(temp.root())
-            .expect("相对")
-            .to_string_lossy()
-            .replace('\\', "/"),
-        "{\"$defs\": {}}\n",
-    );
-    let contract_relative = paths::contract_path(temp.root(), fqn)
-        .expect("合法 FQN")
-        .strip_prefix(temp.root())
-        .expect("相对")
-        .to_string_lossy()
-        .replace('\\', "/");
-    temp.write(&contract_relative, &format!("# {fqn}\n"));
-
-    let value = declared_ref(temp.root(), fqn);
-    let keys: Vec<&str> = value
-        .as_object()
-        .expect("对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        keys,
-        vec!["status", "contractPath", "schemaPath", "generatedPath"],
-        "四字段 camelCase 键名与顺序"
-    );
-    assert_eq!(value["status"], json!("declared"), "线词 declared");
-    for key in ["contractPath", "schemaPath", "generatedPath"] {
-        let text = value[key]
-            .as_str()
-            .unwrap_or_else(|| panic!("{key} 应为字符串"));
-        assert!(!text.starts_with("./"), "{key} 零前导 `./`：{text}");
-        assert!(!text.contains('\\'), "{key} 为 POSIX 分隔：{text}");
-        assert!(!text.is_empty(), "{key} 非空");
-    }
-
-    // 往返后四字段逐字段相等（源文件字段按序列化形）
-    let back: crate::dto::ArchiApiRef =
-        serde_json::from_value(value.clone()).expect("反序列化成功");
-    assert_eq!(back.status, ApiStatus::Declared);
-    assert!(back.contract_path.is_some() && back.schema_path.is_some());
-}
-
-/// 边界（D-11）：`status = none`（接口文件缺席）时两条资产路径全 `null`，但生成物路径仍
-/// 由入口派生给出——四条独立可空字段，投影不出「部分路径」组合。
-#[test]
-fn archi_api_ref资产路径空而生成物路径由入口派生() {
-    let temp = TempDir::new("api-ref-none");
-    let value = declared_ref(temp.root(), "App.Core.MissingMod");
-    assert_eq!(
-        value["status"],
-        json!("none"),
-        "schema 缺席 → none（文档在盘也不改判）"
-    );
-    assert_eq!(value["contractPath"], json!(null), "文档不在盘 ⇒ null");
-    assert_eq!(value["schemaPath"], json!(null), "接口不在盘 ⇒ null");
-    assert_eq!(
-        value["generatedPath"],
-        json!("src/mod/src/lib.i.rs"),
-        "生成物路径是入口的函数（有入口即给路径串，与资产在盘无关）"
-    );
-
-    let back: crate::dto::ArchiApiRef = serde_json::from_value(value).expect("反序列化成功");
-    assert!(back.contract_path.is_none(), "往返后两条资产路径 None");
-    assert!(back.schema_path.is_none());
-    assert!(back.generated_path.is_some(), "生成物路径 Some");
-}
-
-/// 正向（AC-6 / AC-9）：`module_detail` 的 `api` 为**并列字段**，键集按声明序为
-/// `element` / `dependsOn` / `dependedBy` / `children` / `doc` / `api` /
-/// `resolvedEntry` / `fileHash` 八项（`fileHash` 表尾；`docs` / `warnings` 已随三源
-/// 关联能力退役）。
-#[test]
-fn module_detail并列api字段() {
-    let temp = healthy_dir("detail-api-field");
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("元素在场应 Ok");
-    let value = serde_json::to_value(&detail).expect("序列化成功");
-    let keys: Vec<&str> = value
-        .as_object()
-        .expect("对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        keys,
-        vec![
-            "element",
-            "dependsOn",
-            "dependedBy",
-            "children",
-            "doc",
-            "api",
-            "resolvedEntry",
-            "fileHash",
-            "assets",
-            "reading"
-        ],
-        "十字段键序（doc 单值 + api 并列字段 + resolvedEntry + fileHash + 三资产 + 读法）"
-    );
-    // `doc` 是单值（字符串或 null），契约投影不进该槽位
-    assert!(
-        value["doc"].is_null() || value["doc"].is_string(),
-        "`doc` 是单值（不是数组）：{:?}",
-        value["doc"]
-    );
-    assert!(
-        value["doc"].get("contractPath").is_none(),
-        "契约投影 MUST NOT 进 `doc` 槽位：{:?}",
-        value["doc"]
-    );
-}
-
-/// 正向 / 边界（D-11）：`module_detail(root, fqn).api.status` 只认接口文件在盘；两条路径
-/// 各自按自身在盘事实出线；容器元素（`path = []`）无入口 ⇒ 生成物路径恒 `null`。
-#[test]
-fn module_detail投影随md存在性切换() {
-    let temp = healthy_dir("detail-api-switch");
-    let before = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    assert_eq!(
-        before.api.status,
-        ApiStatus::None,
-        "无 schema 时 status = none（文档在盘也不改判）"
-    );
-
-    // 落接口文件后重投影 → declared
-    let fqn = "App.Auth";
-    let schema_relative = paths::schema_path(temp.root(), fqn)
-        .expect("合法 FQN")
-        .strip_prefix(temp.root())
-        .expect("相对")
-        .to_string_lossy()
-        .replace('\\', "/");
-    temp.write(
-        &schema_relative,
-        &format!(
-            "{{\"$id\": \"{fqn}.schema.json\", \"title\": \"{fqn}\", \"$defs\": {{}}, \"properties\": {{}}}}\n"
-        ),
-    );
-
-    let after = dto::module_detail(temp.root(), fqn).expect("Ok");
-    assert_eq!(
-        after.api.status,
-        ApiStatus::Declared,
-        "schema 在盘 → declared"
-    );
-    assert!(after.api.schema_path.is_some(), "接口路径在案");
-    assert!(
-        after.api.contract_path.is_none(),
-        "文档不在盘 ⇒ 文档路径 null（两条路径各自出线）"
-    );
-
-    // 容器元素（path 空）⇒ 无入口 ⇒ generatedPath 恒 null
-    let graph = dto::graph_view(temp.root()).expect("Ok");
-    let container = graph
-        .elements
-        .iter()
-        .find(|element| element.path.is_empty())
-        .map(|element| element.fqn.clone());
-    if let Some(fqn) = container {
-        let detail = dto::module_detail(temp.root(), &fqn).expect("Ok");
-        assert_eq!(
-            detail.api.generated_path, None,
-            "容器元素无入口 ⇒ 生成物路径 null"
-        );
-    }
-}
-
-/// 边界（AC-10 / D22 零改写）：`api_ref` 报 `none` 时模型字段 `element.api` 仍为
-/// `declared`（投影只报文件事实，MUST NOT 回写模型字段）。
-#[test]
-fn module_detail投影零回写() {
-    let temp = healthy_dir("detail-api-no-writeback");
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    assert_eq!(
-        detail.element.api,
-        ApiStatus::Declared,
-        "模型字段（模型未写 api 键 → 缺省 declared）不被投影回写"
-    );
-    assert_eq!(
-        detail.api.status,
-        ApiStatus::None,
-        "文件事实面（无 md）与之并列、互不覆写"
-    );
-
-    // 薄条目的 api 与模型字段逐值相等（纯拷贝）
-    let briefs = briefs_of(temp.root(), "app");
-    for brief in briefs {
-        let graph = dto::graph_view(temp.root()).expect("Ok");
-        let element = graph
-            .elements
-            .iter()
-            .find(|element| element.fqn == brief.fqn)
-            .expect("图里有该元素");
-        assert_eq!(
-            brief.api, element.api,
-            "检索条目的 api 为模型字段的纯拷贝（零推导，{}）",
-            brief.fqn
-        );
-    }
-}
-
 /// 边界（AC-8 / D-9）：`ArchiElement` 十二字段 / `ArchiElementBrief` 六字段 /
 /// `ArchiModuleDetail` 八字段（`fileHash` 表尾）为既有面，`ArchiGraph` /
 /// `ArchiSearchResult` / `ArchiChangeSummary` 零新字段。
@@ -1457,319 +1225,6 @@ fn 既有字段面零变化() {
             "薄条目既有四字段 + api + hasPath（末尾追加，顺序与 struct 字段一致）"
         );
     }
-}
-
-// ===========================================================================
-// `ApiStatus` 二值封闭与 `ArchiApiRef` 字符串边界（`module-api-contract-format` /
-// AC-10 / AC-8 / D22）
-//
-// `ApiStatus::ALL` 是 md `api` 字段行与语料对拍的单点源：长度即红灯（新增变体忘补
-// `ALL` 时本组断言与编译面双红）。路径是字符串，投影与我们都不做归一。
-// ===========================================================================
-
-/// 正向（AC-10）：`ALL.len() == 2`；`Declared` → `"declared"`、`None` → `"none"`；
-/// serde 线形与 `as_str` 逐值一致、往返恒等；`ALL` 去重后长度不变、序与 `as_str`
-/// 分支序一致。
-#[test]
-fn api_status二值封闭() {
-    assert_eq!(ApiStatus::ALL.len(), 2, "契约状态封闭二值");
-    let expected = [(ApiStatus::Declared, "declared"), (ApiStatus::None, "none")];
-    for (status, word) in expected {
-        assert_eq!(status.as_str(), word, "{status:?} 的线词");
-        assert_eq!(
-            serde_json::to_value(status).expect("序列化成功"),
-            json!(word),
-            "{word} 的 serde 线形与 as_str 一致"
-        );
-        assert_eq!(
-            serde_json::from_value::<ApiStatus>(json!(word)).expect("反序列化成功"),
-            status,
-            "{word} 往返逐值相等"
-        );
-    }
-
-    let mut words: Vec<&str> = ApiStatus::ALL
-        .iter()
-        .map(|status| status.as_str())
-        .collect();
-    let ordered = words.clone();
-    words.sort_unstable();
-    words.dedup();
-    assert_eq!(words.len(), 2, "ALL 无重复值");
-    assert_eq!(
-        ordered,
-        expected
-            .iter()
-            .map(|(_, word)| *word)
-            .collect::<Vec<&str>>(),
-        "ALL 顺序与 as_str 分支序一致"
-    );
-}
-
-/// 边界（AC-10）：`ApiStatus::default() == Declared`（模型未写该键即承诺有契约）；
-/// 两值 `Eq` 可比较且互不相等。
-#[test]
-fn api_status缺省为declared() {
-    assert_eq!(
-        ApiStatus::default(),
-        ApiStatus::Declared,
-        "缺省 declared（承诺有契约）"
-    );
-    assert_ne!(ApiStatus::Declared, ApiStatus::None, "两值互不相等");
-    assert_eq!(ApiStatus::ALL[0], ApiStatus::default(), "ALL 首项即缺省值");
-}
-
-/// 异常（Enum N+1 / AC-10）：词汇外五形态 → 反序列化全 `Err`（`rename_all =
-/// "lowercase"` 严格，零宽松归一）。
-#[test]
-fn api_status词汇外反序列化即错() {
-    for word in ["Declared", "NONE", "none ", "off", ""] {
-        let result = serde_json::from_value::<ApiStatus>(json!(word));
-        assert!(result.is_err(), "词汇外应 Err（严格封闭）：{word:?}");
-    }
-    for word in [json!(null), json!(0), json!(true), json!(["declared"])] {
-        assert!(
-            serde_json::from_value::<ApiStatus>(word.clone()).is_err(),
-            "非字符串值应 Err：{word}"
-        );
-    }
-}
-
-/// 正向（AC-10）：`ArchiElement.api` 两态线形——文本含 `"api":"declared"` /
-/// `"api":"none"`，往返逐字段相等，且 `api` 为末位追加（既有九字段名与顺序不变）。
-#[test]
-fn archi_element_api两态线形() {
-    let base = ArchiElement {
-        fqn: "App.Core.Mod".to_owned(),
-        kind: ElementKind::Module,
-        api: ApiStatus::Declared,
-        entry: None,
-        path: vec!["./src/mod/".to_owned()],
-        summary: Some("模块摘要".to_owned()),
-        metadata: std::collections::BTreeMap::from([("owner".to_owned(), "core".to_owned())]),
-        model_file: ".dev-team/architecture/graph/model/01.toml".to_owned(),
-        model_line: 7,
-        mark: NodeMark::None,
-        doc: None,
-    };
-    for (status, word) in [(ApiStatus::Declared, "declared"), (ApiStatus::None, "none")] {
-        let element = ArchiElement {
-            api: status,
-            ..base.clone()
-        };
-        let text = serde_json::to_string(&element).expect("序列化成功");
-        assert!(
-            text.contains(&format!("\"api\":\"{word}\"")),
-            "线形含 api = {word}：{text}"
-        );
-        let back: ArchiElement = serde_json::from_str(&text).expect("反序列化成功");
-        assert_eq!(back, element, "两态往返逐字段相等");
-
-        let keys: Vec<&str> = text
-            .split('"')
-            .filter(|segment| {
-                matches!(
-                    *segment,
-                    "fqn"
-                        | "kind"
-                        | "path"
-                        | "summary"
-                        | "metadata"
-                        | "modelFile"
-                        | "modelLine"
-                        | "mark"
-                        | "api"
-                )
-            })
-            .collect();
-        assert_eq!(keys.last(), Some(&"api"), "api 为末位追加字段：{text}");
-        assert!(
-            !element.metadata.contains_key("api"),
-            "新增字段 MUST NOT 进 metadata（九字段面零变化）"
-        );
-    }
-}
-
-/// 边界（AC-8 / AC-10）：路径是字符串，不做归一——`>1000 chars` 的 repo 相对串与
-/// 含 emoji / NUL 的 FQN 经 `ArchiApiRef` 往返逐字相等；`status = None` 时三者保持
-/// `null`（`none` ⟹ 三路径全空，D22）。
-#[test]
-fn archi_api_ref超长与特殊字符路径() {
-    let long_path = format!("{}/Infra/App.Core.Mod.schema.json", "层".repeat(1000));
-    assert!(
-        long_path.chars().count() > 1000,
-        "构造超长路径（实际 {} 字符）",
-        long_path.chars().count()
-    );
-    let reference = crate::dto::ArchiApiRef {
-        status: ApiStatus::Declared,
-        contract_path: Some(long_path.clone()),
-        schema_path: Some(format!("{long_path}#/$defs/Mod")),
-        generated_path: Some("src/mod.i.ts".to_owned()),
-    };
-    let back: crate::dto::ArchiApiRef =
-        serde_json::from_str(&serde_json::to_string(&reference).expect("序列化成功"))
-            .expect("反序列化成功");
-    assert_eq!(back, reference, "超长路径逐字往返（不做归一 / 不截断）");
-    assert_eq!(
-        back.contract_path.as_deref(),
-        Some(long_path.as_str()),
-        "路径原文保留"
-    );
-
-    // 合法但形状极端的 FQN（emoji / NUL / 300 段）——线面逐字往返；尾点形态的空末段
-    // 按路径形态判据拒收，另在下方单独断言
-    let fqns = [
-        "App.🎯.模块".to_owned(),
-        "App.\u{0}.X".to_owned(),
-        format!("{}Tail", "App.".repeat(300)),
-    ];
-    for fqn in &fqns {
-        let fqn = fqn.as_str();
-        let mut element = ArchiElement {
-            fqn: fqn.to_owned(),
-            kind: ElementKind::Module,
-            api: ApiStatus::Declared,
-            entry: None,
-            path: vec!["src/x/".to_owned()],
-            summary: None,
-            metadata: std::collections::BTreeMap::new(),
-            model_file: ".dev-team/architecture/graph/model/01.toml".to_owned(),
-            model_line: 1,
-            mark: NodeMark::None,
-            doc: None,
-        };
-        let relative = crate::api::paths::contract_path(Path::new("/ws"), fqn)
-            .expect("合法 FQN")
-            .strip_prefix("/ws")
-            .expect("相对路径")
-            .to_string_lossy()
-            .replace('\\', "/");
-        let reference = crate::dto::ArchiApiRef {
-            status: ApiStatus::Declared,
-            contract_path: Some(relative),
-            schema_path: None,
-            generated_path: None,
-        };
-        let text = serde_json::to_string(&reference).expect("序列化成功");
-        assert!(text.contains("\"schemaPath\":null"), "缺省路径显式 null");
-        let back: crate::dto::ArchiApiRef = serde_json::from_str(&text).expect("反序列化成功");
-        assert_eq!(back, reference, "特殊字符 FQN 的契约路径逐字往返");
-        element.api = ApiStatus::None;
-        let text = serde_json::to_string(&element).expect("序列化成功");
-        let back: ArchiElement = serde_json::from_str(&text).expect("反序列化成功");
-        assert_eq!(back.fqn, fqn, "emoji / NUL / 超长 FQN 逐字往返");
-    }
-
-    // 尾点 / 空段的 FQN 形态非法 ⇒ 路径派生 `None`（不 panic、目录段不落空串）
-    for fqn in ["App.".to_owned(), "App..X".to_owned(), "App.".repeat(300)] {
-        assert_eq!(
-            crate::api::paths::contract_path(Path::new("/ws"), &fqn),
-            None,
-            "形态非法的 FQN 不派生路径：{fqn:?}"
-        );
-        assert_eq!(
-            crate::api::paths::schema_path(Path::new("/ws"), &fqn),
-            None,
-            "schema 路径同拒收：{fqn:?}"
-        );
-    }
-}
-
-/// 正向（AC-10 / AC-9）：`module_detail` 的 `api` 字段与直接调 `api::api_ref_of`
-/// **逐字段相等**——`dto` 只做一次定位（元素 `path` 已在手），零拼装、零第二套投影；
-/// 模型字段 `element.api` 在投影报 `none` 时仍保持 `declared`（投影零回写，D22）。
-#[test]
-fn module_detail的api与投影单点逐字段相等() {
-    let temp = healthy_dir("detail-api-same-source");
-    let fqn = "App.Auth";
-    // `App.Auth` 显式声明入口（约定候选已删）：生成物路径只由入口派生
-    temp.write_model(
-        "01-core.toml",
-        &CORE.replace(
-            "path = [\"./src/auth/\"]\n",
-            "entry = \"src/auth/src/lib.rs\"\npath = [\"./src/auth/\"]\n",
-        ),
-    );
-
-    // 入口文件落盘：生成物路径是入口的函数（无入口即无路径）
-    temp.write("src/auth/src/lib.rs", "pub fn f() {}\n");
-
-    // 形态一：无 md → 两路都是 none 且三路径全 None
-    let detail = dto::module_detail(temp.root(), fqn).expect("Ok");
-    let direct = crate::api::api_ref_of(temp.root(), &detail.element);
-    assert_eq!(detail.api, direct, "无 md 时两路逐字段相等");
-    assert_eq!(detail.api.status, ApiStatus::None);
-    assert_eq!(detail.element.api, ApiStatus::Declared, "模型字段零回写");
-
-    // 形态二：接口文件在案 → 两路都是 declared 且各路径逐字相等
-    let schema_relative = paths::schema_path(temp.root(), fqn)
-        .expect("合法 FQN")
-        .strip_prefix(temp.root())
-        .expect("相对路径")
-        .to_string_lossy()
-        .replace('\\', "/");
-    temp.write(
-        &schema_relative,
-        &format!(
-            "{{\"$id\": \"{fqn}.schema.json\", \"title\": \"{fqn}\", \"$defs\": {{}}, \"properties\": {{}}}}\n"
-        ),
-    );
-
-    let detail = dto::module_detail(temp.root(), fqn).expect("Ok");
-    let direct = crate::api::api_ref_of(temp.root(), &detail.element);
-    assert_eq!(
-        detail.api, direct,
-        "接口文件在案时两路逐字段相等（投影纯单点）"
-    );
-    assert_eq!(detail.api.status, ApiStatus::Declared);
-    assert!(
-        detail.api.generated_path.is_some(),
-        "有 path 即有生成物路径"
-    );
-
-    // 源码自证：`dto.rs` 只调 `api_ref_of`（元素形态入口），零 `api_ref` 二次读模型
-    let source = include_str!("dto.rs");
-    assert_eq!(
-        source.matches("api_ref_of").count(),
-        1,
-        "`dto.rs` 内 `api_ref_of` 恰一处（单点调用）"
-    );
-    assert!(
-        !source.contains("crate::api::api_ref("),
-        "`dto` MUST NOT 调 `api_ref`（已有元素 path，勿二次读模型）"
-    );
-    // 结构体定义行必然含 `ArchiApiRef`，故按「构造字面量」形态判定（定义行是 `pub struct`）
-    let constructed = source
-        .lines()
-        .filter(|line| line.contains("ArchiApiRef {"))
-        .filter(|line| !line.trim_start().starts_with("pub struct"))
-        .count();
-    let code_lines: Vec<&str> = source
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("///"))
-        .collect();
-    let code_paths: usize = code_lines
-        .iter()
-        .map(|line| line.matches("paths::").count())
-        .sum();
-    let entry_only: usize = code_lines
-        .iter()
-        .map(|line| {
-            line.matches("paths::entry_state").count() + line.matches("paths::EntryState").count()
-        })
-        .sum();
-    // 三资产投影各经自己的落点单点（`schema_path` / `contract_path`），入口判据经
-    // `entry_state`；三处都是 `paths::` 单点，本层零路径拼接
-    assert_eq!(
-        code_paths,
-        entry_only + 2,
-        "`dto` 内 `paths::` = 入口判据 + 两份资产落点各一次（零手算路径）"
-    );
-    assert!(
-        !source.contains("foundation::layout::archi_graph_dir") && constructed == 0,
-        "`dto` 内零契约路径拼装 / 零 `ArchiApiRef` 构造字面量（全由投影单点产出）"
-    );
 }
 
 // ===========================================================================
@@ -2080,132 +1535,6 @@ fn 四新类型的出线名与字段面() {
     }
 }
 
-/// 枚举线值清单（`serde_json` 单值序列化；字面量镜像即尺寸判据）。
-fn line_words<T: serde::Serialize + Copy>(values: Vec<T>) -> Vec<String> {
-    values
-        .into_iter()
-        .map(|value| {
-            serde_json::to_value(value)
-                .expect("序列化")
-                .as_str()
-                .expect("线值为字符串")
-                .to_owned()
-        })
-        .collect()
-}
-
-/// 边界（AC-17 / 类型单点纪律）：新增类型为并列追加——既有九组词汇尺寸与既有
-/// 出线 DTO 的键序列逐字不变，两词表零交叉引用。
-#[test]
-fn 既有词汇与出线类型零变化() {
-    // 既有封闭词汇：有 `ALL` 常量的取长度，其余取 serde 线值——两份都钉死尺寸
-    assert_eq!(
-        ElementKind::ALL.len(),
-        3,
-        "ElementKind 三值（`domain` 退役）"
-    );
-    assert_eq!(DiagnosticKind::ALL.len(), 11, "DiagnosticKind 十一值");
-    assert_eq!(ApiStatus::ALL.len(), 2, "ApiStatus 仍二值");
-    assert_eq!(
-        line_words([NodeMark::None, NodeMark::Unfulfilled].to_vec()),
-        vec!["none", "unfulfilled"],
-        "NodeMark 仍两值"
-    );
-    assert_eq!(
-        line_words(
-            [
-                EdgeMark::None,
-                EdgeMark::Unfulfilled,
-                EdgeMark::CrossKind,
-                EdgeMark::Exempt,
-            ]
-            .to_vec()
-        ),
-        vec!["none", "unfulfilled", "crossKind", "exempt"],
-        "EdgeMark 仍四值"
-    );
-    assert_eq!(
-        line_words([SearchScope::Elements, SearchScope::Doc, SearchScope::All].to_vec()),
-        vec!["elements", "doc", "all"],
-        "SearchScope 仍三值（词面 `docs` → `doc`）"
-    );
-
-    // 既有出线 DTO 键序列逐字不变（新增类型并列，不入既有 DTO）
-    let graph = serde_json::to_value(ArchiGraph {
-        elements: Vec::new(),
-        relations: Vec::new(),
-        diagnostics: Vec::new(),
-    })
-    .expect("序列化");
-    let keys: Vec<&str> = graph
-        .as_object()
-        .expect("对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(keys, vec!["elements", "relations", "diagnostics"]);
-    let element_value = serde_json::to_value(ArchiElement {
-        fqn: "App".to_owned(),
-        kind: ElementKind::Package,
-        api: ApiStatus::None,
-        entry: None,
-        path: Vec::new(),
-        summary: None,
-        metadata: std::collections::BTreeMap::new(),
-        model_file: "a.toml".to_owned(),
-        model_line: 1,
-        mark: NodeMark::None,
-        doc: None,
-    })
-    .expect("序列化");
-    let element_keys: Vec<&str> = element_value
-        .as_object()
-        .expect("对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        element_keys,
-        vec![
-            "fqn",
-            "kind",
-            "path",
-            "summary",
-            "metadata",
-            "modelFile",
-            "modelLine",
-            "mark",
-            "api",
-            "entry",
-            "doc"
-        ],
-        "ArchiElement 既有键序零变化（doc 末位追加）"
-    );
-
-    // 源码自证：两词表在 `dto.rs` 内各恰一处定义、零映射
-    let source = include_str!("dto.rs");
-    assert_eq!(
-        source.matches("pub enum FileTreeMark").count(),
-        1,
-        "FileTreeMark 恰一处定义"
-    );
-    assert_eq!(
-        source.matches("pub enum NodeMark").count(),
-        1,
-        "NodeMark 定义零变化（仍恰一处）"
-    );
-    assert_eq!(
-        source.matches("pub enum FileEntryKind").count(),
-        1,
-        "FileEntryKind 恰一处定义"
-    );
-    assert!(
-        !source.contains("NodeMark::Unfulfilled => FileTreeMark")
-            && !source.contains("FileTreeMark::None => NodeMark"),
-        "两词表零映射（MUST NOT 复用）"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // 本变更新增三 DTO（ArchiApiCheck / ArchiApiMeta / ArchiApiWriteOutcome）
 // ---------------------------------------------------------------------------
@@ -2217,73 +1546,9 @@ fn api_check_fixture() -> ArchiApiCheck {
             tool_version: "0.6.40".to_owned(),
             common_digest: format!("sha256:{}", "a".repeat(64)),
         },
-        mismatched: vec!["crates/core/archi.i.rs".to_owned()],
+        unformatted: vec!["crates/core/archi/src/lib.i.rs".to_owned()],
         orphaned: vec!["src/loose.i.ts".to_owned()],
-        missing: vec![".dev-team/architecture/graph/INDEX.toml".to_owned()],
     }
-}
-
-/// 正向（spec「DTO 形状」）：四字段声明序出线（camelCase），序列化往返逐字段相等。
-#[test]
-fn api_check四字段声明序出线() {
-    let dto = api_check_fixture();
-    let value = serde_json::to_value(&dto).expect("序列化成功");
-    let keys: Vec<&str> = value
-        .as_object()
-        .expect("对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        keys,
-        vec!["meta", "mismatched", "orphaned", "missing"],
-        "四字段声明序（camelCase）"
-    );
-
-    let back: ArchiApiCheck = serde_json::from_value(value).expect("反序列化成功");
-    assert_eq!(back, dto, "往返逐字段相等");
-}
-
-/// 异常（AC-13 绑定差异第 3 类）：带 `enabled: false` 的旧报文反序列化 `Ok` 且该键被
-/// 忽略（既有的「未知字段忽略」口径）；线面再序列化后零 `enabled` 键，`dto.rs` 内亦零
-/// 该字段残留——冷启动态改由判据轴（`schemaMissing` / `docMissing`）表达，不再有开关。
-#[test]
-fn api_check旧报文带enabled被忽略() {
-    let mut legacy = serde_json::to_value(api_check_fixture()).expect("序列化成功");
-    legacy["enabled"] = json!(false);
-    let back: ArchiApiCheck = serde_json::from_value(legacy).expect("旧报文按未知字段忽略解析成功");
-    assert_eq!(back, api_check_fixture(), "enabled 被忽略、四键逐字保真");
-
-    let value = serde_json::to_value(&back).expect("序列化成功");
-    assert!(value.get("enabled").is_none(), "线面零 enabled 键：{value}");
-    assert_eq!(
-        value.as_object().expect("对象").len(),
-        4,
-        "线面恰四键（meta / mismatched / orphaned / missing）"
-    );
-
-    // `enabled = true` 的同形态旧报文同样被忽略（两档取值都不进解析面）
-    let mut legacy_true = serde_json::to_value(api_check_fixture()).expect("序列化成功");
-    legacy_true["enabled"] = json!(true);
-    let back_true: ArchiApiCheck =
-        serde_json::from_value(legacy_true).expect("旧报文（enabled = true）解析成功");
-    assert_eq!(back_true, api_check_fixture(), "两档取值一视同仁");
-
-    // 冷启动态不再靠 enabled 表达：missing 空即「全在盘」
-    let mut all_present = api_check_fixture();
-    all_present.missing = Vec::new();
-    let value = serde_json::to_value(&all_present).expect("序列化成功");
-    assert_eq!(
-        value["missing"],
-        json!([]),
-        "missing 空数组显式出线（不是省略键）"
-    );
-
-    let source = include_str!("dto.rs");
-    assert!(
-        !source.contains("enabled"),
-        "`dto.rs` 内零 enabled 字段残留"
-    );
 }
 
 /// 正向（AC-3）：`ArchiApiMeta` 二字段（`toolVersion` / `commonDigest`）；摘要为
@@ -2338,100 +1603,6 @@ fn api_write_outcome二字段() {
 
     let back: ArchiApiWriteOutcome = serde_json::from_value(value).expect("反序列化成功");
     assert_eq!(back, outcome, "往返逐字段相等");
-}
-
-/// 边界（边界 / str 与 list 映射）：字符串取空串 / 超长 / 含 `\n` 与 emoji；三列与两列
-/// 取 `[]` / 单元素 / 1000 条 / **非字典序输入**（DTO 零重排）→ 往返后逐字段相等。
-#[test]
-fn 三新dto字段值边界() {
-    let dirty_strings = [
-        String::new(),
-        "x".repeat(1100),
-        "含换行\n与制表\t与控制\u{0}与 emoji 🎯".to_owned(),
-    ];
-    for dirty in dirty_strings {
-        let mut dto = api_check_fixture();
-        dto.meta.tool_version = dirty.clone();
-        dto.meta.common_digest = dirty.clone();
-        let back: ArchiApiCheck =
-            serde_json::from_value(serde_json::to_value(&dto).expect("序列化")).expect("反序列化");
-        assert_eq!(back.meta.tool_version, dirty, "越签名脏串往返不 panic");
-        assert_eq!(back.meta.common_digest, dirty, "脏串往返不 panic");
-    }
-
-    let column_forms: [Vec<String>; 4] = [
-        Vec::new(),
-        vec!["single.i.rs".to_owned()],
-        (0..1000)
-            .map(|index| format!("gen/o{index:04}.i.ts"))
-            .collect(),
-        vec![
-            "zzz.i.rs".to_owned(),
-            "aaa.i.ts".to_owned(),
-            "mmm.schema.json".to_owned(),
-        ],
-    ];
-    for column in column_forms {
-        let mut dto = api_check_fixture();
-        dto.mismatched = column.clone();
-        dto.orphaned = column.clone();
-        dto.missing = column.clone();
-        let back: ArchiApiCheck =
-            serde_json::from_value(serde_json::to_value(&dto).expect("序列化")).expect("反序列化");
-        assert_eq!(back, dto, "列容器形态往返（零重排）");
-        assert_eq!(back.mismatched, column, "列序逐字保留");
-    }
-
-    let outcome = ArchiApiWriteOutcome {
-        written: vec!["zzz.i.rs".to_owned(), "aaa.i.ts".to_owned()],
-        unchanged: (0..1000).map(|index| format!("u{index:04}.i.ts")).collect(),
-    };
-    let back: ArchiApiWriteOutcome =
-        serde_json::from_value(serde_json::to_value(&outcome).expect("序列化")).expect("反序列化");
-    assert_eq!(back, outcome, "写盘结果两列往返");
-}
-
-/// 异常（异常 / 对象映射）：缺必填键 / `null` / 类型错 → `Err`；多余字段按既有口径
-/// **忽略**（结构体无 `deny_unknown_fields`，用例钉死实际行为）。
-#[test]
-fn 三新dto词汇外与缺字段反序列化() {
-    let base = serde_json::to_value(api_check_fixture()).expect("序列化");
-
-    let mut missing_meta = base.clone();
-    missing_meta.as_object_mut().expect("对象").remove("meta");
-    assert!(
-        serde_json::from_value::<ArchiApiCheck>(missing_meta).is_err(),
-        "缺 meta 键 → Err"
-    );
-
-    let mut null_meta = base.clone();
-    null_meta["meta"] = json!(null);
-    assert!(
-        serde_json::from_value::<ArchiApiCheck>(null_meta).is_err(),
-        "meta 为 null → Err"
-    );
-
-    for column in ["mismatched", "orphaned", "missing"] {
-        let mut null_column = base.clone();
-        null_column[column] = json!(null);
-        assert!(
-            serde_json::from_value::<ArchiApiCheck>(null_column).is_err(),
-            "{column} 为 null → Err"
-        );
-    }
-
-    let mut wrong_type = base.clone();
-    wrong_type["meta"] = json!("0.1.0");
-    assert!(
-        serde_json::from_value::<ArchiApiCheck>(wrong_type).is_err(),
-        "meta 传字符串 → Err"
-    );
-
-    let mut extra = base.clone();
-    extra["extra"] = json!(1);
-    let with_extra: ArchiApiCheck =
-        serde_json::from_value(extra).expect("多余字段按既有口径忽略（无 deny_unknown_fields）");
-    assert_eq!(with_extra, api_check_fixture(), "多余字段不影响已知字段");
 }
 
 // ---------------------------------------------------------------------------
@@ -2580,86 +1751,6 @@ fn graph_view的entry逐字投影且缺省为null() {
     assert_eq!(app_json["entry"], json!(null), "缺省值显式 null");
 }
 
-/// 正向（AC-3）：`module_detail` 的 `element.entry` 与模型逐字相等，`generatedPath`
-/// 为**入口同级**串（入口落盘后投影给路径；落点在入口目录内，与元素根无关）。
-#[test]
-fn module_detail的entry投影与入口同级落点() {
-    let temp = TempDir::new("detail-entry");
-    temp.write_model(
-        "01-entry.toml",
-        concat!(
-            "[element.\"App\"]\n",
-            "kind = \"package\"\n",
-            "\n",
-            "[element.\"App.Core\"]\n",
-            "kind = \"composite\"\n",
-            "\n",
-            "[element.\"App.Core.Archi\"]\n",
-            "kind = \"module\"\n",
-            "entry = \"crates/core/archi/src/lib.rs\"\n",
-            "path = [\"crates/core/archi/\"]\n",
-        ),
-    );
-    temp.write("crates/core/archi/src/lib.rs", "pub fn f() {}\n");
-    let schema_path = crate::api::paths::schema_path(temp.root(), "App.Core.Archi")
-        .expect("测试 FQN 恒为合法形态");
-    fs::create_dir_all(schema_path.parent().expect("接口目录")).expect("创建接口目录失败");
-    fs::write(
-        &schema_path,
-        "{\"$id\": \"App.Core.Archi.schema.json\", \"title\": \"App.Core.Archi\", \"$defs\": {}, \"properties\": {}}\n",
-    )
-    .expect("写接口定义失败");
-
-    let detail = dto::module_detail(temp.root(), "App.Core.Archi").expect("Ok");
-    assert_eq!(
-        detail.element.entry.as_deref(),
-        Some("crates/core/archi/src/lib.rs"),
-        "元素投影搬运入口（`to_element` 单点）"
-    );
-    assert_eq!(
-        detail.api.generated_path.as_deref(),
-        Some("crates/core/archi/src/lib.i.rs"),
-        "生成物路径是入口同级串（不是元素根同级）"
-    );
-    assert_eq!(
-        detail.api.status,
-        ApiStatus::Declared,
-        "接口文件在案即 declared"
-    );
-
-    // 停摆态逐值（test-design:141 两行）：① 结构诊断非空 → elements / relations 皆空 +
-    // 诊断清单在案；② `models/` 目录缺席 → 空模型（零诊断，不是结构错）、零 `entry`
-    // 泄漏、不 panic。
-    let broken = TempDir::new("detail-entry-broken");
-    broken.write_model(
-        "01-entry.toml",
-        concat!(
-            "[element.\"App\"]\n",
-            "kind = \"package\"\n",
-            "\n",
-            "[element.\"App.Core\"]\n",
-            "kind = \"composite\"\n",
-            "\n",
-            "[[relation]]\n",
-            "from = \"App.Core\"\n",
-            "to = \"App\"\n",
-        ),
-    );
-    let halted = dto::graph_view(broken.root()).expect("停摆态仍 Ok 返回（不 Err）");
-    assert_halted(&halted, "结构诊断");
-
-    let absent = TempDir::new("detail-entry-absent");
-    let graph = dto::graph_view(absent.root()).expect("目录缺席仍 Ok");
-    assert!(
-        graph.elements.is_empty() && graph.relations.is_empty(),
-        "模型目录缺席：元素 / 关系皆空"
-    );
-    assert!(
-        graph.elements.iter().all(|element| element.entry.is_none()),
-        "停摆态零 `entry` 泄漏（元素表本就为空）"
-    );
-}
-
 // ===========================================================================
 // doc 方位串换段（`module-entry-docs-semantics` / AC-5 ③ / AC-8）
 //
@@ -2669,45 +1760,23 @@ fn module_detail的entry投影与入口同级落点() {
 // 不靠 review 记忆）——`api/extract/mod.rs:5` 与 `model.rs:46` 回退即判红。
 // ===========================================================================
 
-/// 正向（AC-5 ③ / AC-8）：`dto.rs` 的 doc 方位串已换成分层口径——两处
-/// `models/<分层目录…>/` 在场（`ApiStatus` 与 `ArchiApiRef::contract_path`）、含完整契约
-/// 文件方位串。
-#[test]
-fn dto_doc方位串换段() {
-    let source = include_str!("dto.rs");
-    assert_eq!(
-        source
-            .matches("<archi_models_dir>/<分层目录…>/<叶段>.md")
-            .count(),
-        1,
-        "`ArchiApiRef::contract_path` 的文档方位串按分层目录改写"
-    );
-    assert!(
-        source.contains("同目录 `<叶段>.schema.json`"),
-        "`ArchiApiRef::schema_path` 的接口方位串在案（与文档并列各自出线）"
-    );
-    assert!(
-        !source.contains("架构域 `models/<分层目录…>/`"),
-        "`ApiStatus` 不再复述方位串（状态只报文件事实）"
-    );
-}
-
-/// 正向（AC-5 ③）：三份产品源文各含分层口径的方位串——`dto.rs` 两处
-/// `models/<分层目录…>/`；`api/extract/mod.rs` 一处
+/// 正向（AC-5 ③ / AC-8）：三份产品源文各含分层口径的方位串——`dto.rs` 两处
+/// `models/<分层目录…>/`（模块 doc + `contract_path` 字段 doc）；`api/extract/mod.rs` 一处
 /// `<archi_models_dir>/<分层目录…>/<叶段>.md`；`model.rs` 一处
-/// `models/<分层目录…>/<叶段>.md`（入口文档派生串）。
+/// `models/<分层目录…>/<叶段>.md`（入口文档派生串）。两份资产并列各自出线（`apiPath` 换
+/// 协议口径）。
 #[test]
 fn 三份产品源文doc方位串换段() {
     let dto = include_str!("dto.rs");
     assert_eq!(
         dto.matches("<archi_models_dir>/<分层目录…>/<叶段>.md")
             .count(),
-        1,
-        "`dto.rs` 的 `ArchiApiRef::contract_path` doc 方位串按分层目录改写"
+        2,
+        "`dto.rs` 的模块 doc 与 `ArchiApiRef::contract_path` doc 都按分层目录写方位串"
     );
     assert!(
-        dto.contains("同目录 `<叶段>.schema.json`"),
-        "`dto.rs` 的接口方位串在案（两份资产并列各自出线）"
+        dto.contains("`.i.rs` / `.i.ts`，手写真相"),
+        "`dto.rs` 的协议方位串在案（两份资产并列各自出线）"
     );
 
     let extract = include_str!("api/extract/mod.rs");
@@ -2749,107 +1818,6 @@ fn 三份产品源文旧方位串零残留() {
                 "`{label}` 内旧方位串 `{stale}` 零命中（旧位置必须清空）"
             );
         }
-    }
-}
-
-/// 边界（AC-5 ③）：守卫面不越界——`api/extract/mod.rs` 的三个公共入口签名与
-/// 语言分派三臂仍在（只允许 doc 一行 diff，取数 / 签名归一零改动）；
-/// `model.rs` 的 `Element` 结构体与 `api` / `entry` 两个字段行仍在（字段面零改动由既有
-/// `model_test` 的字段数用例承担）。
-#[test]
-fn 产品源文doc守卫不越界() {
-    let extract = include_str!("api/extract/mod.rs");
-    for signature in [
-        "pub fn extract(element: &ArchiElement, file: &str, source: &str) -> Vec<ApiSymbol> {",
-        "pub fn extract_element(",
-        "pub fn normalize_signature(symbol: &ApiSymbol) -> String {",
-    ] {
-        assert_eq!(
-            extract.matches(signature).count(),
-            1,
-            "`api/extract/mod.rs` 公共入口 `{signature}` 恰一处（能力面零改动）"
-        );
-    }
-    for arm in [
-        "Language::Rust => {",
-        "rust::extract_crate(root, entry, &boundaries)",
-        "Closure::new(root, &owners, element).collect(entry, None, false)",
-        "Language::Unknown => Vec::new()",
-    ] {
-        assert!(
-            extract.contains(arm),
-            "`api/extract/mod.rs` 分派臂 `{arm}` 仍在（doc-only 改动不触取数面）"
-        );
-    }
-
-    let model = include_str!("model.rs");
-    assert_eq!(
-        model.matches("pub struct Element {").count(),
-        1,
-        "`model.rs` 内 `Element` 结构体恰一处（字段面零改动由既有 model_test 承担）"
-    );
-    assert_eq!(
-        model.matches("pub api: ApiStatus,").count(),
-        1,
-        "`api` 字段行逐字不变（doc-only 换段）"
-    );
-    assert_eq!(
-        model.matches("pub entry: Option<String>,").count(),
-        1,
-        "`entry` 指针字段行逐字不变（doc-only 换段）"
-    );
-}
-
-/// 边界（AC-8）：换段只在 doc 注释内——`ArchiApiRef` 的四个字段行与 `ApiStatus`
-/// 的两个变体行逐字不变（形状面零改动），且 `dto.rs` 内 `archi_api_dir` /
-/// `archi_api_rel_dir` 零命中（不保留改指别名）。
-#[test]
-fn dto_doc换段不触字段面() {
-    let source = include_str!("dto.rs");
-
-    let block_start = source
-        .find("pub struct ArchiApiRef {")
-        .expect("`ArchiApiRef` 在案");
-    let block = &source[block_start..];
-    let block_end = block.find("\n}").expect("结构体块应以独立 `}` 行收尾");
-    let fields: Vec<&str> = block[..block_end]
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with("pub ") && !line.starts_with("pub struct "))
-        .collect();
-    assert_eq!(
-        fields,
-        vec![
-            "pub status: ApiStatus,",
-            "pub contract_path: Option<String>,",
-            "pub schema_path: Option<String>,",
-            "pub generated_path: Option<String>,",
-        ],
-        "`ArchiApiRef` 字段名与声明序逐字不变：{fields:?}"
-    );
-
-    let enum_start = source
-        .find("pub enum ApiStatus {")
-        .expect("`ApiStatus` 在案");
-    let enum_block = &source[enum_start..];
-    let enum_end = enum_block.find("\n}").expect("枚举块应以独立 `}` 行收尾");
-    let variants: Vec<&str> = enum_block[..enum_end]
-        .lines()
-        .map(str::trim)
-        .filter(|line| *line == "Declared," || *line == "None,")
-        .collect();
-    assert_eq!(
-        variants,
-        vec!["Declared,", "None,"],
-        "`ApiStatus` 变体与声明序逐字不变：{variants:?}"
-    );
-
-    for removed in ["archi_api_dir", "archi_api_rel_dir"] {
-        assert_eq!(
-            source.matches(removed).count(),
-            0,
-            "`dto.rs` 内 `{removed}` 零命中（不保留改指别名）"
-        );
     }
 }
 
@@ -3019,11 +1987,11 @@ fn search_异常与键名() {
 }
 
 /// 模型元素夹具（`doc` 原文直传，其余字段取稳定缺省）。
-fn model_element(fqn: &str, api: ApiStatus, doc: Option<&str>) -> crate::model::Element {
+fn model_element(fqn: &str, api: Option<&str>, doc: Option<&str>) -> crate::model::Element {
     crate::model::Element {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api,
+        api: api.map(str::to_owned),
         entry: None,
         path: vec!["./src/x/".to_owned()],
         doc: doc.map(str::to_owned),
@@ -3039,9 +2007,9 @@ fn model_element(fqn: &str, api: ApiStatus, doc: Option<&str>) -> crate::model::
 #[test]
 fn to_element_doc原文拷贝且不清零() {
     for (api, doc) in [
-        (ApiStatus::None, Some("./src/auth/README.md")),
-        (ApiStatus::None, None),
-        (ApiStatus::Declared, Some("./src/billing/README.md")),
+        (Some("none"), Some("./src/auth/README.md")),
+        (Some("none"), None),
+        (None, Some("./src/billing/README.md")),
     ] {
         let element = model_element("App.Auth", api, doc);
         let projected = crate::dto::to_element(&element);
@@ -3050,7 +2018,7 @@ fn to_element_doc原文拷贝且不清零() {
             doc,
             "doc 逐字拷贝（零归一零清零）：{api:?} / {doc:?}"
         );
-        assert_eq!(projected.api, api, "`api` 逐值拷贝");
+        assert_eq!(projected.api, element.api, "`api` 逐值拷贝");
     }
 }
 
@@ -3068,7 +2036,7 @@ fn to_element_doc字段面形态() {
         );
     }
 
-    let element = model_element("App", ApiStatus::Declared, None);
+    let element = model_element("App", None, None);
     let value = serde_json::to_value(crate::dto::to_element(&element)).expect("序列化成功");
     let keys: Vec<&str> = value
         .as_object()
@@ -3092,7 +2060,7 @@ fn to_element_doc边界值逐字保留() {
     let long = format!("guides/{}.md", "a".repeat(1200));
     let values = vec![String::new(), long, "guides/行1\n行2🚀.md".to_owned()];
     for raw in values {
-        let element = model_element("App.Auth", ApiStatus::None, Some(raw.as_str()));
+        let element = model_element("App.Auth", Some("none"), Some(raw.as_str()));
         let first = crate::dto::to_element(&element);
         let second = crate::dto::to_element(&element);
         assert_eq!(first.doc.as_deref(), Some(raw.as_str()), "doc 逐字保留");
@@ -3445,7 +2413,7 @@ fn module_detail的resolved_entry两类不可用与装载期停摆() {
     // 详情面报结构诊断，`resolvedEntry` 不承载这三类
     for (label, temp) in [
         ("invalidValue", &malformed),
-        ("entryOutsidePath", &outside),
+        ("outsidePath", &outside),
         ("duplicatePath", &duplicated),
     ] {
         let error =
@@ -4126,468 +3094,9 @@ fn 异常面零响应体() {
     );
 }
 
-/// 边界：`fileHash` 追加在 `resolvedEntry` 之后（声明序末位）；检索条目
-/// （`ArchiElementBrief`）不带该字段。
-#[test]
-fn 新字段追加表尾且薄面不带() {
-    let source = include_str!("dto.rs");
-    let resolved = source
-        .find("pub resolved_entry")
-        .expect("`resolved_entry` 字段在场");
-    let file_hash = source.find("pub file_hash").expect("`file_hash` 字段在场");
-    assert!(
-        resolved < file_hash,
-        "`file_hash` 声明在 `resolved_entry` 之后（表尾追加）"
-    );
-    assert_eq!(
-        source.matches("pub file_hash").count(),
-        1,
-        "`file_hash` 恰一处声明（检索条目零扩宽）"
-    );
-
-    let temp = healthy_dir("detail-file-hash-brief");
-    let brief = briefs_of(temp.root(), "auth")
-        .into_iter()
-        .find(|brief| brief.fqn == "App.Auth")
-        .expect("薄条目含 `App.Auth`");
-    let keys: Vec<String> = serde_json::to_value(&brief)
-        .expect("序列化成功")
-        .as_object()
-        .expect("对象")
-        .keys()
-        .cloned()
-        .collect();
-    assert!(
-        !keys.iter().any(|key| key == "fileHash"),
-        "检索条目不带 `fileHash`：{keys:?}"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// 三资产（`assets`）与读法（`reading`）：三段 present 各自独立
-// ---------------------------------------------------------------------------
-
-/// 三资产夹具根：单元素 `App.Auth`，`path` 非空（故入口候选在盘与否可独立控制）。
-fn asset_dir(tag: &str) -> TempDir {
-    let temp = TempDir::new(tag);
-    temp.write_model(
-        "01-assets.toml",
-        concat!(
-            "[element.\"App\"]\n",
-            "kind = \"package\"\n",
-            "\n",
-            "[element.\"App.Auth\"]\n",
-            "kind = \"module\"\n",
-            "path = [\"src/auth/\"]\n",
-        ),
-    );
-    temp.write("src/auth/src/lib.rs", "pub fn f() {}\n");
-    temp
-}
-
-/// 落接口定义（空留白形态 + 给定 `$defs` / `properties` 片段）。
-fn write_interface(temp: &TempDir, fqn: &str, defs: &str, properties: &str) {
-    let path = paths::schema_path(temp.root(), fqn).expect("合法 FQN");
-    let relative = path
-        .strip_prefix(temp.root())
-        .expect("相对路径")
-        .to_string_lossy()
-        .replace('\\', "/");
-    temp.write(
-        &relative,
-        &format!(
-            "{{\"$id\": \"{fqn}.schema.json\", \"title\": \"{fqn}\", \"$defs\": {{{defs}}}, \"properties\": {{{properties}}}}}\n"
-        ),
-    );
-}
-
-/// 落文档（`<叶段>.md`，只写理由 + 若干 `##` 段名）。
-fn write_doc_asset(temp: &TempDir, fqn: &str, body: &str) {
-    let path = paths::contract_path(temp.root(), fqn).expect("合法 FQN");
-    let relative = path
-        .strip_prefix(temp.root())
-        .expect("相对路径")
-        .to_string_lossy()
-        .replace('\\', "/");
-    temp.write(&relative, body);
-}
-
-/// 异常 / 边界（AC-6 三态）：两份资产都不在盘 ⇒ `interface.present = false` 且三数组空、
-/// `bytes = 0`、`abstract` 指「接口未写」；`doc.present = false` 且 `headings` / `bytes` /
-/// `lines` 全 0；`topology` 恒在（模型事实，零额外读盘）；`reading` 是静态常量非空。
-#[test]
-fn 三资产皆缺() {
-    let temp = asset_dir("assets-none");
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-
-    assert!(!detail.assets.interface.present, "接口不在盘");
-    assert_eq!(detail.assets.interface.bytes, 0, "不在盘 ⇒ 零字节");
-    assert!(
-        detail.assets.interface.ops.is_empty()
-            && detail.assets.interface.types.is_empty()
-            && detail.assets.interface.reexports.is_empty(),
-        "不在盘 ⇒ 三数组空"
-    );
-    assert!(
-        detail.assets.interface.abstract_note.contains("接口未写"),
-        "一句话判读指向「接口未写」：{}",
-        detail.assets.interface.abstract_note
-    );
-    assert!(
-        detail.assets.interface.path.is_some(),
-        "路径仍给出（派生成功与否 ≠ 在盘与否）"
-    );
-
-    assert!(!detail.assets.doc.present, "文档不在盘");
-    assert_eq!(detail.assets.doc.bytes, 0);
-    assert_eq!(detail.assets.doc.lines, 0);
-    assert!(detail.assets.doc.headings.is_empty(), "不在盘 ⇒ 零段名");
-
-    assert_eq!(detail.assets.topology.out, 0, "零出边");
-    assert_eq!(detail.assets.topology.in_degree, 0, "零入边");
-    assert!(
-        detail.assets.topology.file.ends_with("01-assets.toml"),
-        "拓扑取模型声明文件：{}",
-        detail.assets.topology.file
-    );
-    assert!(!detail.reading.is_empty(), "读法是静态常量非空");
-}
-
-/// 正向（AC-6 三态 · 只有接口）：接口在盘 ⇒ `present = true`、`bytes > 0`、键名三数组逐项
-/// 落位、`abstract` 按六形态取「既有操作也有类型」；文档段 `present = false` 且零段名
-/// （缺一份不影响另一份）。
-#[test]
-fn 只有接口文件() {
-    let temp = asset_dir("assets-interface-only");
-    write_interface(
-        &temp,
-        "App.Auth",
-        "\"Local\": {\"type\": \"object\", \"properties\": {}}",
-        "\"run\": {\"x-function\": {\"params\": [], \"returns\": {\"type\": \"string\"}}}, \"Local\": {\"$ref\": \"#/$defs/Local\"}",
-    );
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let interface = &detail.assets.interface;
-
-    assert!(interface.present, "接口在盘");
-    assert!(interface.bytes > 0, "字节数照实");
-    assert_eq!(interface.ops, vec!["run".to_owned()], "op 键落位");
-    assert_eq!(interface.types, vec!["Local".to_owned()], "类型键落位");
-    assert!(interface.reexports.is_empty(), "零透传键");
-    assert_eq!(
-        interface.abstract_note, "既有操作也有类型",
-        "六形态之一：{}",
-        interface.abstract_note
-    );
-
-    assert!(!detail.assets.doc.present, "文档仍不在盘（两段独立）");
-    assert!(detail.assets.doc.headings.is_empty());
-}
-
-/// 正向（AC-6 三态 · 只有文档）：文档在盘 ⇒ `present = true`、`headings` 按文件序取
-/// `## ` 级段名、`lines` 行数照实；接口段 `present = false`、`abstract` 仍是「接口未写」。
-#[test]
-fn 只有文档() {
-    let temp = asset_dir("assets-doc-only");
-    write_doc_asset(
-        &temp,
-        "App.Auth",
-        "# App.Auth\n\n## 职能\n\n认证域。\n\n## 不变量\n\n令牌不过期。\n",
-    );
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-
-    assert!(detail.assets.doc.present, "文档在盘");
-    assert_eq!(
-        detail.assets.doc.headings,
-        vec!["职能".to_owned(), "不变量".to_owned()],
-        "段名按文件序"
-    );
-    assert_eq!(detail.assets.doc.lines, 9, "行数照实（含空行与标题行）");
-    assert!(!detail.assets.interface.present, "接口仍不在盘（两段独立）");
-    assert!(
-        detail.assets.interface.abstract_note.contains("接口未写"),
-        "接口段判读不因文档在盘而变"
-    );
-}
-
-/// 边界（AC-6 反例）：接口文件在盘但坏文本 ⇒ **不 `Err`**（导航面不可停摆）：`present =
-/// true`、`bytes` 照实、三数组空、`abstract` 指向 `archi_check` 的 `apiWarnings`。
-#[test]
-fn 坏接口文件不阻导航() {
-    let temp = asset_dir("assets-bad-interface");
-    write_interface(&temp, "App.Auth", "not-an-object", "");
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("坏接口文件不致 Err");
-    assert!(detail.assets.interface.present, "仍在盘");
-    assert!(detail.assets.interface.bytes > 0, "字节数照实");
-    assert!(detail.assets.interface.ops.is_empty(), "坏文件 ⇒ 三数组空");
-    assert!(
-        detail.assets.interface.abstract_note.contains("不可解析")
-            && detail.assets.interface.abstract_note.contains("check"),
-        "判读指路自查：{}",
-        detail.assets.interface.abstract_note
-    );
-}
-
-/// 边界（AC-6 六形态）：同一份接口文件按键面取六种判读——留白（两空）/ 只有操作 /
-/// 只有类型 / 两者都有 / 含透传。
-#[test]
-fn 接口判读六形态() {
-    let cases: [(&str, &str, &str, &str); 5] = [
-        ("留白", "", "", "留白"),
-        ("只有操作", "", "\"run\": {\"x-function\": {\"params\": []}}", "只有操作"),
-        ("只有类型", "\"Local\": {\"type\": \"object\"}", "\"Local\": {\"$ref\": \"#/$defs/Local\"}", "只有类型"),
-        (
-            "两者都有",
-            "\"Local\": {\"type\": \"object\"}",
-            "\"run\": {\"x-function\": {\"params\": []}}, \"Local\": {\"$ref\": \"#/$defs/Local\"}",
-            "既有操作也有类型",
-        ),
-        (
-            "含透传",
-            "\"Local\": {\"type\": \"object\"}, \"Up\": {\"$ref\": \"../App/App.Other.schema.json#/$defs/Up\"}",
-            "\"run\": {\"x-function\": {\"params\": []}}, \"Local\": {\"$ref\": \"#/$defs/Local\"}, \"Up\": {\"$ref\": \"#/$defs/Up\"}",
-            "含透传",
-        ),
-    ];
-    for (label, defs, properties, expected) in cases {
-        let temp = asset_dir(&format!("assets-shape-{}", label.len()));
-        write_interface(&temp, "App.Auth", defs, properties);
-        let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-        assert!(
-            detail.assets.interface.abstract_note.contains(expected),
-            "{label} 的判读应含 `{expected}`：{}",
-            detail.assets.interface.abstract_note
-        );
-    }
-}
-
-/// 正向（AC-6 四态）：三段 `present` 各自独立——两者都在盘 ⇒ `interface.present` 与
-/// `doc.present` 双 `true`、`topology.present` 恒 `true`（元素必在模型里）；任一缺失只落
-/// 自己那一段，另一段读数逐字不变。
-#[test]
-fn 三段present互不牵连() {
-    let temp = asset_dir("assets-both");
-    write_interface(
-        &temp,
-        "App.Auth",
-        "\"Local\": {\"type\": \"object\", \"properties\": {}}",
-        "\"Local\": {\"$ref\": \"#/$defs/Local\"}",
-    );
-    write_doc_asset(&temp, "App.Auth", "# App.Auth\n\n## 职能\n\n认证域。\n");
-    let both = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    assert!(both.assets.interface.present, "接口在盘 ⇒ 该段 present");
-    assert!(both.assets.doc.present, "文档在盘 ⇒ 该段 present");
-    assert!(
-        !both.assets.topology.file.is_empty(),
-        "拓扑恒在（模型事实，三态共用同一份声明位置）"
-    );
-
-    // 抽掉文档 ⇒ 只落文档段（接口段读数逐字不变）
-    let doc_path = paths::contract_path(temp.root(), "App.Auth").expect("合法 FQN");
-    fs::remove_file(&doc_path).expect("删文档失败");
-    let interface_only = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    assert!(!interface_only.assets.doc.present, "文档缺席 ⇒ 该段 absent");
-    assert_eq!(
-        interface_only.assets.interface, both.assets.interface,
-        "接口段读数与文档在盘与否无关"
-    );
-
-    // 抽掉接口 ⇒ 反向
-    let interface_path = paths::schema_path(temp.root(), "App.Auth").expect("合法 FQN");
-    fs::remove_file(&interface_path).expect("删接口失败");
-    let neither = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    assert!(
-        !neither.assets.interface.present,
-        "两份皆缺 ⇒ 接口段 absent"
-    );
-    assert!(!neither.assets.doc.present, "两份皆缺 ⇒ 文档段 absent");
-    assert_eq!(
-        neither.assets.topology.file, both.assets.topology.file,
-        "拓扑面零牵连（两份资产在盘与否不改声明位置）"
-    );
-}
-
-/// 边界（读法是静态常量）：`reading` 令零变量插值——同元素两次调用逐字相等、不同元素
-/// 逐字相等；语义含「read」整读与「不必整读」两面，并给「已足够」的判断句。
-#[test]
-fn 静态指引零插值() {
-    let temp = asset_dir("reading-static");
-    let first = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let again = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let container = dto::module_detail(temp.root(), "App").expect("Ok");
-
-    assert_eq!(first.reading, again.reading, "同元素两次调用逐字相等");
-    assert_eq!(
-        first.reading, container.reading,
-        "不同元素（模块 vs 容器包）逐字相等（零 FQN / 路径 / 度数插值）"
-    );
-    for needle in ["已足够", "`read`", "整读", "不必整读"] {
-        assert!(
-            first.reading.contains(needle),
-            "读法含 `{needle}`：{}",
-            first.reading
-        );
-    }
-}
-
 // ---------------------------------------------------------------------------
 // assets.interface 的三数组二分（C5 / AC3）：`$ref` + 注记归 `reexports`
 // ---------------------------------------------------------------------------
-
-/// 正向（AC3）：`$ref` + `description` 的条目 ⇒ `types` 零、`reexports` 含它，`abstract` 报
-/// 透传（本模块无本地定义）。
-#[test]
-fn 接口资产透传条目带注记归reexports() {
-    let temp = asset_dir("assets-reexport-annotated");
-    write_interface(
-        &temp,
-        "App.Auth",
-        r##""Up": {"$ref": "../App/App.Other.schema.json#/$defs/Up", "description": "跨元素透传"}"##,
-        "",
-    );
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let interface = &detail.assets.interface;
-    assert!(
-        interface.types.is_empty(),
-        "注记 + `$ref` MUST NOT 掉进 `types`：{:?}",
-        interface.types
-    );
-    assert_eq!(
-        interface.reexports,
-        vec!["Up".to_owned()],
-        "透传条目归 `reexports`：{:?}",
-        interface.reexports
-    );
-    assert!(
-        interface.abstract_note.contains("含透传"),
-        "判读报透传（本模块无本地定义）：{}",
-        interface.abstract_note
-    );
-}
-
-/// 正常（AC3 五注记逐个）：五注记分别与 `$ref` 并存 ⇒ 仍归 `reexports`（注记不改变分类）。
-#[test]
-fn 接口资产五注记逐个仍归reexports() {
-    for (key, value) in [
-        ("description", "\"透传说明\""),
-        ("$comment", "\"写者注\""),
-        ("title", "\"Up\""),
-        ("examples", "[{\"input\": \"x\"}]"),
-        ("x-common", "{\"note\": \"自由注记\"}"),
-    ] {
-        let temp = asset_dir(&format!("assets-annotation-{}", key.len()));
-        let defs = format!(
-            r##""Up": {{"$ref": "../App/App.Other.schema.json#/$defs/Up", "{key}": {value}}}"##
-        );
-        write_interface(&temp, "App.Auth", &defs, "");
-        let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-        let interface = &detail.assets.interface;
-        assert!(
-            interface.types.is_empty() && interface.reexports == vec!["Up".to_owned()],
-            "`$ref` + `{key}` ⇒ 仍归 `reexports`：types={:?} reexports={:?}",
-            interface.types,
-            interface.reexports
-        );
-    }
-}
-
-/// 边界（AC3 / D-9 既有口径）：纯 `$ref` 条目与本地定义的分流逐字不变；坏 JSON 不 `Err`
-/// （接口面退「不可解析」，导航面零阻断）。
-#[test]
-fn 接口资产既有语料零回归() {
-    let temp = asset_dir("assets-existing-split");
-    write_interface(
-        &temp,
-        "App.Auth",
-        r##""Local": {"type": "object", "properties": {}}, "Up": {"$ref": "../App/App.Other.schema.json#/$defs/Up"}"##,
-        r##""run": {"x-function": {"params": []}}"##,
-    );
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let interface = &detail.assets.interface;
-    assert_eq!(interface.ops, vec!["run".to_owned()], "op 面逐字不变");
-    assert_eq!(
-        interface.types,
-        vec!["Local".to_owned()],
-        "本地定义归 `types`：{:?}",
-        interface.types
-    );
-    assert_eq!(
-        interface.reexports,
-        vec!["Up".to_owned()],
-        "纯 `$ref` 归 `reexports`：{:?}",
-        interface.reexports
-    );
-
-    let broken = asset_dir("assets-broken-json");
-    write_interface(&broken, "App.Auth", "not-an-object", "");
-    let detail = dto::module_detail(broken.root(), "App.Auth").expect("坏 JSON 不 Err");
-    assert!(
-        detail.assets.interface.present,
-        "文件在盘 ⇒ present 为真（判读只报不可解析）"
-    );
-    assert!(
-        detail.assets.interface.abstract_note.contains("不可解析"),
-        "坏 JSON 退「不可解析」：{}",
-        detail.assets.interface.abstract_note
-    );
-}
-
-/// 边界（AC3 空面与退化）：`$defs` 空 / 缺席 / 条目为标量或数组 ⇒ 三数组面按判据落位、
-/// `abstract` 四形态与字段形状逐字不变（本模块零本地定义 ⇒ 标量 / 数组条目归 `types`）。
-#[test]
-fn 接口资产空面与退化() {
-    let cases: [(&str, &str, &str, &str); 4] = [
-        ("空 defs", "", "", "留白"),
-        ("标量条目", r#""Scalar": "x""#, "", "只有类型"),
-        ("数组条目", r#""List": [1, 2]"#, "", "只有类型"),
-        (
-            "标量加操作",
-            r#""Scalar": "x""#,
-            r##""run": {"x-function": {"params": []}}"##,
-            "既有操作也有类型",
-        ),
-    ];
-    for (label, defs, properties, expected) in cases {
-        let temp = asset_dir(&format!("assets-degenerate-{}", label.len()));
-        write_interface(&temp, "App.Auth", defs, properties);
-        let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-        let interface = &detail.assets.interface;
-        assert!(
-            interface.abstract_note.contains(expected),
-            "{label} 的判读应含 `{expected}`：{}",
-            interface.abstract_note
-        );
-        assert!(
-            interface.reexports.is_empty(),
-            "{label} 无透传条目：{:?}",
-            interface.reexports
-        );
-    }
-
-    // `$defs` 缺席的接口定义（只有操作）：仍是「只有操作」判读，三数组面零 panic
-    let temp = asset_dir("assets-no-defs");
-    let path = paths::schema_path(temp.root(), "App.Auth").expect("合法 FQN");
-    let relative = path
-        .strip_prefix(temp.root())
-        .expect("相对路径")
-        .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/");
-    temp.write(
-        &relative,
-        r#"{"$id": "App.Auth.schema.json", "title": "App.Auth", "properties": {"run": {"x-function": {"params": []}}}}
-"#,
-    );
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("缺 $defs 不 Err");
-    assert!(
-        detail.assets.interface.types.is_empty() && detail.assets.interface.reexports.is_empty(),
-        "缺 `$defs` ⇒ 两侧皆空：{:?}",
-        detail.assets.interface.types
-    );
-    assert!(
-        detail.assets.interface.abstract_note.contains("只有操作"),
-        "缺 `$defs` 的判读：{}",
-        detail.assets.interface.abstract_note
-    );
-}
 
 // ---------------------------------------------------------------------------
 // `EntryAbsence`（投影三态的 absence 面）与 `EntryVia` 退役
@@ -4735,145 +3244,10 @@ fn 文件树标记ambiguous零命中() {
     );
 }
 
-/// 异常（三面对拍）：`DiagnosticKind::ALL` 长度 == `as_str` 词集长度 == serde 线形词集
-/// 长度（11）；末两位恰 `entryOutsidePath` / `duplicatePath`。
+/// 异常（反向锚）：接口资产四数组只经**协议声明集**一次——`dto.rs` 的 `interface_asset`
+/// 体内零第二份形状 / 分类判定（旧 schema 的 `x-class` / `oneOf` 与 `categories` 都不在）。
 #[test]
-fn 诊断词表三面对拍十一值() {
-    let from_all: Vec<&str> = DiagnosticKind::ALL
-        .iter()
-        .map(|kind| kind.as_str())
-        .collect();
-    let from_serde: Vec<String> = DiagnosticKind::ALL
-        .iter()
-        .map(|kind| {
-            serde_json::to_value(kind)
-                .expect("序列化成功")
-                .as_str()
-                .expect("线值为字符串")
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(from_all.len(), 11);
-    assert_eq!(from_all, from_serde, "as_str 与 serde 线形逐位相等");
-    let dedup: std::collections::BTreeSet<&str> = from_all.iter().copied().collect();
-    assert_eq!(dedup.len(), 11, "十一词互异（去重后长度不变）");
-    assert_eq!(
-        from_all[9..].to_vec(),
-        vec!["entryOutsidePath", "duplicatePath"],
-        "末两位为装载期停摆两诊断（前九值序不变）"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// `ArchiInterfaceAsset.categories`（能力搬位后的形状分布）
-// ---------------------------------------------------------------------------
-
-/// 正向（八键分布与 `def_shape` 同源）：一份 `$defs` 含透传 / 类 / 封闭枚举 / 变体 /
-/// 标量 / 具名数组 / 具名字典 / 对象八形态各一 ⇒ `categories` 逐键计 1，键序字典序。
-#[test]
-fn 接口形状分布八键同源() {
-    let temp = asset_dir("assets-categories");
-    let defs = concat!(
-        "\"Reexport\": {\"$ref\": \"../App/App.Other.schema.json#/$defs/Up\"},",
-        "\"Klass\": {\"type\": \"object\", \"x-class\": true},",
-        "\"Color\": {\"oneOf\": [{\"type\": \"string\", \"const\": \"red\"}, {\"type\": \"string\", \"const\": \"blue\"}]},",
-        "\"Either\": {\"oneOf\": [{\"type\": \"object\", \"properties\": {}}, {\"type\": \"string\", \"const\": \"x\"}]},",
-        "\"Count\": {\"type\": \"integer\"},",
-        "\"Tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}},",
-        "\"Labels\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"string\"}},",
-        "\"Plain\": {\"type\": \"object\", \"properties\": {}}"
-    );
-    write_interface(&temp, "App.Auth", defs, "");
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let categories = &detail.assets.interface.categories;
-    let expected: std::collections::BTreeMap<String, usize> = [
-        ("array", 1usize),
-        ("class", 1),
-        ("enum", 1),
-        ("map", 1),
-        ("object", 1),
-        ("reexport", 1),
-        ("scalar", 1),
-        ("variant", 1),
-    ]
-    .into_iter()
-    .map(|(key, count)| (key.to_owned(), count))
-    .collect();
-    assert_eq!(
-        categories, &expected,
-        "八键各一（键序字典序，与 `def_shape` 同源）"
-    );
-    assert_eq!(
-        detail.assets.interface.reexports,
-        vec!["Reexport".to_owned()],
-        "同一趟遍历的 `reexports` 列不因新列而变"
-    );
-    assert_eq!(
-        detail.assets.interface.types.len(),
-        7,
-        "`types` 列仍记其余七条（三列各自记账、互不吞并）"
-    );
-}
-
-/// 正向（class 分组键）：顶层内联 x-class 与 `$defs` x-class 两处都进 `classes`
-/// （去重；`$defs` x-class 仍留在 `types` 里，三列各自记账）；非 class 不进。
-#[test]
-fn 接口资产classes列收两处x_class条目() {
-    let temp = asset_dir("assets-classes");
-    let defs = "\"Klass\": {\"type\": \"object\", \"x-class\": true, \"properties\": {}}, \
-                \"Plain\": {\"type\": \"object\", \"properties\": {}}";
-    let properties = "\"Top\": {\"type\": \"object\", \"x-class\": true, \"properties\": {}}, \
-                      \"run\": {\"x-function\": {\"params\": []}}";
-    write_interface(&temp, "App.Auth", defs, properties);
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let interface = &detail.assets.interface;
-    assert_eq!(
-        interface.classes,
-        vec!["Top".to_owned(), "Klass".to_owned()],
-        "顶层内联与 `$defs` 两处 class 都入列（声明序）"
-    );
-    assert_eq!(interface.ops, vec!["run".to_owned()], "op 列不吞 class");
-    assert_eq!(
-        interface.types,
-        vec!["Klass".to_owned(), "Plain".to_owned()],
-        "`types` 语义不变（仍含 `$defs` x-class）"
-    );
-}
-
-/// 边界（缺省形态四路）：`present = false` / 读失败不可判 / JSON 坏 / 无 `$defs` ⇒
-/// `categories` 空表，其余列逐条不变。
-#[test]
-fn 接口形状分布缺省为空表() {
-    let absent = asset_dir("assets-categories-absent");
-    let detail = dto::module_detail(absent.root(), "App.Auth").expect("Ok");
-    assert!(!detail.assets.interface.present);
-    assert!(
-        detail.assets.interface.categories.is_empty(),
-        "接口不在盘 ⇒ 空表"
-    );
-
-    let empty_defs = asset_dir("assets-categories-empty-defs");
-    write_interface(&empty_defs, "App.Auth", "", "");
-    let detail = dto::module_detail(empty_defs.root(), "App.Auth").expect("Ok");
-    assert!(detail.assets.interface.present);
-    assert!(
-        detail.assets.interface.categories.is_empty(),
-        "无 `$defs` ⇒ 空表"
-    );
-
-    let broken = asset_dir("assets-categories-broken");
-    write_interface(&broken, "App.Auth", "not-an-object", "");
-    let detail = dto::module_detail(broken.root(), "App.Auth").expect("坏 JSON 不致 Err");
-    assert!(
-        detail.assets.interface.categories.is_empty(),
-        "坏 JSON ⇒ 空表（导航面不停摆）"
-    );
-}
-
-/// 异常（反向锚）：计数只经 `def_shape` 一次——`dto.rs` 的 `interface_asset` 体内零第二份
-/// 形状判定（`x-class` / `oneOf` 一类判据不在该函数体内）。
-#[test]
-fn 形状分布只经def_shape一次() {
+fn 形状分布只经protocol一次() {
     let source = include_str!("dto.rs");
     let start = source
         .find("fn interface_asset(")
@@ -4881,15 +3255,16 @@ fn 形状分布只经def_shape一次() {
     let rest = &source[start..];
     let end = rest.find("\n}\n").map_or(rest.len(), |index| index + 1);
     let body = &rest[..end];
-    for forbidden in ["x-class", "oneOf", "anyOf", "is_closed_enum"] {
+    for forbidden in ["x-class", "oneOf", "anyOf", "categories", "$defs"] {
         assert!(
             !body.contains(forbidden),
-            "`interface_asset` 不得自写形状判据 {forbidden:?}"
+            "`interface_asset` 不得自写形状 / 分类判据 {forbidden:?}"
         );
     }
     assert!(
-        body.contains("crate::api::def_shape("),
-        "形状分布经 `def_shape` 单点"
+        body.contains("crate::api::extract::rust::extract_protocol(")
+            && body.contains("crate::api::extract::ts::extract_protocol("),
+        "四数组来源经协议声明集单点（`extract_protocol`）"
     );
 }
 
@@ -5227,190 +3602,6 @@ fn 元素种类两条path判据单点() {
     );
 }
 
-/// 回归：**代码面** `include_str!("dto.rs")` 零 `fn module_overview`（薄概览入口已删），
-/// 薄条目三件（`ArchiElementBrief` / `to_brief` / `has_path` 字段）仍在——`archi_search`
-/// 是它们的唯一产品消费者。
-#[test]
-fn 薄概览入口删除而薄条目保留() {
-    let source = include_str!("dto.rs");
-    assert_eq!(
-        source.matches("fn module_overview").count(),
-        0,
-        "薄概览入口已随消费者删除"
-    );
-    for needle in [
-        "pub struct ArchiElementBrief",
-        "fn to_brief(element: &Element) -> ArchiElementBrief",
-        "pub has_path: bool",
-    ] {
-        assert!(source.contains(needle), "薄条目三件保留：{needle}");
-    }
-
-    let temp = healthy_dir("brief-consumer");
-    let briefs = briefs_of(temp.root(), "App");
-    assert!(!briefs.is_empty(), "`search` 仍给出薄条目（同一消费者）");
-    assert!(
-        briefs.iter().any(|brief| !brief.has_path),
-        "has_path 字段仍逐条投影"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// 接口面一跳再导出别名（`reexportedAs`）与 op 收集扩面（DD11 / AC-6 / AC-8）
-// ---------------------------------------------------------------------------
-
-/// 祖先再导出夹具根：`App.Core.Orchestration` 的接口定义里 `properties.ask_validate`
-/// 指向子元素 `App.Core.Orchestration.Ask` 的 op `validate`。
-fn reexport_dir(tag: &str) -> TempDir {
-    let temp = TempDir::new(tag);
-    temp.write_model(
-        "01-reexport.toml",
-        concat!(
-            "[element.\"App\"]\n",
-            "kind = \"package\"\n",
-            "\n",
-            "[element.\"App.Core\"]\n",
-            "kind = \"package\"\n",
-            "\n",
-            "[element.\"App.Core.Orchestration\"]\n",
-            "kind = \"module\"\n",
-            "path = [\"src/orchestration/\"]\n",
-            "\n",
-            "[element.\"App.Core.Orchestration.Ask\"]\n",
-            "kind = \"module\"\n",
-            "path = [\"src/orchestration/ask/\"]\n",
-        ),
-    );
-    temp.write("src/orchestration/src/lib.rs", "pub fn f() {}\n");
-    temp.write("src/orchestration/ask/src/lib.rs", "pub fn g() {}\n");
-    write_interface(
-        &temp,
-        "App.Core.Orchestration",
-        "",
-        "\"ask_validate\": {\"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\"}",
-    );
-    // 子元素自身的接口定义也在盘：`present = false` 时 `reexportedAs` 按 DD11 恒空数组，
-    // 正例因此必须先让被查询元素的接口文件在盘
-    write_interface(
-        &temp,
-        "App.Core.Orchestration.Ask",
-        "\"AskQuestion\": {\"type\": \"object\", \"properties\": {}}",
-        concat!(
-            "\"validate\": {\"x-function\": {\"params\": [], \"returns\": {\"type\": \"string\"}}}, ",
-            "\"AskQuestion\": {\"$ref\": \"#/$defs/AskQuestion\"}"
-        ),
-    );
-    temp
-}
-
-/// 正向（AC-6 / AC-8）：`ops` 收集口径扩到「带 `x-function` 的键 ∨ op reexport 键」——
-/// 两类键同列，`classes` / `types` / `reexports` / `categories` 逐字不变。
-#[test]
-fn 接口资产ops收集含op_reexport键() {
-    let temp = asset_dir("assets-ops-reexport");
-    write_interface(
-        &temp,
-        "App.Auth",
-        "\"Local\": {\"type\": \"object\", \"properties\": {}}",
-        concat!(
-            "\"parse\": {\"x-function\": {\"params\": []}}, ",
-            "\"ask_validate\": {\"$ref\": \"./Orchestration/Ask.schema.json#/properties/validate\"}, ",
-            "\"Local\": {\"$ref\": \"#/$defs/Local\"}"
-        ),
-    );
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let interface = &detail.assets.interface;
-    assert!(
-        interface.ops.contains(&"parse".to_owned())
-            && interface.ops.contains(&"ask_validate".to_owned()),
-        "op reexport 键与 `x-function` 键同列进 `ops`：{:?}",
-        interface.ops
-    );
-    assert_eq!(
-        interface.types,
-        vec!["Local".to_owned()],
-        "`types` 只认 `$defs` 键（逐字不变）"
-    );
-    assert!(interface.classes.is_empty(), "`classes` 逐字不变");
-    assert!(interface.reexports.is_empty(), "`reexports` 逐字不变");
-    assert_eq!(
-        interface.categories.get("object"),
-        Some(&1),
-        "`categories` 形状分布逐字不变：{:?}",
-        interface.categories
-    );
-    assert!(
-        interface.abstract_note.contains("操作"),
-        "判读把 op reexport 键计入操作面：{}",
-        interface.abstract_note
-    );
-}
-
-/// 正向（AC-6）：`reexported_as` 经 `reexport_aliases_of` 按父链一跳填充——子元素
-/// `App.Core.Orchestration.Ask` 的详情带出祖先 `App.Core.Orchestration` 的别名。
-#[test]
-fn 接口资产reexported_as经父链填充() {
-    let temp = reexport_dir("reexport-fill");
-    let detail = dto::module_detail(temp.root(), "App.Core.Orchestration.Ask").expect("Ok");
-    assert_eq!(
-        detail.assets.interface.reexported_as,
-        vec![crate::dto::ArchiReexportAlias {
-            name: "validate".to_owned(),
-            element: "App.Core.Orchestration".to_owned(),
-            alias: "ask_validate".to_owned(),
-        }],
-        "祖先 op 指针一跳别名进 `reexportedAs`"
-    );
-}
-
-/// 边界（AC-6）：`reexported_as` 空数组四形态——`present = false` / 文件读取失败（坏
-/// UTF-8）/ JSON 坏 / 无别名 ⇒ 空数组（不省略字段、不出 `null`）。
-#[test]
-fn 接口资产reexported_as空数组四形态() {
-    // ① `present = false`（接口文件不在盘）
-    let absent = asset_dir("reexport-absent");
-    let detail = dto::module_detail(absent.root(), "App.Auth").expect("Ok");
-    assert!(!detail.assets.interface.present, "接口不在盘");
-    assert!(
-        detail.assets.interface.reexported_as.is_empty(),
-        "不在盘 ⇒ 空数组"
-    );
-    let value = serde_json::to_value(&detail).expect("序列化成功");
-    assert_eq!(
-        value["assets"]["interface"]["reexportedAs"],
-        json!([]),
-        "字段不省略、不出 `null`"
-    );
-
-    // ② 文件读取失败（非 UTF-8 字节）
-    let unreadable = asset_dir("reexport-unreadable");
-    let path = paths::schema_path(unreadable.root(), "App.Auth").expect("合法 FQN");
-    fs::create_dir_all(path.parent().expect("父目录")).expect("建目录失败");
-    fs::write(&path, [0xffu8, 0xfe, 0x00]).expect("写非法字节失败");
-    let detail = dto::module_detail(unreadable.root(), "App.Auth").expect("读失败不致命");
-    assert!(
-        detail.assets.interface.reexported_as.is_empty(),
-        "读取失败 ⇒ 空数组"
-    );
-
-    // ③ JSON 坏
-    let broken = asset_dir("reexport-broken-json");
-    write_interface(&broken, "App.Auth", "not-an-object", "");
-    let detail = dto::module_detail(broken.root(), "App.Auth").expect("坏 JSON 不致命");
-    assert!(
-        detail.assets.interface.reexported_as.is_empty(),
-        "坏 JSON ⇒ 空数组"
-    );
-
-    // ④ 无别名（祖先自身：无更上层再导出它的名字）
-    let no_alias = reexport_dir("reexport-no-alias");
-    let detail = dto::module_detail(no_alias.root(), "App.Core.Orchestration").expect("Ok");
-    assert!(
-        detail.assets.interface.reexported_as.is_empty(),
-        "无祖先再导出 ⇒ 空数组"
-    );
-}
-
 /// 正向（AC-8）：`ArchiReexportAlias` 形状与线名——三字段 `name` / `element` / `alias`，
 /// serde 往返逐字相等。
 #[test]
@@ -5435,37 +3626,6 @@ fn ArchiReexportAlias形状与线名() {
     let round: crate::dto::ArchiReexportAlias =
         serde_json::from_value(value).expect("反序列化成功");
     assert_eq!(round, alias.clone(), "serde 往返逐字相等");
-}
-
-/// 正向（AC-8）：`module_detail.assets.interface` 十字段按声明序出线（`reexportedAs` 在
-/// `abstract` 之后）。
-#[test]
-fn 接口资产十字段按声明序出线() {
-    let temp = reexport_dir("reexport-ten-fields");
-    let detail = dto::module_detail(temp.root(), "App.Core.Orchestration").expect("Ok");
-    let value = serde_json::to_value(&detail).expect("序列化成功");
-    let keys: Vec<String> = value["assets"]["interface"]
-        .as_object()
-        .expect("接口资产段是对象")
-        .keys()
-        .cloned()
-        .collect();
-    assert_eq!(
-        keys,
-        vec![
-            "path",
-            "present",
-            "bytes",
-            "ops",
-            "classes",
-            "types",
-            "reexports",
-            "categories",
-            "abstract",
-            "reexportedAs"
-        ],
-        "接口资产十字段按声明序出线（`reexportedAs` 收尾在 `abstract` 之后）"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -5796,322 +3956,339 @@ fn topology_asset出入读汇总组数且children仍直接子元素() {
 // 值位内联容器（`ArchiModuleSlice` / `ArchiModuleRollup` / `ArchiRollupEdge`）
 // ---------------------------------------------------------------------------
 
-/// 仓库根（`crates/core/archi` 上溯六层）——契约资产与 `DTO_TYPES` 清单守卫的读盘基准。
-fn repo_root() -> PathBuf {
-    let mut root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for _ in 0..6 {
-        root = root.parent().expect("archi crate 应位于仓库内的六层深处");
-    }
-    root.to_path_buf()
-}
-
-/// 正向（AC-2 / AC-6 · 值位容器）：`ArchiModuleSlice` / `ArchiModuleRollup` /
-/// `ArchiRollupEdge` 是 `#[specta(inline)]` 值位容器——三处标注紧贴字段（线面不具名，
-/// `DTO_TYPES` 零登记）；契约侧三型经 `$defs` + `properties` 具名导出（`apiUndeclared`
-/// 补齐）：宿主 `slice` / `rollup` 与 `edges` 项以 `$ref` 指向三型；线格式 camelCase
-/// 键形显式在场且往返一致。
-#[test]
-fn 值位容器_specta_inline语义与契约具名化() {
-    let source = include_str!("dto.rs");
-    assert_eq!(
-        source.matches("#[specta(inline)]").count(),
-        3,
-        "`#[specta(inline)]` 恰三处（slice / rollup / edges）"
-    );
-    for (label, needle) in [
-        (
-            "ArchiModulePage.slice",
-            "#[specta(inline)]\n    pub slice: ArchiModuleSlice,",
-        ),
-        (
-            "ArchiModulePage.rollup",
-            "#[specta(inline)]\n    pub rollup: ArchiModuleRollup,",
-        ),
-        (
-            "ArchiRollupGroup.edges",
-            "#[specta(inline)]\n    pub edges: Vec<ArchiRollupEdge>,",
-        ),
-    ] {
-        assert_eq!(
-            source.matches(needle).count(),
-            1,
-            "{label} 的 inline 标注紧贴字段声明"
-        );
-    }
-
-    let root = repo_root();
-    let schema_path = foundation::layout::archi_models_dir(&root)
-        .join("Backend")
-        .join("Core")
-        .join("Archi.schema.json");
-    let text = fs::read_to_string(&schema_path)
-        .unwrap_or_else(|error| panic!("读接口定义失败（{}）：{error}", schema_path.display()));
-    let schema: serde_json::Value =
-        serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
-    let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
-    let properties = schema["properties"]
-        .as_object()
-        .expect("`properties` 为对象");
-    for (name, fields) in [
-        ("ArchiModuleSlice", json!(["elements", "relations"])),
-        ("ArchiModuleRollup", json!(["outgoing", "incoming"])),
-        ("ArchiRollupEdge", json!(["from", "to"])),
-    ] {
-        assert!(
-            defs.contains_key(name),
-            "`{name}` 进 `$defs`（值位容器具名导出）"
-        );
-        assert!(
-            properties.contains_key(name),
-            "`{name}` 进 `properties`（类型导出 `$ref`）"
-        );
-        assert_eq!(
-            properties[name]["$ref"],
-            json!(format!("#/$defs/{name}")),
-            "`properties.{name}` 同名导出 `$ref`"
-        );
-        assert_eq!(
-            defs[name]["required"], fields,
-            "`{name}.required` 两键（线格式字段集）"
-        );
-    }
-    assert!(
-        defs.contains_key("ArchiModulePage") && defs.contains_key("ArchiRollupGroup"),
-        "对照臂：两宿主类型在 `$defs` 在册"
-    );
-    let page_properties = defs["ArchiModulePage"]["properties"]
-        .as_object()
-        .expect("`ArchiModulePage.properties` 为对象");
-    assert_eq!(
-        page_properties["slice"]["$ref"],
-        json!("#/$defs/ArchiModuleSlice"),
-        "宿主 `slice` 以 `$ref` 引 `ArchiModuleSlice`"
-    );
-    assert_eq!(
-        page_properties["rollup"]["$ref"],
-        json!("#/$defs/ArchiModuleRollup"),
-        "宿主 `rollup` 以 `$ref` 引 `ArchiModuleRollup`"
-    );
-    let edges = &defs["ArchiRollupGroup"]["properties"]["edges"];
-    assert_eq!(
-        edges["items"]["$ref"],
-        json!("#/$defs/ArchiRollupEdge"),
-        "`edges` 项以 `$ref` 引 `ArchiRollupEdge`"
-    );
-
-    let guard_path = root
-        .join("packages")
-        .join("desktop")
-        .join("src-tauri")
-        .join("src")
-        .join("bindings")
-        .join("mod_test.rs");
-    let guard = fs::read_to_string(&guard_path)
-        .unwrap_or_else(|error| panic!("读清单守卫失败（{}）：{error}", guard_path.display()));
-    let start = guard
-        .find("const DTO_TYPES: &[&str] = &[")
-        .expect("`DTO_TYPES` 清单声明在案");
-    let block = &guard[start..];
-    let block = &block[..block.find("];").expect("`DTO_TYPES` 清单以 `];` 收口")];
-    for name in ["ArchiModuleSlice", "ArchiModuleRollup", "ArchiRollupEdge"] {
-        assert!(!block.contains(name), "`DTO_TYPES` 零登记值位容器 `{name}`");
-    }
-    assert!(
-        block.contains("\"ArchiModulePage\"") && block.contains("\"ArchiRollupGroup\""),
-        "对照臂：两宿主类型在 `DTO_TYPES` 在册"
-    );
-
-    let edge = dto::ArchiRollupEdge {
-        from: "App.Auth".to_owned(),
-        to: "App.Billing".to_owned(),
-    };
-    assert_eq!(
-        serde_json::to_value(&edge).expect("序列化成功"),
-        json!({"from": "App.Auth", "to": "App.Billing"}),
-        "`ArchiRollupEdge` 线格式 `from` / `to` 两键"
-    );
-    assert_eq!(
-        serde_json::from_value::<dto::ArchiRollupEdge>(
-            json!({"from": "App.Auth", "to": "App.Billing"})
-        )
-        .expect("反序列化成功"),
-        edge,
-        "`ArchiRollupEdge` 线格式往返一致"
-    );
-
-    let slice = dto::ArchiModuleSlice {
-        elements: Vec::new(),
-        relations: Vec::new(),
-    };
-    let slice_value = serde_json::to_value(&slice).expect("序列化成功");
-    assert_eq!(
-        keys_of(&slice_value),
-        vec!["elements".to_owned(), "relations".to_owned()],
-        "`ArchiModuleSlice` 线格式两键（空清单显式在场）"
-    );
-    assert_eq!(
-        serde_json::from_value::<dto::ArchiModuleSlice>(slice_value).expect("反序列化成功"),
-        slice,
-        "`ArchiModuleSlice` 线格式往返一致"
-    );
-
-    let rollup = dto::ArchiModuleRollup {
-        outgoing: Vec::new(),
-        incoming: Vec::new(),
-    };
-    let rollup_value = serde_json::to_value(&rollup).expect("序列化成功");
-    assert_eq!(
-        keys_of(&rollup_value),
-        vec!["incoming".to_owned(), "outgoing".to_owned()],
-        "`ArchiModuleRollup` 线格式两键（空数组显式在场）"
-    );
-    assert_eq!(
-        serde_json::from_value::<dto::ArchiModuleRollup>(rollup_value).expect("反序列化成功"),
-        rollup,
-        "`ArchiModuleRollup` 线格式往返一致"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // 具名容器条目与 `ArchiInterfaceAsset.categories` 八形状（AC-7）
 // ---------------------------------------------------------------------------
 
-/// 回归（AC-7 边界）：既有六形状夹具（无 array / map 条目）仍出**恰好六键**——零值键可省
-/// 的既有口径不翻面；`array` / `map` 两键缺席，其余六键各计 1。
-#[test]
-fn 接口形状分布六形状夹具仍六键() {
-    let temp = asset_dir("assets-categories-six");
-    let defs = concat!(
-        "\"Reexport\": {\"$ref\": \"../App/App.Other.schema.json#/$defs/Up\"},",
-        "\"Gate\": {\"type\": \"object\", \"x-class\": true, \"properties\": {}},",
-        "\"Color\": {\"oneOf\": [{\"type\": \"string\", \"const\": \"red\"}, {\"type\": \"string\", \"const\": \"blue\"}]},",
-        "\"Either\": {\"oneOf\": [{\"type\": \"object\", \"properties\": {}}, {\"type\": \"string\", \"const\": \"x\"}]},",
-        "\"Count\": {\"type\": \"integer\"},",
-        "\"Plain\": {\"type\": \"object\", \"properties\": {}}"
-    );
-    write_interface(&temp, "App.Auth", defs, "");
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let categories = &detail.assets.interface.categories;
-    assert_eq!(
-        categories.len(),
-        6,
-        "六形状夹具 ⇒ 恰好六键（零值键可省，六键断言不翻面）：{categories:?}"
-    );
-    assert!(
-        !categories.contains_key("array") && !categories.contains_key("map"),
-        "无容器条目 ⇒ `array` / `map` 两键缺席：{categories:?}"
-    );
-    for key in ["reexport", "class", "enum", "variant", "scalar", "object"] {
-        assert_eq!(
-            categories.get(key),
-            Some(&1),
-            "`{key}` 各计 1：{categories:?}"
-        );
-    }
-}
+// ---------------------------------------------------------------------------
+// 元素 `api` 三态 / `ArchiApiRef` 两字段 / `ArchiApiCheck` 三键（AC-8 换面）
+// ---------------------------------------------------------------------------
 
-/// 正向（AC-7 源码锚）：`dto.rs` 的 `ArchiInterfaceAsset` 类型级 doc 的 `categories` 列举改
-/// 八形状（追加 `array` / `map`，零值键可省）；字段集 / 类型形状零改动
-/// （`categories: BTreeMap<String, usize>`）；`abstract` 的六形态判读零改动。
+/// 正向 / 边界：`ArchiElement.api` 与 `ArchiElementBrief.api` 同为 `Option<String>` 三态
+/// （`None` = 省略由 `entry` 派生 / `"none"` / 路径）；三态序列化逐态可辨、键恒在场；
+/// `ApiStatus` 枚举零命中。
 #[test]
-fn 接口资产doc列举改八形状() {
-    let source = include_str!("dto.rs");
-    let anchor = source
-        .find("pub struct ArchiInterfaceAsset")
-        .expect("`ArchiInterfaceAsset` 在案");
-    let start = source[..anchor]
-        .rfind("\n\n")
-        .map(|index| index + 1)
-        .unwrap_or(0);
-    let doc = &source[start..anchor];
-    for needle in ["`array`", "`map`", "零值键可省"] {
+fn 元素api与薄条目api三态同形() {
+    let states: [Option<&str>; 3] = [None, Some("none"), Some("./src/alpha/index.i.ts")];
+    for api in states {
+        let element = model_element("App.Alpha", api, None);
+        let value = serde_json::to_value(crate::dto::to_element(&element)).expect("序列化成功");
+        let object = value.as_object().expect("对象");
         assert!(
-            doc.contains(needle),
-            "类型级 doc 列举改八形状（`{needle}` 在案）：{doc}"
+            object.contains_key("api"),
+            "`api` 键恒在场（null 不省略）：{value}"
+        );
+        assert_eq!(
+            value["api"],
+            match api {
+                None => serde_json::Value::Null,
+                Some(text) => json!(text),
+            },
+            "`ArchiElement.api` 三态逐值：{api:?}"
+        );
+
+        let brief = crate::dto::ArchiElementBrief {
+            fqn: "App.Alpha".to_owned(),
+            kind: ElementKind::Module,
+            api: api.map(str::to_owned),
+            summary: None,
+            has_path: true,
+        };
+        let brief_value = serde_json::to_value(&brief).expect("序列化成功");
+        assert_eq!(
+            brief_value["api"],
+            match api {
+                None => serde_json::Value::Null,
+                Some(text) => json!(text),
+            },
+            "`ArchiElementBrief.api` 同形：{api:?}"
         );
     }
-    for needle in [
-        "`reexport`",
-        "`class`",
-        "`enum`",
-        "`variant`",
-        "`scalar`",
-        "`object`",
+
+    for (label, source) in [
+        ("dto.rs", include_str!("dto.rs")),
+        ("lib.i.rs", include_str!("lib.i.rs")),
     ] {
         assert!(
-            doc.contains(needle),
-            "既有六形状仍在列举面 `{needle}`：{doc}"
+            !source.contains("ApiStatus"),
+            "{label} 零 `ApiStatus`（二值枚举随 `api` 三态退役）"
         );
     }
-    assert!(
-        !doc.contains("`scalar` / `object`，零值键可省"),
-        "旧六形状收尾措辞零命中（八形状列举已换面）：{doc}"
-    );
-    assert!(
-        source.contains("pub categories: BTreeMap<String, usize>,"),
-        "字段集与类型形状零改动（`categories: BTreeMap<String, usize>`）"
-    );
-    assert!(
-        source.contains("接口摘要的六形态判读"),
-        "`abstract` 的六形态判读（非 categories 形状分布）零改动"
+}
+
+/// 正向：`ArchiApiRef` 两字段序列化（camelCase `contractPath` / `apiPath`）——各在盘才
+/// 给串、双缺席为双 `null`；输出零旧字段 `status` / `schemaPath` / `generatedPath`。
+#[test]
+fn api_ref两字段序列化键形() {
+    let both = crate::dto::ArchiApiRef {
+        contract_path: Some(".dev-team/architecture/models/App/Alpha.md".to_owned()),
+        api_path: Some("src/alpha/index.i.ts".to_owned()),
+    };
+    let value = serde_json::to_value(&both).expect("序列化成功");
+    let keys: Vec<&str> = value
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, vec!["contractPath", "apiPath"], "两字段声明序");
+    for retired in ["status", "schemaPath", "generatedPath"] {
+        assert!(
+            !value.as_object().expect("对象").contains_key(retired),
+            "零旧字段 `{retired}`：{value}"
+        );
+    }
+    let round: crate::dto::ArchiApiRef = serde_json::from_value(value).expect("反序列化成功");
+    assert_eq!(round, both, "serde 往返逐字段相等");
+
+    let absent = crate::dto::ArchiApiRef {
+        contract_path: None,
+        api_path: None,
+    };
+    let absent_value = serde_json::to_value(&absent).expect("序列化成功");
+    assert_eq!(
+        absent_value,
+        json!({"contractPath": null, "apiPath": null}),
+        "双缺席 ⇒ 两键仍显式在场（null 不省略）"
     );
 }
 
-/// 回归（AC-7）：`ArchiAssetSet` / `ArchiModuleDetail` / `ArchiModulePage` 三段透传同源——
-/// `assets.interface` 经 `dto::interface_asset` 单点产出，容器条目计数随八键出线；
-/// `ArchiModulePage.detail` 与 `module_detail` 的资产段逐字相等。
+/// 正向 / 边界：`ArchiApiCheck` 三键 `{ meta, unformatted, orphaned }`——非空与空数组两态
+/// 均过；`mismatched` / `missing` 零命中（旧两列离场）。
 #[test]
-fn 接口资产经资产集与详情页三段透传同源() {
-    let temp = asset_dir("assets-container-passthrough");
-    write_interface(
-        &temp,
-        "App.Auth",
-        concat!(
-            "\"Tags\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, ",
-            "\"Labels\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"string\"}}"
-        ),
-        "",
-    );
-    let detail = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
-    let page = dto::module_page(temp.root(), "App.Auth").expect("Ok");
-
-    assert_eq!(
-        page.detail.assets, detail.assets,
-        "`ArchiModulePage.detail` 的资产段与 `module_detail` 同一投影"
-    );
-    assert_eq!(
-        detail.assets.interface.categories.get("array"),
-        Some(&1),
-        "容器条目按 `def_shape` 单点计数（`array`）：{:?}",
-        detail.assets.interface.categories
-    );
-    assert_eq!(
-        detail.assets.interface.categories.get("map"),
-        Some(&1),
-        "容器条目按 `def_shape` 单点计数（`map`）：{:?}",
-        detail.assets.interface.categories
-    );
-    assert_eq!(
-        detail.assets.interface.types,
-        vec!["Tags".to_owned(), "Labels".to_owned()],
-        "容器条目落 `types` 列（无 `$ref` ⇒ 非透传条目），按 `$defs` 声明序（`Tags` 先于 `Labels`）"
-    );
-
-    let value = serde_json::to_value(&page).expect("序列化成功");
-    assert_eq!(
-        value["detail"]["assets"]["interface"]["categories"]["array"],
-        json!(1),
-        "详情页出线上的 `categories.array` 计数"
-    );
-    assert_eq!(
-        value["detail"]["assets"]["interface"]["categories"]["map"],
-        json!(1),
-        "详情页出线上的 `categories.map` 计数"
-    );
-    for segment in ["detail", "slice", "rollup"] {
+fn api_check三键与旧列零命中() {
+    let fixture = api_check_fixture();
+    let value = serde_json::to_value(&fixture).expect("序列化成功");
+    let keys: Vec<&str> = value
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, vec!["meta", "unformatted", "orphaned"], "三键声明序");
+    for retired in ["mismatched", "missing"] {
         assert!(
-            value[segment].is_object(),
-            "`ArchiModulePage` 的三段嵌套在案：`{segment}`"
+            !value.as_object().expect("对象").contains_key(retired),
+            "输出零旧键 `{retired}`：{value}"
         );
+    }
+    let round: ArchiApiCheck = serde_json::from_value(value).expect("反序列化成功");
+    assert_eq!(round, fixture, "serde 往返逐字段相等");
+
+    let empty = ArchiApiCheck {
+        meta: fixture.meta.clone(),
+        unformatted: Vec::new(),
+        orphaned: Vec::new(),
+    };
+    let empty_value = serde_json::to_value(&empty).expect("序列化成功");
+    assert_eq!(
+        empty_value["unformatted"],
+        json!([]),
+        "空 `unformatted` 保持空数组（不省略）"
+    );
+    assert_eq!(
+        empty_value["orphaned"],
+        json!([]),
+        "空 `orphaned` 保持空数组（不省略）"
+    );
+
+    let dto_source = include_str!("dto.rs");
+    for retired in ["mismatched", "pub missing", "schema_path", "generated_path"] {
+        assert!(
+            !dto_source.contains(retired),
+            "`dto.rs` 零退役键 `{retired}`"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 协议面 DTO 换面（本变更）：接口资产 / 判据词表 / 诊断换名 / 退役类型
+// ---------------------------------------------------------------------------
+
+/// 正向 / 边界：`ArchiInterfaceAsset` 九字段线形（无 `categories`）；`present = false`
+/// 缺席态仍键齐备；`dto.rs` / `lib.i.rs` 零 `categories`。
+#[test]
+fn ArchiInterfaceAsset形状与零categories() {
+    use crate::dto::{ArchiInterfaceAsset, ArchiReexportAlias};
+
+    let asset = ArchiInterfaceAsset {
+        path: Some("src/auth/lib.i.rs".to_owned()),
+        present: true,
+        bytes: 128,
+        ops: vec!["load".to_owned()],
+        classes: vec!["Widget".to_owned()],
+        types: vec!["Session".to_owned()],
+        reexports: vec!["Shared".to_owned()],
+        abstract_note: "含透传".to_owned(),
+        reexported_as: vec![ArchiReexportAlias {
+            name: "load".to_owned(),
+            element: "App.Core".to_owned(),
+            alias: "init".to_owned(),
+        }],
+    };
+    let value = serde_json::to_value(&asset).expect("序列化成功");
+    let keys: Vec<&str> = value
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            "path",
+            "present",
+            "bytes",
+            "ops",
+            "classes",
+            "types",
+            "reexports",
+            "abstract",
+            "reexportedAs"
+        ],
+        "九字段声明序（无 categories）"
+    );
+    assert!(
+        !value.as_object().expect("对象").contains_key("categories"),
+        "旧 categories 键零命中：{value}"
+    );
+    assert_eq!(value["abstract"], json!("含透传"), "abstract 键出线");
+    assert_eq!(
+        value["reexportedAs"][0]["alias"],
+        json!("init"),
+        "reexportedAs 逐字段透传"
+    );
+    let round: ArchiInterfaceAsset = serde_json::from_value(value).expect("反序列化成功");
+    assert_eq!(round, asset, "serde 往返逐字段相等");
+
+    let absent = ArchiInterfaceAsset {
+        path: None,
+        present: false,
+        bytes: 0,
+        ops: Vec::new(),
+        classes: Vec::new(),
+        types: Vec::new(),
+        reexports: Vec::new(),
+        abstract_note: "协议未写（i 文件不在盘）".to_owned(),
+        reexported_as: Vec::new(),
+    };
+    let absent_value = serde_json::to_value(&absent).expect("序列化成功");
+    assert_eq!(
+        absent_value["path"],
+        serde_json::Value::Null,
+        "缺席态 path 显式 null"
+    );
+    assert_eq!(absent_value["bytes"], json!(0), "缺席态 bytes = 0");
+    assert_eq!(
+        absent_value["reexportedAs"],
+        json!([]),
+        "缺席态 reexportedAs 空数组"
+    );
+    for (label, source) in [
+        ("dto.rs", include_str!("dto.rs")),
+        ("lib.i.rs", include_str!("lib.i.rs")),
+    ] {
+        assert!(!source.contains("categories"), "{label} 零 categories");
+    }
+}
+
+/// 正向 / 异常：`ArchiApiFindingKind` 十二值声明序与 serde 往返；退役判据值
+/// `apiConstructorDeclared` / `apiRefMissing` / `schemaMissing` 在枚举 / 协议 / 报告面零命中。
+#[test]
+fn 判据词表十二值换面与退役词零命中() {
+    use crate::drift::report::ArchiApiFindingKind;
+
+    let words: Vec<&str> = ArchiApiFindingKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(
+        words,
+        vec![
+            "apiEntryMissing",
+            "apiUnfulfilled",
+            "apiUndeclared",
+            "apiUnexpected",
+            "apiShadowing",
+            "apiNestedCrossCrate",
+            "apiRelationMismatch",
+            "docMissing",
+            "apiMissing",
+            "protocolForeignDep",
+            "protocolUndeclaredDep",
+            "protocolUnlinked",
+        ],
+        "十二值声明序"
+    );
+    for kind in ArchiApiFindingKind::ALL {
+        let value = serde_json::to_value(kind).expect("序列化成功");
+        let back: ArchiApiFindingKind = serde_json::from_value(value).expect("反序列化成功");
+        assert_eq!(back, kind, "{kind:?} serde 往返相等");
+    }
+    for retired in ["apiConstructorDeclared", "apiRefMissing", "schemaMissing"] {
+        assert!(
+            !words.contains(&retired),
+            "退役判据词不出现在 ALL：{retired}"
+        );
+        for (label, source) in [
+            ("lib.i.rs", include_str!("lib.i.rs")),
+            ("drift/report.rs", include_str!("drift/report.rs")),
+            ("dto.rs", include_str!("dto.rs")),
+        ] {
+            assert!(!source.contains(retired), "{label} 零退役判据词 {retired}");
+        }
+    }
+}
+
+/// 正向 / 异常：`DiagnosticKind::OutsidePath` 线词 `outsidePath`、`ALL` 仍十一值；
+/// 退役线词 `entryOutsidePath` 在 `dto.rs` / `lib.i.rs` 零命中。
+#[test]
+fn DiagnosticKind换名与退役词零命中() {
+    assert_eq!(
+        DiagnosticKind::OutsidePath.as_str(),
+        "outsidePath",
+        "换名后线词逐字"
+    );
+    assert_eq!(DiagnosticKind::ALL.len(), 11, "`ALL` 仍十一值");
+    let words: Vec<&str> = DiagnosticKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    assert!(words.contains(&"outsidePath"), "新线词在案：{words:?}");
+    assert!(
+        !words.contains(&"entryOutsidePath"),
+        "旧线词零命中：{words:?}"
+    );
+    for (label, source) in [
+        ("dto.rs", include_str!("dto.rs")),
+        ("lib.i.rs", include_str!("lib.i.rs")),
+    ] {
+        assert!(
+            !source.contains("entryOutsidePath"),
+            "{label} 零 `entryOutsidePath`"
+        );
+    }
+}
+
+/// 异常：退役类型（`BootstrapDrafts` / `CommonRule` / `ArtifactDiff` / `ContractOp` /
+/// `EmitTarget` / `OpReexport`）在 `dto.rs` / `lib.i.rs` / `lib.rs` / `drift/report.rs` 零命中。
+#[test]
+fn 退役类型在dto与协议面零命中() {
+    for (label, source) in [
+        ("dto.rs", include_str!("dto.rs")),
+        ("lib.i.rs", include_str!("lib.i.rs")),
+        ("lib.rs", include_str!("lib.rs")),
+        ("drift/report.rs", include_str!("drift/report.rs")),
+    ] {
+        for retired in [
+            "BootstrapDrafts",
+            "CommonRule",
+            "ArtifactDiff",
+            "ContractOp",
+            "EmitTarget",
+            "OpReexport",
+        ] {
+            assert!(!source.contains(retired), "{label} 零退役类型 {retired}");
+        }
     }
 }

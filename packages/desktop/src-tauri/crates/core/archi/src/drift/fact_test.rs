@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::drift::report::ArchiUnresolvedFile;
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
+use crate::dto::{ArchiElement, ElementKind, NodeMark};
 use crate::scan::DependencyEdge;
 
 use super::fact::{element_has_code, has_import_facts, ElementFacts};
@@ -73,7 +73,7 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
         summary: None,

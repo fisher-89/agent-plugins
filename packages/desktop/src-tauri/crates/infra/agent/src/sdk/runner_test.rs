@@ -4775,8 +4775,8 @@ impl archi::ArtifactWriter for RecordingArtifactWriter {
     }
 }
 
-/// 生成物面「有差异」的根（`Gamma.Auth` 声明入口 + 在盘源文件 + 一份有类型的接口定义，
-/// `.i.ts` 尚未落盘）：`artifact_check` 恒报 `missing` 一条 ⇒ `generate` 的应生成集非空。
+/// 格式化面「有差异」的根（`Gamma.Auth` 声明入口 + 在盘协议文件缺头注释块）：
+/// `artifact_check` 恒报 `unformatted` 一条 ⇒ `format` 的应写集非空。
 fn generate_differing_root(tag: &str) -> tempfile::TempDir {
     let dir = workspace_root(tag);
     archi_write_model(
@@ -4792,33 +4792,25 @@ fn generate_differing_root(tag: &str) -> tempfile::TempDir {
             "path = [\"./src/auth/\"]\n",
         ),
     );
-    // 入口源文件 + 一份有类型的接口定义：应生成集因此非空（`src/auth/lib.i.ts` 尚未落盘）
     let source = dir.path().join("src").join("auth");
     std::fs::create_dir_all(&source).expect("建源码目录失败");
     std::fs::write(
         source.join("lib.ts"),
-        "export interface Token { value: string }\n",
+        "export declare function sign(raw: string): string;\n",
     )
     .expect("写入口源文件失败");
-    let schema_dir = foundation::layout::archi_models_dir(dir.path()).join("Gamma");
-    std::fs::create_dir_all(&schema_dir).expect("建契约目录失败");
-    // 接口定义按 `validate_schema` 的六道闸写：`$id` / `title` 与 FQN 逐字一致，`$defs`
-    // 每个名字在 `properties` 里有一条 `$ref` 镜像
+    // 在盘协议文件（头注释块未刷）：应写集因此非空
     std::fs::write(
-        schema_dir.join("Auth.schema.json"),
-        concat!(
-            "{\"$id\": \"Gamma.Auth.schema.json\", \"title\": \"Gamma.Auth\",",
-            " \"$defs\": {\"Token\": {\"type\": \"object\", \"properties\": {}}},",
-            " \"properties\": {\"Token\": {\"$ref\": \"#/$defs/Token\"}}}\n",
-        ),
+        source.join("lib.i.ts"),
+        "export declare function sign(raw: string): string;\n",
     )
-    .expect("写接口定义失败");
+    .expect("写协议文件失败");
     dir
 }
 
 /// 注入面：`archi_contract` 名在清单内即可铸（铸造判据八名之一），下发面由
 /// `mount::definitions` 按清单序给出该定义。`remedy` 政策位已随 `archi_check` 的旧动作面
-/// 退役——读 `artifacts` 与写 `generate` 是同一批下发面里的同一件事，工具自己知道能不能写。
+/// 退役——读 `artifacts` 与写 `format` 是同一批下发面里的同一件事，工具自己知道能不能写。
 #[tokio::test]
 async fn 生成物写名在清单内即铸上下文() {
     use crate::sdk::mount::{ARCHI_CONTRACT_TOOL, TOOL_NAMES};
@@ -4834,8 +4826,8 @@ async fn 生成物写名在清单内即铸上下文() {
     );
 }
 
-/// 正向（泵内接线）：`with_artifact_writer(Some(桩))` → 模型调 `archi_contract(generate)` 时端口收到
-/// 本会话 cwd 的应生成集（`files` 非空），工具响应三键齐备且 `conflicts` 空。
+/// 正向（泵内接线）：`with_artifact_writer(Some(桩))` → 模型调 `archi_contract(action = "format")` 时端口收到
+/// 本会话 cwd 的应写集（`files` 非空），工具响应三键齐备且 `conflicts` 空。
 #[tokio::test]
 async fn 泵内铸archi上下文携带注入的写盘端口() {
     use crate::sdk::mount::ARCHI_CONTRACT_TOOL;
@@ -4846,7 +4838,7 @@ async fn 泵内铸archi上下文携带注入的写盘端口() {
             sse_generic_tool_call(
                 "tu_generate_pump",
                 ARCHI_CONTRACT_TOOL,
-                serde_json::json!({ "action": "generate" }),
+                serde_json::json!({ "action": "format" }),
             ),
             sse_stop("已生成"),
         ],
@@ -4902,11 +4894,11 @@ async fn 泵内铸archi上下文携带注入的写盘端口() {
     );
     assert!(
         !calls[0].1.is_empty(),
-        "应生成集非空（`src/auth/lib.i.ts` 尚未落盘）"
+        "应写集非空（在盘 `src/auth/lib.i.ts` 缺头注释块）"
     );
 }
 
-/// 异常（泵内）：未调 builder ⇒ 上下文 writer 缺席，模型硬调 `archi_contract(generate)` 得装配缺失
+/// 异常（泵内）：未调 builder ⇒ 上下文 writer 缺席，模型硬调 `archi_contract(action = "format")` 得装配缺失
 /// `is_error`（open 不 panic、`None` 不被变成「写盘关闭」的静默成功）。
 #[tokio::test]
 async fn 未注入写盘端口时泵内执行体装配缺失() {
@@ -4918,7 +4910,7 @@ async fn 未注入写盘端口时泵内执行体装配缺失() {
             sse_generic_tool_call(
                 "tu_generate_absent",
                 ARCHI_CONTRACT_TOOL,
-                serde_json::json!({ "action": "generate" }),
+                serde_json::json!({ "action": "format" }),
             ),
             sse_stop("已收口"),
         ],

@@ -1,0 +1,53 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+error: unknown character escape: `c`
+   --> \\?\D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi\src\api\paths_test.rs:362:46
+    |
+362 |     let backslash = api_element(Some("crates\core\alpha\src\api.i.rs"), None);
+    |                                              ^ unknown character escape
+    |
+    = help: for more information, visit <https://doc.rust-lang.org/reference/tokens.html#literals>
+help: if you meant to write a literal backslash (perhaps escaping in a regular expression), consider a raw string literal
+    |
+362 |     let backslash = api_element(Some(r"crates\core\alpha\src\api.i.rs"), None);
+    |                                      +
+
+error: unknown character escape: `a`
+   --> \\?\D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi\src\api\paths_test.rs:362:51
+    |
+362 |     let backslash = api_element(Some("crates\core\alpha\src\api.i.rs"), None);
+    |                                                   ^ unknown character escape
+    |
+    = help: for more information, visit <https://doc.rust-lang.org/reference/tokens.html#literals>
+help: if you meant to write a literal backslash (perhaps escaping in a regular expression), consider a raw string literal
+    |
+362 |     let backslash = api_element(Some(r"crates\core\alpha\src\api.i.rs"), None);
+    |                                      +
+
+error: unknown character escape: `s`
+   --> \\?\D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi\src\api\paths_test.rs:362:57
+    |
+362 |     let backslash = api_element(Some("crates\core\alpha\src\api.i.rs"), None);
+    |                                                         ^ unknown character escape
+    |
+    = help: for more information, visit <https://doc.rust-lang.org/reference/tokens.html#literals>
+help: if you meant to write a literal backslash (perhaps escaping in a regular expression), consider a raw string literal
+    |
+362 |     let backslash = api_element(Some(r"crates\core\alpha\src\api.i.rs"), None);
+    |                                      +
+
+error: unknown character escape: `a`
+   --> \\?\D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi\src\api\paths_test.rs:362:61
+    |
+362 |     let backslash = api_element(Some("crates\core\alpha\src\api.i.rs"), None);
+    |                                                             ^ unknown character escape
+    |
+    = help: for more information, visit <https://doc.rust-lang.org/reference/tokens.html#literals>
+help: if you meant to write a literal backslash (perhaps escaping in a regular expression), consider a raw string literal
+    |
+362 |     let backslash = api_element(Some(r"crates\core\alpha\src\api.i.rs"), None);
+    |                                      +
+
+Error writing files: failed to resolve mod `paths_test`: cannot parse \\?\D:\Projects\_worktrees\wps-claude-plugin\retire-schema-json-for-native-protocol\packages\desktop\src-tauri\crates\core\archi\src\api\paths_test.rs
+[ELIFECYCLE] Command failed with exit code 1.
+[ELIFECYCLE] Command failed with exit code 1.

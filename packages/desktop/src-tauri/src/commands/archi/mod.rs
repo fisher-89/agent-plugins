@@ -1,6 +1,6 @@
 //! 架构命令轨道：七命令薄包装（`archi_graph` / `archi_module` /
 //! `archi_change_summary` / `archi_drift` / `archi_file_tree` /
-//! `archi_api_check` / `archi_api_generate`）+ 七个 `*_inner` 领域
+//! `archi_api_check` / `archi_api_format`）+ 七个 `*_inner` 领域
 //! 组装纯函数（`*_inner` app 层微形态先例，离 Tauri 运行时可测）。文档正文读取归
 //! `commands::fs::read_file`（通用读面，不再有架构专用读取命令）。
 //!
@@ -10,7 +10,7 @@
 //!
 //! 三件事纪律沿 `commands/config` 模板：参数转换 → 调用 → 错误映射。投影、诊断、
 //! diff 与待落盘产物全在 `archi`——命令层零领域规则（不建图、不解析、不推导）。
-//! 写命令一条（`archi_api_generate`）：写盘单点在
+//! 写命令一条（`archi_api_format`）：写盘单点在
 //! `archi_runtime::api_artifacts::write_artifacts`（只增只改、从不删），
 //! agent 工具 `archi_generate` 经本模块的 `ArchiArtifactWriter`（`archi::ArtifactWriter`
 //! 的唯一实现）委托同一写盘单点——同一单点的第二驱动面，不是第二份实现；
@@ -209,40 +209,40 @@ pub fn archi_file_tree_inner(root: &Path) -> Result<ArchiFileTree, String> {
     archi::tree::file_tree(root)
 }
 
-/// 契约生成物新鲜度的检查（零写盘）。
+/// 协议格式与孤儿的检查（零写盘）。
 #[tauri::command]
 #[specta::specta]
 pub async fn archi_api_check(root: String) -> Result<ArchiApiCheck, String> {
     tauri::async_runtime::spawn_blocking(move || archi_api_check_inner(Path::new(&root)))
         .await
-        .map_err(|error| format!("契约检查任务失败: {error}"))?
+        .map_err(|error| format!("协议检查任务失败: {error}"))?
 }
 
-/// [`archi_api_check`] 的领域组装纯函数：root 检查 → `archi::api::artifact_check`
-/// （三类差异 + `meta` 的投影单点在 `archi`）。
+/// [`archi_api_check`] 的领域组装纯函数：root 检查 → `archi::api::format::artifact_check`
+/// （`unformatted` / `orphaned` 两列 + `meta` 的投影单点在 `archi`）。
 ///
-/// 零写盘、零 spawn、零 watch；冷启动态应生成集为空 ⇒ 三列全空是正确读数；
-/// 结构错 / 契约资产非法 → `Err`（文案透传 `ApiError::message()`）。
+/// 零写盘、零 spawn、零 watch；协议缺失不进任何列（归判据 `apiMissing`）；
+/// 结构错 / 协议非法 → `Err`（文案透传 `ApiError::message()`）。
 pub fn archi_api_check_inner(root: &Path) -> Result<ArchiApiCheck, String> {
     check_root(root)?;
-    archi::api::artifact_check(root).map_err(|error| error.message())
+    archi::api::format::artifact_check(root).map_err(|error| error.message())
 }
 
-/// 契约生成物写盘（只增只改、从不删）。
+/// 协议格式整理（按 TOML 收录集刷规则管道；只增只改、从不删）。
 #[tauri::command]
 #[specta::specta]
-pub fn archi_api_generate(root: String) -> Result<ArchiApiWriteOutcome, String> {
-    archi_api_generate_inner(Path::new(&root))
+pub fn archi_api_format(root: String) -> Result<ArchiApiWriteOutcome, String> {
+    archi_api_format_inner(Path::new(&root))
 }
 
-/// [`archi_api_generate`] 的领域组装纯函数：root 检查 → 应生成集
-/// （`archi::workspace_render`）→ 写盘单点
+/// [`archi_api_format`] 的领域组装纯函数：root 检查 → 应写集
+/// （`archi::api::format::plans`）→ 写盘单点
 /// （`archi_runtime::api_artifacts::write_artifacts`）。
 ///
-/// 结构错即零写盘（应生成集不可得）；孤儿生成物只报告不删；写盘**非原子**——单份
-/// 失败即 `Err` 且已写部分不回滚（文案如实，不称「全或无」）。
-pub fn archi_api_generate_inner(root: &Path) -> Result<ArchiApiWriteOutcome, String> {
+/// 结构错即零写盘（应写集不可得）；缺盘不造；孤儿协议只报告不删；写盘**非原子**——
+/// 单份失败即 `Err` 且已写部分不回滚（文案如实，不称「全或无」）。
+pub fn archi_api_format_inner(root: &Path) -> Result<ArchiApiWriteOutcome, String> {
     check_root(root)?;
-    let files = archi::workspace_render(root).map_err(|error| error.message())?;
+    let files = archi::api::format::plans(root).map_err(|error| error.message())?;
     archi_runtime::api_artifacts::write_artifacts(root, &files)
 }

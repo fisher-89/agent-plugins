@@ -95,7 +95,7 @@ pub enum ChangeStepKind {
     Finalize,
     /// archi-check 门禁工具步（架构漂移判定，定向反馈边）
     ArchiCheck,
-    /// 契约生成工具步（dev-design 相位确定性生成一轮；尾部追加）
+    /// 协议格式整理工具步（dev-design 相位整理一轮；尾部追加）
     ApiGenerate,
 }
 

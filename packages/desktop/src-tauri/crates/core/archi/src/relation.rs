@@ -82,17 +82,7 @@ fn facts_at(root: &Path, from: &str, to: &str) -> Result<PairFacts, String> {
         .iter()
         .filter(|edge| edge.from == from && edge.to == to)
         .collect();
-    // 契约投影（可选）：伴生名映射（`<C>Protocol` → `<C>`）与 drift 对账同源；
-    // 接口装载失败不阻断按需取样——该债由判定面报，本面退回未映射名字
-    let contract = crate::api::load_contracts(root, &elements)
-        .ok()
-        .and_then(|snapshot| {
-            snapshot
-                .contracts
-                .into_iter()
-                .find(|contract| contract.fqn == to)
-        });
-    let used_kinds = drift::edge_used_for(&edges, contract.as_ref());
+    let used_kinds = drift::edge_used_for(&edges);
     let used = scan::normalize_names(
         used_kinds
             .apis

@@ -552,7 +552,7 @@ fn 落盘文本零退役键() {
     let temp = TempDir::new().expect("建临时目录失败");
     let mut report = empty_report("2026-10-20T08:31:12Z");
     report.api_findings = vec![ArchiApiFinding {
-        kind: ArchiApiFindingKind::SchemaMissing,
+        kind: ArchiApiFindingKind::ApiMissing,
         category: "schema".to_owned(),
         element: Some("App.Backend.Infra.ArchiRuntime".to_owned()),
         target: Some("Infra/App.Backend.Infra.ArchiRuntime.schema.json".to_owned()),

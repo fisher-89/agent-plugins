@@ -178,7 +178,7 @@ const COMMAND_WRAPPERS: &[&str] = &[
     "archiDrift",
     "archiFileTree",
     "archiApiCheck",
-    "archiApiGenerate",
+    "archiApiFormat",
     "readFile",
     "notificationSubscribe",
     "notificationList",
@@ -249,7 +249,7 @@ const COMMAND_NAMES: &[&str] = &[
     "archi_drift",
     "archi_file_tree",
     "archi_api_check",
-    "archi_api_generate",
+    "archi_api_format",
     "read_file",
     "notification_subscribe",
     "notification_list",
@@ -2029,7 +2029,7 @@ const ARCHI_COMMANDS: [(&str, &str); 7] = [
     ("archi_drift", "archiDrift"),
     ("archi_file_tree", "archiFileTree"),
     ("archi_api_check", "archiApiCheck"),
-    ("archi_api_generate", "archiApiGenerate"),
+    ("archi_api_format", "archiApiFormat"),
 ];
 
 /// 架构域出线类型名（`Archi*` 投影 + 五组封闭词汇）。
@@ -2106,7 +2106,7 @@ fn archi命令族在册且既有条目零位移() {
             "archi_drift",
             "archi_file_tree",
             "archi_api_check",
-            "archi_api_generate",
+            "archi_api_format",
             "read_file",
             "notification_subscribe",
             "notification_list",
@@ -2308,11 +2308,10 @@ fn archi三资产四类型逐名出线() {
             "classes",
             "types",
             "reexports",
-            "categories",
             "abstract",
             "reexportedAs"
         ],
-        "接口面十键（`classes` 插在 `ops` 与 `types` 之间；`reexportedAs` 收尾）：\n{interface}"
+        "接口面九键（`classes` 插在 `ops` 与 `types` 之间；`categories` 已随 schema 面退役；`reexportedAs` 收尾）：\n{interface}"
     );
     let doc = type_section(&content, "ArchiDocAsset");
     assert_eq!(
@@ -2322,26 +2321,27 @@ fn archi三资产四类型逐名出线() {
     );
 }
 
-/// 正向（AC-8 / AC-3）：`ArchiApiFindingKind` 联合出线恰十一成员——退役值随事实源消失
-/// 而离场，十一词逐名在场；`bindings.zod.ts` 的 enum 同批收缩（两产物同源）。
+/// 正向（AC-8 / AC-3）：`ArchiApiFindingKind` 联合出线恰十二成员——退役值随事实源消失
+/// 而离场，十二词逐名在场；`bindings.zod.ts` 的 enum 同批收缩（两产物同源）。
 #[test]
-fn archi判据联合出线恰十一成员且退役值离场() {
+fn archi判据联合出线恰十二成员且退役值离场() {
     let _lock = lock();
     let content = String::from_utf8(authoritative_snapshot()).expect("产物为 UTF-8 文本");
     let union = type_section(&content, "ArchiApiFindingKind");
 
     let members = [
         "apiEntryMissing",
-        "apiMissing",
+        "apiUnfulfilled",
         "apiUndeclared",
         "apiUnexpected",
         "apiShadowing",
-        "apiRefMissing",
         "apiNestedCrossCrate",
-        "apiConstructorDeclared",
         "apiRelationMismatch",
         "docMissing",
-        "schemaMissing",
+        "apiMissing",
+        "protocolForeignDep",
+        "protocolUndeclaredDep",
+        "protocolUnlinked",
     ];
     for member in members {
         assert!(
@@ -2353,13 +2353,16 @@ fn archi判据联合出线恰十一成员且退役值离场() {
     assert_eq!(
         union.matches('|').count(),
         members.len() - 1,
-        "联合恰十一成员（十个分隔符）：\n{union}"
+        "联合恰十二成员（十一个分隔符）：\n{union}"
     );
     for retired in [
         "apiReexportDrift",
         "docNotFound",
         "apiDocMissing",
         "apiSignatureMismatch",
+        "apiRefMissing",
+        "apiConstructorDeclared",
+        "schemaMissing",
     ] {
         assert!(
             !union.contains(&format!("\"{retired}\"")),
@@ -2367,7 +2370,7 @@ fn archi判据联合出线恰十一成员且退役值离场() {
         );
     }
 
-    // 第二产物同批收缩：zod enum 十一值逐名在场、退役值零命中
+    // 第二产物同批收缩：zod enum 十二值逐名在场、退役值零命中
     let zod = String::from_utf8(zod_authoritative_snapshot()).expect("zod 产物为 UTF-8 文本");
     for member in members {
         assert!(
@@ -2380,6 +2383,9 @@ fn archi判据联合出线恰十一成员且退役值离场() {
         "docNotFound",
         "apiDocMissing",
         "apiSignatureMismatch",
+        "apiRefMissing",
+        "apiConstructorDeclared",
+        "schemaMissing",
     ] {
         assert!(
             !zod.contains(&format!("\"{retired}\"")),
@@ -4159,7 +4165,7 @@ fn 两新命令的zod三表形态() {
 
     for (name, result) in [
         ("archiApiCheck", "ArchiApiCheckSchema"),
-        ("archiApiGenerate", "ArchiApiWriteOutcomeSchema"),
+        ("archiApiFormat", "ArchiApiWriteOutcomeSchema"),
     ] {
         let args_anchor = format!("\tget \"{name}\"() {{ return z.strictObject({{\n\t\t\t\"root\": z.string(),\n\t\t}}); }},");
         assert!(
@@ -4194,11 +4200,7 @@ fn 两新命令的zod三表形态() {
     // 包装签名：(root: string) => __TAURI_INVOKE<T>("archi_api_*", { root })
     for (wrapper, invoke, result) in [
         ("archiApiCheck", "archi_api_check", "ArchiApiCheck"),
-        (
-            "archiApiGenerate",
-            "archi_api_generate",
-            "ArchiApiWriteOutcome",
-        ),
+        ("archiApiFormat", "archi_api_format", "ArchiApiWriteOutcome"),
     ] {
         let signature = format!(
             "{wrapper}: (root: string) => __TAURI_INVOKE<{result}>(\"{invoke}\", {{ root }}),"
@@ -5128,8 +5130,8 @@ fn zod_schema同字段为必填string() {
     );
 }
 
-/// 正向（AC-8 · 能力搬位）：`ArchiInterfaceAsset.categories` 出线——字段位在 `reexports`
-/// 与 `abstract` 之间，线形为「形状名 → 条数」的映射（`def_shape` 六形态同源）。
+/// 正向（AC-8 · 协议口径）：`ArchiInterfaceAsset.categories` 已随 schema 面退役——
+/// 字段零出线、`reexports` 与 `abstract` 直接相邻，且零「键 → 条数」映射串。
 #[test]
 fn archi接口资产categories字段出线() {
     let _lock = lock();
@@ -5140,21 +5142,22 @@ fn archi接口资产categories字段出线() {
         .iter()
         .position(|field| field == "reexports")
         .expect("`reexports` 仍在字段面");
-    let categories = fields
-        .iter()
-        .position(|field| field == "categories")
-        .expect("`categories` 出线");
     let abstract_at = fields
         .iter()
         .position(|field| field == "abstract")
         .expect("`abstract` 仍在字段面");
     assert!(
-        reexports < categories && categories < abstract_at,
-        "字段位在 `reexports` 与 `abstract` 之间：{fields:?}"
+        !fields.iter().any(|field| field == "categories"),
+        "`categories` 已退役（字段零出线）：{fields:?}"
+    );
+    assert_eq!(
+        abstract_at,
+        reexports + 1,
+        "`reexports` 与 `abstract` 直接相邻：{fields:?}"
     );
     assert!(
-        section.contains("[key in string]: number"),
-        "`categories` 线形为「键 → 条数」映射：{section}"
+        !section.contains("[key in string]: number"),
+        "零「键 → 条数」映射：{section}"
     );
     assert!(
         DTO_TYPES.contains(&"ArchiInterfaceAsset") && !DTO_TYPES.contains(&"IndexEntry"),
@@ -5808,4 +5811,79 @@ fn archi退役命令与详情类型零命中且五份清单计数持衡() {
             "zod 产物缺具名 schema：{present}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 架构协议面命令与 DTO 清单换面（本变更）
+// ---------------------------------------------------------------------------
+
+/// 正向 / 异常：`ARCHI_COMMANDS` 仍 7 条且 `archi_api_format` 在场；`archi_api_generate`
+/// 与 `archiApiGenerate` 在命令清单 / 产物零命中；`ApiStatus` 从 DTO 清单删出；
+/// `schemaPath` / `generatedPath` / `mismatched` / `missing` 旧键在产物的类型与 schema 面零命中。
+#[test]
+fn archi协议面命令与dto清单换面守卫() {
+    let _lock = lock();
+    assert_eq!(ARCHI_COMMANDS.len(), 7, "`ARCHI_COMMANDS` 仍 7 条");
+    assert_eq!(
+        COMMAND_NAMES.len(),
+        COMMAND_WRAPPERS.len(),
+        "两份命令清单同长（一一对应）"
+    );
+    assert!(
+        ARCHI_COMMANDS
+            .iter()
+            .any(|(name, wrapper)| *name == "archi_api_format" && *wrapper == "archiApiFormat"),
+        "`archi_api_format` / `archiApiFormat` 在命令族在册"
+    );
+    for (name, wrapper) in ARCHI_COMMANDS {
+        assert_ne!(name, "archi_api_generate", "命令清单零 archi_api_generate");
+        assert_ne!(wrapper, "archiApiGenerate", "包装清单零 archiApiGenerate");
+    }
+    assert!(
+        !COMMAND_NAMES.contains(&"archi_api_generate"),
+        "`COMMAND_NAMES` 零 `archi_api_generate`"
+    );
+    assert!(
+        !COMMAND_WRAPPERS.contains(&"archiApiGenerate"),
+        "`COMMAND_WRAPPERS` 零 `archiApiGenerate`"
+    );
+    {
+        let retired = "ApiStatus";
+        assert!(
+            !DTO_TYPES.contains(&retired),
+            "`DTO_TYPES` 已删退役类型 {retired}"
+        );
+        assert!(
+            !ARCHI_DTO_TYPES.contains(&retired),
+            "`ARCHI_DTO_TYPES` 已删退役类型 {retired}"
+        );
+    }
+
+    let content = String::from_utf8(authoritative_snapshot()).expect("bindings 产物为 UTF-8 文本");
+    let zod = authoritative_zod_snapshot();
+    for (label, text) in [
+        ("bindings.ts", content.as_str()),
+        ("bindings.zod.ts", zod.as_str()),
+    ] {
+        for retired in [
+            "archiApiGenerate",
+            "archi_api_generate",
+            "ApiStatus",
+            "schemaPath",
+            "generatedPath",
+            "mismatched",
+        ] {
+            assert!(!text.contains(retired), "{label} 零退役名 `{retired}`");
+        }
+        assert!(
+            !text.contains("missing:"),
+            "{label} 零旧键 `missing:`（`missingField` / `missingArtifacts` 不误伤）"
+        );
+    }
+    assert!(
+        content.contains(
+            "archiApiFormat: (root: string) => __TAURI_INVOKE<ArchiApiWriteOutcome>(\"archi_api_format\", { root })"
+        ),
+        "bindings.ts 的 archiApiFormat 包装逐字在场"
+    );
 }

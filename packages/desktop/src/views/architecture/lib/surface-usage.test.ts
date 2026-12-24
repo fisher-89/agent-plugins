@@ -285,3 +285,15 @@ describe('surfaceUsage：本变更（汇总组入参）边界与源码锚', () =
     expect(usage.apis.get('load')).toEqual(['Completely.Other']);
   });
 });
+
+describe('surfaceUsage：本变更（doc 注释换协议口径）', () => {
+  it('应让源码 doc 含协议口径新句且旧 schema `$ref` 句零命中', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/views/architecture/lib/surface-usage.ts'),
+      'utf8',
+    );
+    expect(source).toContain('MUST NOT 读协议正文：协议内部的类型引用不等同于模块依赖声明');
+    expect(source).not.toContain('MUST NOT 读 schema');
+    expect(source).not.toContain('$ref');
+  });
+});

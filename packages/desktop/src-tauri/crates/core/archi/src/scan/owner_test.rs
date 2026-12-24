@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::dto::{ApiStatus, ArchiElement, ElementKind, NodeMark};
+use crate::dto::{ArchiElement, ElementKind, NodeMark};
 
 use super::owner::{Owner, OwnerIndex, OwnerVia};
 
@@ -16,7 +16,7 @@ fn element(fqn: &str, paths: &[&str]) -> ArchiElement {
     ArchiElement {
         fqn: fqn.to_owned(),
         kind: ElementKind::Module,
-        api: ApiStatus::Declared,
+        api: None,
         entry: None,
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
         summary: None,
@@ -549,27 +549,24 @@ fn 非生成物路径归属零变化() {
     }
 }
 
-/// 异常（判据面单源）：入口索引只经 `api::paths::{generated_kind, generated_rel}` 派生
-/// （各恰一处调用）；四条保留原语（`normalize` / `prefix_matches` / `module_roots` /
-/// `contains_count`）各恰一处定义；同长多命中的 `debug_assert` 守卫在案。
+/// 异常（判据面单源）：协议地址索引只经 `api::paths::api_address_of` 派生（恰一处调用，
+/// 零第二份「读 `api` / `entry` 求地址」的实现）；四条保留原语（`normalize` /
+/// `prefix_matches` / `module_roots` / `contains_count`）各恰一处定义。
 #[test]
 fn 保留原语单源与入口派生委托() {
     let source = include_str!("owner.rs");
     assert_eq!(
-        source.matches("generated_rel(").count(),
+        source.matches("api_address_of(").count(),
         1,
-        "落点派生只经 `api::paths::generated_rel` 一处（零第二份命名规则）"
+        "协议地址派生只经 `api::paths::api_address_of` 一处（零第二份命名规则）"
     );
-    assert_eq!(
-        source.matches("generated_kind(").count(),
-        1,
-        "生成物种类只经 `api::paths::generated_kind` 一处"
-    );
-    assert_eq!(
-        source.matches("language_of(").count(),
-        1,
-        "语言判定只经 `api::paths::language_of` 一处"
-    );
+    for stale in ["generated_rel(", "generated_kind(", "language_of("] {
+        assert_eq!(
+            source.matches(stale).count(),
+            0,
+            "旧生成物落点派生 `{stale}` 已随 schema 面退役（协议地址走地址索引）"
+        );
+    }
     for helper in [
         "fn normalize",
         "fn prefix_matches",
@@ -962,7 +959,7 @@ fn 归属结构面两类型零线面派生() {
         "pub(crate) enum OwnerVia",
         "pub(crate) struct OwnerMatch",
         "    /// 最长前缀命中元素 `path` 条目\n    Path,",
-        "    /// 生成物入口派生路径恒等命中\n    Generated,",
+        "    /// 协议地址恒等命中（`.i.*`）\n    Generated,",
         "    pub fqn: String,",
         "    pub matched: Option<String>,",
         "    pub via: OwnerVia,",

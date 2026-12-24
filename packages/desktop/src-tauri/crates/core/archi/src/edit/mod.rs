@@ -56,7 +56,7 @@ use serde::Serialize;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
 use crate::drift::file_hash_of;
-use crate::dto::{ApiStatus, ElementKind};
+use crate::dto::ElementKind;
 use crate::graph::ModelGraph;
 use crate::model::{Diagnostic, Element, Model, Relation};
 use crate::parse::{self, SourceParser, TomlParser};
@@ -85,8 +85,9 @@ pub struct ElementSpec {
     pub fqn: String,
     /// **新建意图**（新建必填）：在案元素给了即 `ElementAlreadyExists`
     pub kind: Option<ElementKind>,
-    /// 契约状态指针（无清空臂）
-    pub api: Option<ApiStatus>,
+    /// 协议地址指针：`Some(None)` 删键（回退由 `entry` 派生）；`Some(Some(v))` 写值
+    /// （`"none"` ∨ repo 相对源文件路径）；`None` 不动
+    pub api: Option<Option<String>>,
     /// 实现入口指针：`Some(None)` 删键
     pub entry: Option<Option<String>>,
     /// 覆盖路径：`Some(空集合)` 删键
@@ -534,7 +535,7 @@ pub fn plan_element_delete(
     let written = recount(&write.content)?;
     Ok(WriteOutcome {
         write,
-        warnings: delete_warnings(root, fqn),
+        warnings: delete_warnings(root, element),
         changed: Vec::new(),
         created: false,
         relations: RelationTally::default(),
@@ -809,9 +810,7 @@ fn write_element_fields(table: &mut dyn TableLike, spec: &ElementSpec) {
     if let Some(kind) = spec.kind {
         write_value(table, "kind", Value::from(kind.as_str()));
     }
-    if let Some(api) = spec.api {
-        write_value(table, "api", Value::from(api.as_str()));
-    }
+    write_optional_string(table, "api", spec.api.as_ref());
     write_optional_string(table, "entry", spec.entry.as_ref());
     match spec.path.as_ref() {
         None => {}
@@ -1071,9 +1070,13 @@ fn verify_element(model: &Model, spec: &ElementSpec) -> Result<(), EditError> {
             return Err(read_back("kind", element.kind.as_str(), kind.as_str()));
         }
     }
-    if let Some(api) = spec.api {
-        if element.api != api {
-            return Err(read_back("api", element.api.as_str(), api.as_str()));
+    if let Some(api) = &spec.api {
+        if &element.api != api {
+            return Err(read_back(
+                "api",
+                show_optional(&element.api),
+                show_optional(api),
+            ));
         }
     }
     if let Some(entry) = &spec.entry {
@@ -1256,8 +1259,8 @@ fn changed_fields(existing: Option<&Element>, spec: &ElementSpec) -> Vec<String>
     if created && spec.kind.is_some() {
         changed.push("kind".to_owned());
     }
-    if let Some(api) = spec.api {
-        if created || existing.map(|element| element.api) != Some(api) {
+    if let Some(api) = &spec.api {
+        if created || existing.map(|element| element.api.as_deref()) != Some(api.as_deref()) {
             changed.push("api".to_owned());
         }
     }

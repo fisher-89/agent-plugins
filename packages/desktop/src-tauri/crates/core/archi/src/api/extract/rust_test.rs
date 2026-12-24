@@ -11,8 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::normalize_signature;
-use super::rust::{extract_crate, extract_file};
+use super::rust::{extract_crate, extract_file, extract_protocol};
 use super::{ApiSymbol, ApiSymbolKind, ApiType, SymbolFace, Visibility};
 
 // ---------------------------------------------------------------------------
@@ -822,12 +821,12 @@ fn extract_crate与extract_file逐字段同源() {
             .collect::<Vec<_>>()
     );
 
-    // 两向对照：六条入表符号两面皆在，归一签名逐字相等（同一 `normalize_signature` 口径）
+    // 两向对照：六条入表符号两面皆在（字段面已由上一条全量对拍）
     for name in ["S", "m", "Tr", "E", "free", "c_only"] {
         assert_eq!(
-            normalize_signature(find(&from_crate, name)),
-            normalize_signature(find(&from_file, name)),
-            "`{name}` 的归一签名两面同源"
+            find(&from_crate, name).returns,
+            find(&from_file, name).returns,
+            "`{name}` 的返回类型两面同源"
         );
     }
     // 可见性判据两侧同值：`External` / `CrateOnly` 各在案，私有项两面皆缺席
@@ -860,8 +859,8 @@ fn rust侧走ast不截行且零正则() {
     let source = include_str!("rust.rs");
     assert_eq!(
         source.matches("syn::parse_file").count(),
-        4,
-        "`syn::parse_file` 恰四处（单文件 / 整包 / 内层模块 / 边界文件解析）"
+        5,
+        "`syn::parse_file` 恰五处（单文件 / 整包 / 内层模块 / 边界文件 / 协议文件解析）"
     );
     for forbidden in ["regex", "Regex"] {
         assert!(
@@ -893,13 +892,13 @@ fn rust侧visibility值域三值且零unused() {
     let test_only = source.matches("Visibility::TestOnly").count();
     assert_eq!(
         external + crate_only + test_only,
-        23,
-        "三值产出点合计恰 23 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
+        26,
+        "三值产出点合计恰 26 处（External {external} / CrateOnly {crate_only} / TestOnly {test_only}）"
     );
     assert_eq!(
         (external, crate_only, test_only),
-        (7, 6, 10),
-        "分组重冻：`pub` 判据 + trait impl 判据 + 三判定单点 + `declared_pub` 后提升 + owner 传播"
+        (10, 6, 10),
+        "分组重冻：`pub` 判据 + trait impl 判据 + 三判定单点 + `declared_pub` 后提升 + owner 传播 + 协议声明集三处"
     );
     assert!(
         external > 0 && crate_only > 0 && test_only > 0,
@@ -1163,25 +1162,24 @@ fn extract_crate补两处取数面后基线不漂移() {
 }
 
 // ---------------------------------------------------------------------------
-// D43：位置词汇与逻辑类型词汇同源（Rust 取数器侧）
+// D43：逻辑类型词汇同源（Rust 取数器侧）
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-21 / D43）：本文件内零本地位置表与零本地短形拼装——`Position` 只 `use`
-/// 不自建（本文件不参与位置分派）；`ApiType` 的映射产出的变体全落在
-/// `extract::` 的十一值词表内，与 `schema_type` 同一逻辑词汇。
+/// 边界（AC-21 / D43）：本文件零本地短形拼装——`ApiType` 的映射产出的变体全落在
+/// `extract::` 的十值词表内。
 #[test]
-fn rust侧零本地位置表且类型词汇同源() {
+fn rust侧类型词汇同源且零短形拼装() {
     let source = include_str!("rust.rs");
     assert!(
         !source.contains("enum Position"),
-        "`extract/rust.rs` 零本地位置表（D43：唯一落点在 `extract/mod.rs`）"
+        "`extract/rust.rs` 零本地位置表（D43：类型词汇只在 `extract/mod.rs`）"
     );
     assert!(
         !source.contains("optional<") && !source.contains("list<"),
-        "本文件零短形拼装（短形唯一写出点是 `extract/mod.rs` 的私有 `render`）"
+        "本文件零短形拼装（短形词汇随 schema 面退役）"
     );
 
-    // 行为面：四类 Rust 类型归一后落到 `schema_type` 的同一批逻辑变体
+    // 行为面：四类 Rust 类型归一后落到同一批逻辑变体
     let source_text =
         "pub fn f(a: &str, b: i64, c: bool, d: Vec<u8>) -> Option<String> {\n    None\n}\n";
     let symbols = extract(source_text);
@@ -1200,14 +1198,7 @@ fn rust侧零本地位置表且类型词汇同源() {
     assert_eq!(
         symbol.returns,
         ApiType::Optional(Box::new(ApiType::OwnedString)),
-        "`Option<String>` → Optional(OwnedString)（与 `schema_type` 的 nullable 落点同形）"
-    );
-
-    // 两侧短形经公开入口比对（同一词汇 ⇒ 同一串）
-    assert_eq!(
-        normalize_signature(symbol),
-        "fn(str, int, bool, list<int>) -> optional<String>",
-        "归一签名即短形词汇的对外观测面"
+        "`Option<String>` → Optional(OwnedString)"
     );
 }
 
@@ -1345,12 +1336,24 @@ fn path读盘面未知形态零panic() {
         "五形态各走不命中通路（零伪造符号、零 panic）：{names:?}"
     );
 
-    // 源码自证：零新错误面（越根走「不命中」而非 `Err`）
+    // 源码自证：越根仍走「不命中」而非 `Err`——代码面唯一的 `ApiError` 产出点是协议语法错
     let source = include_str!("rust.rs");
+    let code = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        );
     assert_eq!(
-        source.matches("ApiError::").count(),
-        0,
-        "`extract/rust.rs` 内零 `ApiError::`（越根不扩错误面，D49）"
+        code.matches("ApiError::").count(),
+        1,
+        "`extract/rust.rs` 代码面唯一 `ApiError::` 是协议语法错（越根不扩错误面，D49）"
+    );
+    assert!(
+        code.contains("ApiError::Syntax("),
+        "该产出点是 `ApiError::Syntax`（协议文件解析失败）"
     );
 }
 
@@ -1681,8 +1684,8 @@ fn file形参保持私有与face形参() {
     }
     assert_eq!(
         source.matches("file: file.to_owned(),").count(),
-        2,
-        "两处符号构造点各落 `file`（`push_type` / `function_symbol`）"
+        5,
+        "五处符号构造点各落 `file`（实现侧三处 + 协议声明集两处）"
     );
     assert_eq!(
         source.matches("fn walk_items(").count(),
@@ -1711,8 +1714,8 @@ fn file形参保持私有与face形参() {
             source.matches("SymbolFace::Both").count(),
             source.matches("SymbolFace::Type").count()
         ),
-        (2, 2),
-        "四调用点各传 face：Struct / Enum → Both，Trait / Type → Type"
+        (2, 3),
+        "实现侧四调用点各传 face（Struct / Enum → Both，Trait / Type → Type）+ 协议声明集一处 Type"
     );
     assert_eq!(
         source.matches("face: match kind").count(),
@@ -4455,5 +4458,140 @@ fn rust侧源码doc抽取面口径() {
     assert!(
         source.contains("函数指针类型") && source.contains("实参不求值"),
         "`quote_like` 的 doc 写明 BareFn 真签名与实参不求值的近似口径"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// extract_protocol：协议声明集只读 `.i.rs`（`pub trait Ops` 方法 / 类型 / reexport / 见证）
+// ---------------------------------------------------------------------------
+
+/// 正向：`pub trait Ops` 方法（`-> impl Future<…>` 判 async）/ `pub struct/enum/type` /
+/// `pub use` reexport / `impl Ops for ()` 见证 / `use …::api_gen::X` 协议依赖事实；
+/// 非 `pub` 不进集；有体实现不进声明集。
+#[test]
+fn extract_protocol只读协议声明集与见证() {
+    let source = concat!(
+        "pub trait Ops {\n",
+        "    fn load(&self, id: String) -> String;\n",
+        "    fn fetch(&self) -> impl std::future::Future<Output = String> + Send;\n",
+        "}\n",
+        "pub struct Session {\n",
+        "    pub id: String,\n",
+        "}\n",
+        "pub enum Mode {\n",
+        "    A,\n",
+        "}\n",
+        "pub type Alias = (String, String);\n",
+        "struct Hidden;\n",
+        "fn private_helper() {}\n",
+        "impl Ops for () {\n",
+        "    fn load(&self, id: String) -> String {\n",
+        "        super::load(id)\n",
+        "    }\n",
+        "    fn fetch(&self) -> impl std::future::Future<Output = String> + Send {\n",
+        "        super::fetch()\n",
+        "    }\n",
+        "}\n",
+        "use crate::other::api_gen::OtherThing;\n",
+        "pub use super::api_gen::Shared;\n",
+    );
+    let set = extract_protocol("src/a.i.rs", source).expect("合法协议应 Ok");
+    let names = set.names();
+    for expected in ["load", "fetch", "Session", "Mode", "Alias"] {
+        assert!(
+            names.contains(&expected.to_owned()),
+            "`{expected}` 进协议声明集：{names:?}"
+        );
+    }
+    assert!(
+        !names.contains(&"Hidden".to_owned()),
+        "非 pub 类型不进声明集：{names:?}"
+    );
+    assert!(
+        !names.contains(&"private_helper".to_owned()),
+        "非 pub 自由函数不进声明集：{names:?}"
+    );
+    assert!(set.witnessed, "`impl Ops for ()` 记为见证（S2）");
+
+    let load = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "load")
+        .expect("load 在案");
+    assert_eq!(load.kind, ApiSymbolKind::Function, "trait 方法 = op");
+    assert!(!load.is_async, "同步方法不带 async");
+    assert_eq!(load.returns, ApiType::OwnedString, "`String` 返回归一");
+    assert_eq!(load.params.len(), 1, "接收者之外一个形参");
+    assert_eq!(load.params[0].name, "id", "形参名原样");
+    assert_eq!(load.file, "src/a.i.rs", "file 是协议文件");
+
+    let fetch = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "fetch")
+        .expect("fetch 在案");
+    assert!(fetch.is_async, "`-> impl Future<Output = …>` 判 async");
+    assert_eq!(fetch.returns, ApiType::OwnedString, "Future 的输出类型");
+
+    let session = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "Session")
+        .expect("Session 在案");
+    assert_eq!(session.kind, ApiSymbolKind::Type, "`pub struct` 是 Type");
+    assert_eq!(session.face, SymbolFace::Type, "只作类型含义");
+
+    let mode = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "Mode")
+        .expect("Mode 在案");
+    assert_eq!(mode.kind, ApiSymbolKind::Enum, "`pub enum` 是 Enum");
+
+    assert!(
+        set.imports
+            .iter()
+            .any(|import| import.names == vec!["OtherThing".to_owned()] && import.protocol),
+        "`use …::api_gen::X` 是协议依赖事实：{:?}",
+        set.imports
+    );
+    assert!(
+        set.imports.iter().all(
+            |import| !import.names.contains(&"load".to_owned()) && import.path != "super::load"
+        ),
+        "见证体 `super::load(...)` 是路径引用不是 `use`（零 protocolForeignDep）：{:?}",
+        set.imports
+    );
+    let shared = set
+        .reexports
+        .iter()
+        .find(|reexport| reexport.name == "Shared")
+        .expect("`pub use` 成 reexport");
+    assert_eq!(shared.target, "super::api_gen", "reexport 目标是模块路径");
+    assert_eq!(shared.alias, None, "无别名");
+}
+
+/// 边界 / 异常：非 `pub` 声明（trait / 类型 / 函数）不进声明集；语法错 ⇒ `ApiError::Syntax`
+/// 且文案点名协议文件。
+#[test]
+fn extract_protocol非pub不进集与语法错归syntax() {
+    let source = "trait Ops {\n    fn hidden(&self);\n}\nstruct Hidden;\nfn helper() {}\n";
+    let set = extract_protocol("src/a.i.rs", source).expect("合法协议应 Ok");
+    assert!(
+        set.symbols.is_empty(),
+        "非 pub 声明不进协议声明集：{:?}",
+        set.names()
+    );
+    assert!(!set.witnessed, "无 `impl Ops for ()` ⇒ 无见证");
+
+    let error = extract_protocol("src/bad.i.rs", "pub trait Ops {\n").expect_err("语法错应 Err");
+    assert!(
+        matches!(error, crate::api::ApiError::Syntax(_)),
+        "语法错归 `ApiError::Syntax`：{error:?}"
+    );
+    assert!(
+        error.message().contains("src/bad.i.rs"),
+        "错误文案点名协议文件：{}",
+        error.message()
     );
 }

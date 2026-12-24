@@ -176,11 +176,9 @@ pub fn scan(input: ScanInput<'_>) -> Result<ScanOutcome, CheckError> {
         if !is_source_file(&rel) {
             continue;
         }
-        // 生成物 `.i.*` 只作转写、不是手写消费：不从它们生产依赖事实（文件树照常
-        // 展示；谓词单点见 `is_generated_file_name`）。
-        if is_generated_file_name(&rel) {
-            continue;
-        }
+        // 协议文件 `.i.*` **照常入扫描**：它的 `use` / `import` 就是该元素声明的对外依赖
+        // 事实。`is_generated_file_name` 仍是命名判据单点（orphan / 收录集 / 写闸射程），
+        // 只是不再当「跳过扫描」开关。
         // ② 范围过滤（给了白名单就只留清单内的源文件；全仓口径恒 `None`）
         if allowed.as_ref().is_some_and(|files| !files.contains(&rel)) {
             continue;
@@ -342,16 +340,15 @@ pub(crate) fn is_source_file(rel: &str) -> bool {
     }
 }
 
-/// 文件名是否**形如生成物**（末段 `<主干>.i.<ext>`、`ext ∈ {rs, ts, tsx, js, jsx}`、
-/// 主干非空）——生成物命名判据的**单点**（scan 的源文件枚举与孤儿扫描共用）。
+/// 文件名是否**形如协议文件**（末段 `<主干>.i.<ext>`、`ext ∈ {rs, ts, tsx, js, jsx}`、
+/// 主干非空）——协议命名判据的**单点**（写闸射程 / 收录集识别 / 孤儿扫描共用）。
 ///
 /// **刻意比 [`crate::api::paths::generated_rel`] 宽**：落点只产 `.rs` / `.ts`，本判据
-/// 要**发现**历史遗留的 `.i.tsx` / `.i.js`——它们是应当清理的旧生成物。
+/// 要**发现**历史遗留的 `.i.tsx` / `.i.js`——它们是应当清理的历史残留。
 ///
-/// **扫描面 MUST NOT 从生成物生产依赖事实**：`.i.*` 的 `pub use` / `export type` 是
-/// 生成器对 `$defs` 的转写，不是手写消费；把它当事实会让每个透明条目变成一条值边，
-/// 也会与消费方自己的 import 重复计数。文件树仍可展示它们（遍历入口不变）。
-pub(crate) fn is_generated_file_name(name: &str) -> bool {
+/// **本判据不是「跳过扫描」的开关**：协议文件 `.i.*` 照常入扫描，它的 `use` / `import`
+/// 就是该元素声明的对外依赖事实（红线两闸的输入）。
+pub fn is_generated_file_name(name: &str) -> bool {
     if !is_source_file(name) {
         return false;
     }

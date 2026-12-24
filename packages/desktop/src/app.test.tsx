@@ -216,7 +216,7 @@ const ARCHI_ELEMENTS = [
   {
     fqn: 'App',
     kind: 'package' as const,
-    api: 'declared' as const,
+    api: null,
     path: [],
     summary: null,
     metadata: {},
@@ -229,7 +229,7 @@ const ARCHI_ELEMENTS = [
   {
     fqn: 'App.Auth',
     kind: 'composite' as const,
-    api: 'declared' as const,
+    api: 'none',
     path: ['./src/auth/'],
     summary: '认证域',
     metadata: {},
@@ -241,18 +241,17 @@ const ARCHI_ELEMENTS = [
   },
 ];
 
-/** 接口资产的「不在盘」八字段（本套件不切公共面，取空态）。 */
+/** 接口资产的「不在盘」九字段（本套件不切公共面，取空态；`categories` 随协议面退役）。 */
 function interfaceAsset(): ArchiInterfaceAsset {
   return {
-    path: '.dev-team/architecture/models/App.schema.json',
+    path: 'src/auth/src/lib.i.rs',
     present: false,
     bytes: 0,
     ops: [],
     classes: [],
     types: [],
     reexports: [],
-    categories: {},
-    abstract: '接口未写（`.schema.json` 不在盘）',
+    abstract: '协议未写（i 文件不在盘）',
     reexportedAs: [],
   };
 }
@@ -271,7 +270,7 @@ function moduleDetailOf(fqn: string): ArchiModuleDetail {
     dependedBy: [],
     children: [],
     doc: null,
-    api: { status: 'none', contractPath: null, schemaPath: null, generatedPath: null },
+    api: { contractPath: null, apiPath: null },
     resolvedEntry: { path: null, absence: 'undeclared', problem: '未声明 `entry`' },
     fileHash: `sha256:${'b'.repeat(64)}`,
     assets: {
@@ -2053,5 +2052,36 @@ describe('App：顶栏收件箱入口（desktop-notification-hub）', () => {
         .at(-1);
       expect(lastListChanges).toEqual(['list_changes', { root: SECOND.root }]);
     });
+  });
+});
+
+describe('App：本变更夹具换形（api 三态与旧字段零命中）', () => {
+  it('ARCHI_ELEMENTS 夹具为换形后 api 三态字符串（null / "none"），无旧字段', () => {
+    expect(ARCHI_ELEMENTS.map((element) => element.api)).toEqual([null, 'none']);
+    for (const element of ARCHI_ELEMENTS) {
+      expect(element.api === null || typeof element.api === 'string').toBe(true);
+    }
+  });
+
+  it('api 三态（null / "none" / 路径）均可表达且不依赖旧字段', () => {
+    const probes: Array<string | null> = [null, 'none', 'src/auth/src/lib.i.rs'];
+    for (const api of probes) {
+      const element: ArchiElement = { ...ARCHI_ELEMENTS[1], api };
+      expect(element.api).toBe(api);
+    }
+    const detail = moduleDetailOf('App.Auth');
+    expect(detail.api).toEqual({ contractPath: null, apiPath: null });
+    expect('categories' in detail.assets.interface).toBe(false);
+    expect(detail.assets.interface.path ?? '').not.toContain('schema.json');
+  });
+
+  it('旧字段零命中：夹具不含 categories / schemaPath / generatedPath / mismatched / missing', () => {
+    const serialized = JSON.stringify({
+      elements: ARCHI_ELEMENTS,
+      detail: moduleDetailOf('App.Auth'),
+    });
+    for (const retired of ['categories', 'schemaPath', 'generatedPath', 'mismatched', 'missing']) {
+      expect(serialized, `夹具零 ${retired}`).not.toContain(retired);
+    }
   });
 });

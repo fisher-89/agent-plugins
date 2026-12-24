@@ -11,7 +11,7 @@
 //! 故分槽在这里做，零新 DTO 字段。
 //!
 //! **`artifacts` 是非可空入参**：本层不做 fail-open——`artifact_check` 的失败由调用方处置
-//! （`check_payload` → `Err`、`preclose` → skipped 臂），MUST NOT 退化成空三列。
+//! （`check_payload` → `Err`、`preclose` → skipped 臂），MUST NOT 退化成空两列。
 
 use std::collections::BTreeMap;
 
@@ -124,9 +124,8 @@ pub(crate) fn check_problems(
         "suppressed": suppressed,
         "truncated": truncated,
         "artifacts": {
-            "mismatched": artifacts.mismatched,
+            "unformatted": artifacts.unformatted,
             "orphaned": artifacts.orphaned,
-            "missing": artifacts.missing,
         },
     })
 }

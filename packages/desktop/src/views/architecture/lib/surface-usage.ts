@@ -48,8 +48,7 @@ function freeze(into: Map<string, Set<string>>): Map<string, string[]> {
  * 字典序：**组数即依赖数**（同一组内重复出现的同名不抬数），与关系图里看到的组一一对应。
  * 零 IO、零命令、确定性。
  *
- * MUST NOT 读 schema 的 `$ref`：`$ref` 是接口内部的引用关系，任何 `$ref` 都不等同于模块依赖
- * 声明。
+ * MUST NOT 读协议正文：协议内部的类型引用不等同于模块依赖声明。
  */
 export function surfaceUsage(incoming: ArchiRollupGroup[]): SurfaceUsage {
   const apis = new Map<string, Set<string>>();

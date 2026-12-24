@@ -1175,7 +1175,7 @@
     },
     "archi_api_check": {
       "x-function": {
-        "description": "契约生成物新鲜度的检查（零写盘；三类差异 — mismatched / orphaned / missing — 见出参）。结构错 / 契约资产非法 → `Err`。",
+        "description": "协议格式与孤儿的检查（零写盘；两列差异 — unformatted / orphaned — 见出参）。结构错 / 协议非法 → `Err`。",
         "params": [
           {
             "name": "root",
@@ -1195,9 +1195,9 @@
         "async": true
       }
     },
-    "archi_api_generate": {
+    "archi_api_format": {
       "x-function": {
-        "description": "契约生成物写盘（只增只改、从不删；孤儿只报告不删）。结构错即零写盘；写盘非原子——单份失败即 `Err` 且已写部分不回滚。",
+        "description": "协议格式整理（只增只改、从不删；孤儿只报告不删）。结构错即零写盘；写盘非原子——单份失败即 `Err` 且已写部分不回滚。",
         "params": [
           {
             "name": "root",

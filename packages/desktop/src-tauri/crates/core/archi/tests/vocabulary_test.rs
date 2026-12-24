@@ -72,7 +72,7 @@ const DIAGNOSTIC_KINDS: [&str; 11] = [
     "dependsOnAncestor",
     "unknownReference",
     "orphanHierarchy",
-    "entryOutsidePath",
+    "outsidePath",
     "duplicatePath",
 ];
 const EDGE_MARKS: [&str; 4] = ["none", "unfulfilled", "crossKind", "exempt"];
@@ -236,7 +236,7 @@ fn 三面词汇集相等且缺失即点名() {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
-        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::OutsidePath,
         DiagnosticKind::DuplicatePath,
     ] {
         vocabulary_face.insert(kind.as_str().to_owned());
@@ -279,7 +279,7 @@ fn 封闭词汇值域十组() {
         DiagnosticKind::DependsOnAncestor,
         DiagnosticKind::UnknownReference,
         DiagnosticKind::OrphanHierarchy,
-        DiagnosticKind::EntryOutsidePath,
+        DiagnosticKind::OutsidePath,
         DiagnosticKind::DuplicatePath,
     ]
     .into_iter()
@@ -462,239 +462,25 @@ fn 空模型与停摆态可区分() {
 }
 
 // ===========================================================================
-// 第四面：`ApiStatus` 词汇并入四面一致性（`module-api-contract-format` / AC-8 / AC-10）
-//
-// `api` 状态二值（`declared` / `none`）作为第四面参与「枚举全值词表 ↔ DTO 投影串 ↔
-// 进程内诊断集」的三面同源对拍；词表从 `ApiStatus::ALL` 派生、MUST NOT 手抄。
-// ===========================================================================
-
-use archi::dto::{ApiStatus, ArchiElement};
-
-/// 正向（AC-8）：`DiagnosticKind` 11 / `ElementKind` 3 / `ApiStatus` 2 全部在场；
-/// 三面各自去重后长度不变。
-#[test]
-fn 词汇集新增api面() {
-    assert_eq!(
-        DiagnosticKind::ALL.len(),
-        11,
-        "结构诊断十一值（+两停摆判据）"
-    );
-    assert_eq!(ElementKind::ALL.len(), 3, "元素 kind 三值（`domain` 退役）");
-    assert_eq!(ApiStatus::ALL.len(), 2, "api 状态二值（第四面）");
-
-    let faces: [(&str, Vec<&str>); 3] = [
-        (
-            "diagnostic",
-            DiagnosticKind::ALL
-                .iter()
-                .map(|kind| kind.as_str())
-                .collect(),
-        ),
-        (
-            "kind",
-            ElementKind::ALL.iter().map(|kind| kind.as_str()).collect(),
-        ),
-        (
-            "api",
-            ApiStatus::ALL
-                .iter()
-                .map(|status| status.as_str())
-                .collect(),
-        ),
-    ];
-    for (label, words) in faces {
-        let unique: BTreeSet<&str> = words.iter().copied().collect();
-        assert_eq!(
-            unique.len(),
-            words.len(),
-            "{label} 面去重后长度不变（重复值不可绕过词表对拍）"
-        );
-    }
-}
-
-/// 正向（AC-10）：`ApiStatus::ALL` 逐值 `as_str()` 与含该值的 `ArchiElement` 序列化
-/// 文本中的 `"api"` 字段值逐字相等（两面对拍，零手抄词表）。
-#[test]
-fn api_status线词与投影串对拍() {
-    for status in ApiStatus::ALL {
-        let element = ArchiElement {
-            fqn: "App.Core.Mod".to_owned(),
-            kind: ElementKind::Module,
-            api: status,
-            entry: None,
-            path: vec!["src/mod/".to_owned()],
-            summary: None,
-            metadata: std::collections::BTreeMap::new(),
-            model_file: ".dev-team/architecture/graph/model/01.toml".to_owned(),
-            model_line: 1,
-            mark: NodeMark::None,
-            doc: None,
-        };
-        let value = serde_json::to_value(&element).expect("序列化成功");
-        assert_eq!(
-            value["api"],
-            serde_json::json!(status.as_str()),
-            "投影串的 api 字段与 as_str() 逐字相等（{status:?}）"
-        );
-        // 投影串的其余面词仍在既有词集内（零扩散）
-        let vocabulary: BTreeSet<String> =
-            vocabulary_in(&value, &["module", "warn", "declared", "none"]);
-        assert!(
-            vocabulary.contains(status.as_str()),
-            "投影串词集含 api 词 {:?}",
-            status.as_str()
-        );
-    }
-}
-
-/// 异常（Enum N+1）：三面词集两两不互相包含。
-#[test]
-fn 词集互不包含() {
-    let api_words: BTreeSet<&str> = ApiStatus::ALL
-        .iter()
-        .map(|status| status.as_str())
-        .collect();
-    let kind_words: BTreeSet<&str> = ElementKind::ALL.iter().map(|kind| kind.as_str()).collect();
-    let diagnostic_words: BTreeSet<&str> = DiagnosticKind::ALL
-        .iter()
-        .map(|kind| kind.as_str())
-        .collect();
-    for (left_label, left) in [("api", &api_words), ("kind", &kind_words)] {
-        for (right_label, right) in [("api", &api_words), ("diagnostic", &diagnostic_words)] {
-            if left_label == right_label {
-                continue;
-            }
-            assert!(
-                !left.is_subset(right) && !right.is_subset(left),
-                "{left_label} 与 {right_label} 词集互不包含"
-            );
-        }
-    }
-}
-
-/// 边界（既有三面零变化）：改动前三面的词集与词序逐字相等（api 面为追加，零重排 /
-/// 零删除）。
-#[test]
-fn 既有三面词序零变化() {
-    let diagnostics: Vec<&str> = DiagnosticKind::ALL
-        .iter()
-        .map(|kind| kind.as_str())
-        .collect();
-    assert_eq!(
-        diagnostics.len(),
-        11,
-        "结构诊断十一值（前九值零重排，末两位 `entryOutsidePath` / `duplicatePath`）：{diagnostics:?}"
-    );
-    assert_eq!(
-        diagnostics[9..].to_vec(),
-        vec!["entryOutsidePath", "duplicatePath"],
-        "两新诊断末位追加（既有九词零重排）：{diagnostics:?}"
-    );
-    let kinds: Vec<&str> = ElementKind::ALL.iter().map(|kind| kind.as_str()).collect();
-    assert_eq!(
-        kinds,
-        vec!["package", "module", "composite"],
-        "元素 kind 三值词序（`domain` 退役）"
-    );
-    let api: Vec<&str> = ApiStatus::ALL
-        .iter()
-        .map(|status| status.as_str())
-        .collect();
-    assert_eq!(api, vec!["declared", "none"], "api 二值（第四面追加）");
-}
-
-/// 边界：`ApiStatus` 缺省为 `declared`，且 serde 线形与 `as_str()` 一致；词汇外形态
-/// 反序列化即 `Err`。
-#[test]
-fn api_status缺省与线形封闭() {
-    assert_eq!(
-        ApiStatus::default(),
-        ApiStatus::Declared,
-        "缺省 declared（模型未写该键即承诺有契约）"
-    );
-    for status in ApiStatus::ALL {
-        let word = status.as_str();
-        assert_eq!(
-            serde_json::to_value(status).expect("序列化成功"),
-            serde_json::json!(word),
-            "serde 线形与 as_str() 一致（{word}）"
-        );
-        let back: ApiStatus =
-            serde_json::from_value(serde_json::json!(word)).expect("反序列化成功");
-        assert_eq!(back, status, "{word} 往返逐值相等");
-    }
-    for word in ["Declared", "NONE", "none ", "off", ""] {
-        assert!(
-            serde_json::from_value::<ApiStatus>(serde_json::json!(word)).is_err(),
-            "词汇外形态 MUST 反序列化失败：{word:?}"
-        );
-    }
-}
-
-/// 异常（封闭性 / `entry` 的开放值域）：`entry` 的值域是单值三态（省略 / `"none"` /
-/// 单个 repo 相对路径），故它不派生任何词表——四面 `ALL` 的线词集合里零 `entry` 字样，
-/// 且 `DiagnosticKind` 为十一值、`ArchiApiFindingKind` 为十一值（入口不可用的两条理由
-/// 同报 `apiEntryMissing`，落位 / 重复两条在装载期停摆）。
-#[test]
-fn entry不派生词表且四面封闭() {
-    assert_eq!(
-        archi::dto::ElementKind::ALL.len(),
-        3,
-        "元素 kind 四面之一封闭三值"
-    );
-    assert_eq!(
-        archi::dto::DiagnosticKind::ALL.len(),
-        11,
-        "结构诊断十一值（两停摆判据末位追加，入口值面 MUST NOT 再扩一类）"
-    );
-    assert_eq!(
-        archi::drift::report::ArchiApiFindingKind::ALL.len(),
-        11,
-        "契约判据十一值（四条入口理由同报 `apiEntryMissing`）"
-    );
-
-    let words: Vec<&str> = archi::dto::ElementKind::ALL
-        .iter()
-        .map(|kind| kind.as_str())
-        .chain(
-            archi::dto::DiagnosticKind::ALL
-                .iter()
-                .map(|diagnostic| diagnostic.as_str()),
-        )
-        .chain(
-            archi::dto::ApiStatus::ALL
-                .iter()
-                .map(|status| status.as_str()),
-        )
-        .collect();
-    for word in &words {
-        assert_ne!(
-            *word, "entry",
-            "`entry` 不是词表值（开放值域不进封闭集）：{words:?}"
-        );
-    }
-}
-
-// ===========================================================================
 // `doc` 面词汇三面（枚举 / `ALL` / 线格式词）与退役词汇组
 //
-// `ArchiApiFindingKind` 十一值、`ApiFindingSeverity` 二值、`ArchiDriftKind` 十值：线格式词
+// `ArchiApiFindingKind` 十二值、`ApiFindingSeverity` 二值、`ArchiDriftKind` 十值：线格式词
 // 与 `ALL` 逐值对拍（金样与 IPC 面都只认这一份词表）；文档种类 / 文档来源 / 警告种类三组
 // 词汇随文档关联能力退役，观察项词汇（`ArchiObservationKind` 一族）随观察桶退役，
 // 零引用零定义。
 // ===========================================================================
 
-/// 正向：`ArchiApiFindingKind` 十一值——`ALL` 逐值 `as_str` 两两不等，序列化值与 `as_str`
+/// 正向：`ArchiApiFindingKind` 十二值——`ALL` 逐值 `as_str` 两两不等，序列化值与 `as_str`
 /// 逐值相等（`doc` 组只剩 `docMissing` 一词，`schema` 组单成员 `schemaMissing`；
 /// `apiSignatureMismatch` 退役、`apiRelationMismatch` 补位）。
 #[test]
-fn 契约判据十一值三面对拍() {
+fn 契约判据十二值三面对拍() {
     use archi::drift::report::ArchiApiFindingKind;
 
     assert_eq!(
         ArchiApiFindingKind::ALL.len(),
-        11,
-        "十一值清单（`doc` 组只剩 `docMissing`，`schema` 组单成员）"
+        12,
+        "十二值清单（新增 `protocolUnlinked`；`apiMissing` 换面、`apiUnfulfilled` 同名换义）"
     );
     let mut words = Vec::new();
     for kind in ArchiApiFindingKind::ALL {
@@ -722,16 +508,29 @@ fn 契约判据十一值三面对拍() {
         "apiDocMissing",
         "apiReexportDrift",
         "apiSignatureMismatch",
+        "apiConstructorDeclared",
+        "apiRefMissing",
+        "schemaMissing",
     ] {
         assert!(
             !words.contains(&retired),
             "退役词零残留：{retired} / {words:?}"
         );
+        for (label, source) in [
+            ("lib.i.rs", include_str!("../src/lib.i.rs")),
+            ("report.rs", include_str!("../src/drift/report.rs")),
+            ("config.rs", include_str!("../src/drift/config.rs")),
+        ] {
+            assert!(
+                !source.contains(retired),
+                "{label} 零退役判据词 `{retired}`（枚举 / ALL / as_str / 豁免键表）"
+            );
+        }
     }
     let mut unique = words.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!(unique.len(), 11, "十一词两两不等：{words:?}");
+    assert_eq!(unique.len(), 12, "十二词两两不等：{words:?}");
     assert_eq!(
         ArchiApiFindingKind::ALL[0],
         ArchiApiFindingKind::ApiEntryMissing,
@@ -740,7 +539,7 @@ fn 契约判据十一值三面对拍() {
 }
 
 /// 正向 / 异常：`ApiFindingSeverity` 二值——`ALL` 逐值线词 `warn` / `error`，
-/// `severity()` 的返回值 ∈ `ALL`（十一值逐值验证），零 `off` 档残留。
+/// `severity()` 的返回值 ∈ `ALL`（十二值逐值验证），零 `off` 档残留。
 #[test]
 fn 档位二值封闭且severity落在其上() {
     use archi::drift::report::{severity, ApiFindingSeverity, ArchiApiFindingKind};
@@ -1005,6 +804,14 @@ fn 退役词汇五词零命中() {
         0,
         "`EntryVia` 已退役（投影改 `absence`）"
     );
+    assert!(
+        !words.contains("entryOutsidePath"),
+        "退役诊断线词 `entryOutsidePath` 零命中：{words:?}"
+    );
+    assert!(
+        !dto_source.contains("entryOutsidePath"),
+        "`dto.rs` 零 `entryOutsidePath`（换名后线词 only `outsidePath`）"
+    );
 }
 
 /// 异常（`domain` 零命中）：产品源码（本 crate 非测试文件）与知识文本逐文件零 `"domain"`
@@ -1056,15 +863,15 @@ fn 根面零再导出入口缺席类型() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更（AC-1 / AC-3）：21 值 checks 词表与范围开关类型退役
+// 本变更（AC-1 / AC-3）：22 值 checks 词表与范围开关类型退役
 // ---------------------------------------------------------------------------
 
-/// 修改（AC-1 / AC-3）：`checks` 词表 21 值 = 漂移 `ALL`（10）+ 契约 `ALL`（11）之并、
+/// 修改（AC-1 / AC-3）：`checks` 词表 22 值 = 漂移 `ALL`（10）+ 契约 `ALL`（12）之并、
 /// 无重名、顺序固定；`load_config` 与两型从 crate 根可达（契约见证签名一致）；旧范围
 /// 开关类型 `PathRule` / `PathRules` 与 `parse_path_rules` 在产品源码零命中（不再可从
 /// config 模块命名）。
 #[test]
-fn checks词表二十一律与范围开关类型退役() {
+fn checks词表二十二律与范围开关类型退役() {
     use archi::drift::report::{ArchiApiFindingKind, ArchiDriftKind};
 
     let drift: Vec<String> = ArchiDriftKind::ALL
@@ -1076,13 +883,13 @@ fn checks词表二十一律与范围开关类型退役() {
         .map(|kind| kind.as_str().to_owned())
         .collect();
     assert_eq!(drift.len(), 10, "漂移词表十值不变");
-    assert_eq!(api.len(), 11, "契约词表十一值不变");
+    assert_eq!(api.len(), 12, "契约词表十二值");
     let mut union: Vec<String> = drift.clone();
     union.extend(api.clone());
     let unique: BTreeSet<&str> = union.iter().map(String::as_str).collect();
-    assert_eq!(unique.len(), 21, "21 = 10 + 11，无重名");
+    assert_eq!(unique.len(), 22, "22 = 10 + 12，无重名");
     assert_eq!(&union[..10], drift.as_slice(), "前 10 值即漂移 ALL 序");
-    assert_eq!(&union[10..], api.as_slice(), "后 11 值即契约 ALL 序");
+    assert_eq!(&union[10..], api.as_slice(), "后 12 值即契约 ALL 序");
 
     // 根出口面：`load_config` 的公开签名与两型均可命名
     let loader: fn(&str, &[String]) -> Result<archi::CheckConfig, String> = archi::load_config;
@@ -1118,6 +925,92 @@ fn checks词表二十一律与范围开关类型退役() {
     ] {
         for name in &retired {
             assert!(!source.contains(name.as_str()), "{label} 零命中：{name}");
+        }
+    }
+}
+
+/// 正向 / 异常（本变更）：`category` 八组无空组（12 值逐值落组）；`ApiStatus` 第四面删除——
+/// 源码 / 协议 / 本文件零 `ApiStatus` 引用。
+#[test]
+fn 契约判据类别八组与ApiStatus退役() {
+    use archi::api::check::category_of;
+    use archi::drift::report::ArchiApiFindingKind;
+    use std::collections::BTreeSet;
+
+    let mut groups: BTreeSet<&str> = BTreeSet::new();
+    for kind in ArchiApiFindingKind::ALL {
+        groups.insert(category_of(kind));
+    }
+    let observed: Vec<&str> = groups.into_iter().collect();
+    assert_eq!(observed.len(), 8, "category 恰八组：{observed:?}");
+    for group in [
+        "entry", "contract", "relation", "reexport", "nesting", "protocol", "doc", "api",
+    ] {
+        assert!(observed.contains(&group), "八组含 `{group}`：{observed:?}");
+    }
+    for retired_group in ["constructor", "schema"] {
+        assert!(
+            !observed.contains(&retired_group),
+            "旧组名 `{retired_group}` 零命中：{observed:?}"
+        );
+    }
+
+    for (label, source) in [
+        ("src/lib.rs", include_str!("../src/lib.rs")),
+        ("src/dto.rs", include_str!("../src/dto.rs")),
+        (
+            "src/drift/report.rs",
+            include_str!("../src/drift/report.rs"),
+        ),
+        ("src/lib.i.rs", include_str!("../src/lib.i.rs")),
+    ] {
+        assert!(
+            !source.contains("ApiStatus"),
+            "{label} 零 `ApiStatus`（二值枚举已随 `api` 三态退役）"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 退役判据词在语料零命中（本变更）
+// ---------------------------------------------------------------------------
+
+/// 递归读文本语料（判据金样 / 模型 / 协议语料）。
+fn collect_corpus_texts(dir: &Path, out: &mut Vec<(String, String)>) {
+    for entry in fs::read_dir(dir).expect("读语料目录失败").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_corpus_texts(&path, out);
+            continue;
+        }
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("读语料文件失败（{}）：{error}", path.display()));
+        out.push((path.display().to_string(), text));
+    }
+}
+
+/// 异常：`apiConstructorDeclared` / `apiRefMissing` / `schemaMissing` /
+/// `entryOutsidePath` 四退役词在判据与漂移语料全文零命中。
+#[test]
+fn 退役判据词在语料零命中() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("corpus");
+    let mut texts: Vec<(String, String)> = Vec::new();
+    collect_corpus_texts(&corpus, &mut texts);
+    assert!(
+        !texts.is_empty(),
+        "语料非空（对照臂）：{}",
+        corpus.display()
+    );
+    for (file, text) in &texts {
+        for retired in [
+            "apiConstructorDeclared",
+            "apiRefMissing",
+            "schemaMissing",
+            "entryOutsidePath",
+        ] {
+            assert!(!text.contains(retired), "语料 {file} 零退役词 `{retired}`");
         }
     }
 }

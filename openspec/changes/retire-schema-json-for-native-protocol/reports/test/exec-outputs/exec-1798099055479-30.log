@@ -1,0 +1,15 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=16 ===
+[33m15:57:37 (13976) WARN ProjectReader[39m Glob pattern "src/views/architecture/lib/interface-detail.ts" did not result in any files.
+[32m15:57:37 (13976) INFO ProjectReader[39m Found 15 of 357 file(s) to be mutated.
+[32m15:57:38 (13976) INFO Instrumenter[39m Instrumented 15 source file(s) with 1098 mutant(s)
+[32m15:57:38 (13976) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m15:57:41 (13976) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m16:00:42 (13976) INFO DryRunExecutor[39m Initial test run succeeded. Ran 2987 tests in 3 minutes and 1 second (net 93853.32580000024 ms, overhead 87136.67419999976 ms).
+[32m16:13:16 (13976) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/retire-schema-json-for-native-protocol/openspec/changes/retire-schema-json-for-native-protocol/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m16:13:16 (13976) INFO MutationTestExecutor[39m Done in 15 minutes and 38 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=184 ===
+Found 438 mutants to test
+438 mutants tested in 11m: 438 unviable
+ WARN No mutants were viable: perhaps there is a problem with building in a scratch directory. Look in mutants.out/log/* for more information.

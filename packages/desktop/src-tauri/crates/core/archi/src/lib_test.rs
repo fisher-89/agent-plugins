@@ -1,7 +1,7 @@
 //! crate 根模块级测试（`Backend.Core.Archi`）：本变更把 `types` 从 TOML 一路送到出线
 //! 投影与写面——解析期值面六拒（含跨清单同名）、AST / DTO 各加一个开放值集字段、写面
-//! 三态与键序、解析 → AST → DTO 三段同源，以及两条零改动回归锚（契约 op
-//! `is_identifier` / `is_fqn` 与封闭词汇 / `ELEMENT_FIELD_NAMES` 八项）。
+//! 三态与键序、解析 → AST → DTO 三段同源，以及零改动回归锚（契约 op `is_fqn` 与封闭词汇 /
+//! `ELEMENT_FIELD_NAMES` 八项）。
 //!
 //! 零 mock：`TomlParser::parse` 只吃 `&str`；`apply_relation_upsert` 是纯函数；
 //! `plan_relation_upsert` 与 `graph_view` 走 std 自建的 `TempDir` RAII 夹具落真实临时
@@ -19,9 +19,7 @@ use crate::dto::{self, DiagnosticKind};
 use crate::edit::{EditErrorKind, ElementSpec, RelationSpec, WriteAction};
 use crate::model::{Model, ParseOutcome, Relation};
 use crate::parse::{SourceParser, TomlParser, ELEMENT_FIELD_NAMES};
-use crate::{
-    apply_element_spec, apply_relation_upsert, is_fqn, is_identifier, plan_relation_upsert, Reorder,
-};
+use crate::{apply_element_spec, apply_relation_upsert, is_fqn, plan_relation_upsert, Reorder};
 
 // ---------------------------------------------------------------------------
 // 解析 / 断言 helper
@@ -1014,20 +1012,9 @@ fn 写面回读比对含types() {
 // 零改动回归锚：契约 op 与封闭词汇
 // ---------------------------------------------------------------------------
 
-/// 回归：`is_identifier` / `is_fqn` 判据逐字不变（`types` 不进两个 op 的签名）。
+/// 回归：`is_fqn` 判据逐字不变（`types` 不进契约 op 的签名）。
 #[test]
 fn 契约op回归() {
-    for (token, expected) in [
-        ("App", true),
-        ("_a1", true),
-        ("", false),
-        ("1a", false),
-        ("a-b", false),
-        ("App.Auth", false),
-        ("类型", false),
-    ] {
-        assert_eq!(is_identifier(token), expected, "is_identifier({token:?})");
-    }
     for (fqn, expected) in [
         ("App", true),
         ("App.Auth", true),
@@ -1069,10 +1056,7 @@ fn 封闭词汇计数零改动() {
         drift.contains("if relation.apis.is_empty() && relation.types.is_empty()"),
         "⑦ᵃ 闸门在两清单皆空时跳过（纯 `types` 边照常对账）"
     );
-    assert!(
-        drift.contains("edge_used_for(edges, contract)"),
-        "逐名种类取数单点"
-    );
+    assert!(drift.contains("edge_used_for(edges)"), "逐名种类取数单点");
     assert!(
         drift.contains(
             "api_buckets_by_kind(&relation.apis, &relation.types, &used.apis, &used.types)"
@@ -1084,31 +1068,6 @@ fn 封闭词汇计数零改动() {
 // ---------------------------------------------------------------------------
 // 候选兜底接线与零随动：两契约 op 的形态越界、`lib.rs` 两行声明、其余三处文案
 // ---------------------------------------------------------------------------
-
-/// 边界（形态越界）：`is_identifier` 的判据只有「首字符 ASCII 字母或下划线 + 其余 ASCII
-/// 字母数字或下划线」——无长度上限、零特征面校验，故越界形态一律不 panic，且按这条判据
-/// 给值（1001 字符的合法形态仍为真，这不是长度闸）。
-#[test]
-fn is_identifier形态越界() {
-    let long = "a".repeat(1001);
-    for (token, expected) in [
-        ("", false),
-        ("\n", false),
-        ("a\nb", false),
-        ("\0", false),
-        ("a\0b", false),
-        ("🚀", false),
-        ("全角Ａ", false),
-        ("a-b", false),
-        (long.as_str(), true),
-    ] {
-        assert_eq!(
-            is_identifier(token),
-            expected,
-            "is_identifier({token:?})：判据是字符集而非长度"
-        );
-    }
-}
 
 /// 边界：`is_fqn` 的判据只有三条（非空 / 无路径分隔符与盘符前缀 / 无空段）——它不问
 /// 「段内字符长什么样」也不设长度闸，故尾分隔符与空段一律为假，其余越界形态零 panic。
@@ -1130,7 +1089,8 @@ fn is_fqn形态越界() {
     }
 }
 
-/// 回归：其余三处「元素不存在」文案逐字在位，四文件零 `近似候选`（本轮零接线、零外溢）。
+/// 回归：四处「元素不存在」文案逐字在位，四文件零 `近似候选`（本轮零接线、零外溢）。
+/// `api::bootstrap` 一座随 `bootstrap` 退役离场，改由 `resolve` / `trace` 两座顶位。
 #[test]
 fn 其余三处元素不存在文案零随动() {
     let relation = include_str!("relation.rs");
@@ -1138,10 +1098,15 @@ fn 其余三处元素不存在文案零随动() {
         relation.contains("元素不存在：{from}（模型共 {} 个元素）"),
         "`edge_facts` 文案逐字在位"
     );
-    let api = include_str!("api/mod.rs");
+    let resolve = include_str!("resolve.rs");
     assert!(
-        api.contains("元素不存在：{element}（模型共 {} 个元素）"),
-        "`api::bootstrap` 文案逐字在位"
+        resolve.contains("元素不存在：{fqn}（模型共 {} 个元素）"),
+        "`resolve` 文案逐字在位"
+    );
+    let trace = include_str!("trace.rs");
+    assert!(
+        trace.contains("元素不存在：{fqn}（模型共 {} 个元素）"),
+        "`trace` 文案逐字在位"
     );
     let messages = include_str!("edit/messages.rs");
     assert!(
@@ -1156,7 +1121,8 @@ fn 其余三处元素不存在文案零随动() {
 
     for (name, source) in [
         ("relation.rs", relation),
-        ("api/mod.rs", api),
+        ("resolve.rs", resolve),
+        ("trace.rs", trace),
         ("edit/messages.rs", messages),
         ("edit/mod.rs", edit),
     ] {
@@ -1194,7 +1160,7 @@ fn 候选面可见性全crate内() {
         );
     }
     // 候选面零借用契约 op 与检索分词：段序列归一在 `suggest` 自持（D-9）
-    for needle in ["is_identifier", "is_fqn", "search::", "tokenize"] {
+    for needle in ["is_fqn", "search::", "tokenize"] {
         assert!(
             code.iter().all(|line| !line.contains(needle)),
             "`suggest.rs` 代码面零借用 `{needle}`（归一函数自持）"
@@ -1329,10 +1295,16 @@ fn IPC命令名逐字保留() {
         "命令名上下文逐字在案"
     );
     let api = include_str!("api/mod.rs");
-    for needle in ["archi_api_check", "archi_api_generate"] {
+    for needle in ["archi_api_check", "archi_api_format"] {
         assert!(
             api.contains(needle) || dto.contains(needle),
             "IPC 命令名 {needle} 逐字保留"
+        );
+    }
+    for retired in ["archi_api_generate", "archiApiGenerate"] {
+        assert!(
+            !dto.contains(retired) && !api.contains(retired),
+            "退役命令名 {retired} 零命中"
         );
     }
 }
@@ -1400,7 +1372,7 @@ fn 根出口面与删除名零命中() {
     );
     assert_eq!(
         crate::drift::report::api_fix_scope(crate::ArchiApiFindingKind::ApiMissing),
-        crate::drift::report::FixScope::Schema,
+        crate::drift::report::FixScope::Api,
         "api_fix_scope 十一行零改动"
     );
 }
@@ -1428,10 +1400,8 @@ fn api_check零配置读取() {
     }
     let api_mod = include_str!("api/mod.rs");
     assert!(
-        api_mod.contains(
-            "pub fn check(input: ApiCheckInput<'_>) -> Vec<crate::drift::report::ArchiApiFinding>"
-        ),
-        "api::check 签名零改动"
+        api_mod.contains("pub fn check(input: ApiCheckInput<'_>) -> Vec<ArchiApiFinding>"),
+        "api::check 签名零改动（只出判据数组，零配置入参）"
     );
     let drift = include_str!("drift/mod.rs");
     assert_eq!(
@@ -1456,9 +1426,9 @@ fn repo_root() -> PathBuf {
     root.to_path_buf()
 }
 
-/// 边界（AC-5 / AC-8 · 契约同源）：本变更五处新增 / 修改条目在盘且与 `dto.rs` /
-/// `contract.rs` / `lib.i.rs` 声明副本同名同句；`ArchiApiFindingKind.apiRefMissing`
-///  描述句与 `drift/report.rs` doc 同文。
+/// 边界（AC-5 / AC-8 · 契约同源）：reexport 面三处条目在盘且与 `dto.rs` / `lib.i.rs`
+/// 声明副本同名同句；退役面（`OpReexport` 一族）在 schema / `lib.i.rs` 两面零命中；
+/// 判据值 `apiRefMissing` 在 `drift/report.rs` 零命中。
 #[test]
 fn 契约同源reexport五处与apiRefMissing描述句() {
     let path = foundation::layout::archi_models_dir(&repo_root())
@@ -1478,13 +1448,7 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
         json!(["name", "element", "alias"]),
         "`ArchiReexportAlias` 三字段皆 required"
     );
-    // ② `OpReexport`：两字段 + required
-    assert_eq!(
-        defs["OpReexport"]["required"],
-        json!(["target_fqn", "op"]),
-        "`OpReexport` 两字段皆 required"
-    );
-    // ③ `ArchiInterfaceAsset.reexportedAs` + required（声明序收尾）
+    // ② `ArchiInterfaceAsset.reexportedAs` + required（声明序收尾）
     let interface = &defs["ArchiInterfaceAsset"];
     assert_eq!(
         interface["properties"]["reexportedAs"]["items"]["$ref"],
@@ -1509,36 +1473,15 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
         Some("reexportedAs"),
         "声明序收尾（在 `abstract` 之后）：{interface_keys:?}"
     );
-    // ④ `Contract.op_reexports` + required（尾部追加）
-    let contract = &defs["Contract"];
-    assert_eq!(
-        contract["properties"]["op_reexports"]["additionalProperties"]["$ref"],
-        json!("#/$defs/OpReexport"),
-        "`op_reexports` 的值是 `OpReexport`"
-    );
-    assert!(
-        contract["required"]
-            .as_array()
-            .expect("required 为数组")
-            .contains(&json!("op_reexports")),
-        "`op_reexports` 进 required"
-    );
-    // ⑤ `ContractOp.reexport`：`anyOf [OpReexport, null]`，非 required
-    let contract_op = &defs["ContractOp"];
-    assert_eq!(
-        contract_op["properties"]["reexport"]["anyOf"],
-        json!([{"$ref": "#/$defs/OpReexport"}, {"type": "null"}]),
-        "`reexport` 是 `OpReexport | null`"
-    );
-    assert!(
-        !contract_op["required"]
-            .as_array()
-            .expect("required 为数组")
-            .contains(&json!("reexport")),
-        "`reexport` 不进 required（非 reexport op 为 None）"
-    );
+    // ③ 退役面零命中：`OpReexport` 一族随 schema 面退役，两面零声明
+    for retired in ["OpReexport", "ContractOp"] {
+        assert!(
+            !defs.contains_key(retired),
+            "`$defs.{retired}` 零声明（schema 面退役）"
+        );
+    }
 
-    // 声明副本同源（手写体 `dto.rs` / `contract.rs` 与生成物 `lib.i.rs`）
+    // 声明副本同源（手写体 `dto.rs` 与生成物 `lib.i.rs`）
     let dto_source = include_str!("dto.rs");
     for needle in [
         "pub struct ArchiReexportAlias",
@@ -1546,49 +1489,34 @@ fn 契约同源reexport五处与apiRefMissing描述句() {
     ] {
         assert!(dto_source.contains(needle), "`dto.rs` 手写体在案：{needle}");
     }
-    let contract_source = include_str!("api/contract.rs");
-    for needle in [
-        "pub struct OpReexport",
-        "pub op_reexports: BTreeMap<String, OpReexport>",
-        "pub reexport: Option<OpReexport>",
-    ] {
-        assert!(
-            contract_source.contains(needle),
-            "`contract.rs` 手写体在案：{needle}"
-        );
-    }
     let generated = include_str!("lib.i.rs");
     for needle in [
         "pub struct ArchiReexportAlias",
-        "pub struct OpReexport",
         "pub reexported_as: Vec<ArchiReexportAlias>",
-        "pub op_reexports: BTreeMap<String, OpReexport>",
-        "pub reexport: Option<OpReexport>",
     ] {
         assert!(
             generated.contains(needle),
-            "`lib.i.rs` 生成物与手写体同名同句：{needle}"
+            "`lib.i.rs` 协议面与手写体同名同句：{needle}"
         );
     }
 
-    // `apiRefMissing` 描述句：schema ⇄ `lib.i.rs` 生成枚举 doc 同文
-    let finding_kind = &defs["ArchiApiFindingKind"]["oneOf"];
-    let api_ref_missing = finding_kind
-        .as_array()
-        .expect("oneOf 为数组")
-        .iter()
-        .find(|entry| entry["const"] == json!("apiRefMissing"))
-        .expect("`apiRefMissing` 项在案");
-    let description = api_ref_missing["description"]
-        .as_str()
-        .expect("description 为字符串");
+    // 退役面零命中：`OpReexport` / `op_reexports` / `reexport` 三处随 schema 面退役，
+    // 判据值 `apiRefMissing` 已离场（协议侧十二值无此名）
+    for retired in [
+        "pub struct OpReexport",
+        "pub op_reexports",
+        "pub reexport: Option<OpReexport>",
+        "apiRefMissing",
+    ] {
+        assert!(
+            !generated.contains(retired),
+            "`lib.i.rs` 协议面零 `{retired}`（schema 面退役）"
+        );
+    }
+    let report = include_str!("drift/report.rs");
     assert!(
-        description.contains("射程含 `properties` 层外部 op 指针且目标类别须 Function"),
-        "`apiRefMissing` 描述句含射程句：{description}"
-    );
-    assert!(
-        generated.contains(description),
-        "`lib.i.rs` 的生成枚举 doc 与 schema description 同文：{description}"
+        !report.contains("apiRefMissing"),
+        "`drift/report.rs` 零 `apiRefMissing`（判据值已离场）"
     );
 }
 
@@ -1750,10 +1678,7 @@ fn 契约资产同源_模块页与汇总组在案且零一跳邻居残留() {
 #[test]
 fn 两消费面措辞_旧措辞零命中且新措辞在位() {
     let new_wording = "漂移对账与 `archi_trace(edge)` 的 `edge_facts`";
-    for (label, source) in [
-        ("api/naming.rs", include_str!("api/naming.rs")),
-        ("drift/mod.rs", include_str!("drift/mod.rs")),
-    ] {
+    for (label, source) in [("drift/mod.rs", include_str!("drift/mod.rs"))] {
         let code = source
             .lines()
             .filter(|line| !line.trim_start().starts_with("//"))
@@ -1778,15 +1703,20 @@ fn 两消费面措辞_旧措辞零命中且新措辞在位() {
         );
     }
 
+    // `api/naming.rs` 的 schema 命名面（`companion_map` / `verify_companions`）随 schema 退役，
+    // 现在只剩协议命名的公开面（`verify_protocol`）
     let naming = include_str!("api/naming.rs");
-    for signature in [
-        "pub(crate) fn companion_map(contract: &Contract) -> BTreeMap<String, String> {",
-        "pub(crate) fn verify_companions(contract: &Contract, schema: &Value) -> Result<(), ApiError> {",
-    ] {
-        assert_eq!(
-            naming.matches(signature).count(),
-            1,
-            "`api/naming.rs` 函数签名零改动：{signature}"
+    let signature =
+        "pub fn verify_protocol(language: Language, source: &str) -> Result<(), ApiError> {";
+    assert_eq!(
+        naming.matches(signature).count(),
+        1,
+        "`api/naming.rs` 函数签名在案：{signature}"
+    );
+    for retired in ["companion_map", "verify_companions", "is_identifier"] {
+        assert!(
+            !naming.contains(retired),
+            "`api/naming.rs` 零 `{retired}`（schema 命名面与旧名字判据均已退役）"
         );
     }
 
@@ -1878,8 +1808,12 @@ fn 契约资产同源容器口径与ArchiInterfaceAsset描述() {
     );
     let generated = include_str!("lib.i.rs");
     assert!(
-        generated.contains("`reexport` / `class` / `enum` / `variant` / `scalar` / `object`"),
-        "`lib.i.rs` 的声明副本 doc 与契约同文（零 diff 观察面）"
+        generated.contains("四个名字数组即定义"),
+        "`lib.i.rs` 的声明副本 doc 换协议声明面口径"
+    );
+    assert!(
+        !generated.contains("categories"),
+        "`categories` 已随 schema 形状词汇退役：`lib.i.rs` 零命中"
     );
 
     let doc_path = foundation::layout::archi_models_dir(&repo_root())
@@ -1907,13 +1841,17 @@ fn 契约资产同源容器口径与ArchiInterfaceAsset描述() {
     let lib_source = include_str!("lib.rs");
     for needle in [
         "pub mod api;",
-        "pub use api::contract::is_identifier;",
-        "pub use api::schema::validate_schema;",
+        "pub use api::naming::verify_protocol;",
+        "pub use api::format::{",
+        "pub use api::paths::{api_path, api_rel, is_fqn};",
     ] {
         assert!(
             lib_source.contains(needle),
-            "crate 根出口面零随动：`{needle}`"
+            "crate 根出口面按协议口径在案：`{needle}`"
         );
+    }
+    for retired in ["api::contract", "api::schema", "validate_schema"] {
+        assert!(!lib_source.contains(retired), "退役出口零命中：`{retired}`");
     }
 }
 
@@ -2085,8 +2023,8 @@ fn 契约同源throw与ApiSymbol字段() {
 
     for (label, anchor) in [
         ("ApiSymbol", "pub struct ApiSymbol {"),
-        ("ExportSurface", "pub struct ExportSurface {"),
-        ("TypeDecl", "pub struct TypeDecl {"),
+        ("ApiParam", "pub struct ApiParam {"),
+        ("ArchiReexportAlias", "pub struct ArchiReexportAlias {"),
     ] {
         let derive_line = generated
             .split_once(anchor)
@@ -2096,22 +2034,23 @@ fn 契约同源throw与ApiSymbol字段() {
             .rev()
             .find(|line| line.trim_start().starts_with("#[derive("))
             .unwrap_or_else(|| panic!("`{label}` 的 derive 行在案"));
+        let derives: Vec<&str> = derive_line
+            .trim()
+            .trim_start_matches("#[derive(")
+            .trim_end_matches(")]")
+            .split(',')
+            .map(str::trim)
+            .collect();
         assert!(
-            !derive_line
-                .trim()
-                .trim_start_matches("#[derive(")
-                .trim_end_matches(")]")
-                .split(',')
-                .map(str::trim)
-                .any(|derive| derive == "Eq"),
-            "`{label}` 无 `Eq` derive（Q3 预期；`throw` 引入后 `ApiType` 不 `Eq`；`PartialEq` 不误伤）：{derive_line}"
+            derives.contains(&"PartialEq") && derives.contains(&"Eq"),
+            "`{label}` 带 `PartialEq` + `Eq`（`ApiType` 全 unit 变体 ⇒ `Eq` 回归）：{derive_line}"
         );
     }
 }
 
-/// 新增（AC-8）：源码 doc 与契约 description 逐字同文（DD16 ①–⑤）——`ApiSymbolKind::Type` /
-/// `SymbolFace` / `ApiSymbol.returns` / `ApiSymbol.throw` / `CommonRule`；`lib.i.rs` 的
-/// 声明副本 doc 同文。
+/// 新增（AC-8）：源码 doc 与契约 description 逐字同文（DD16 ①–③）——`ApiSymbolKind::Type` /
+/// `SymbolFace` / `ApiSymbol.returns`；`ApiSymbol.throw` 的对照面已随 `.schema.json` 停读
+/// 停写换协议口径（源码 doc 与 `lib.i.rs` 声明副本逐字同文、零 schema 词汇）。
 #[test]
 fn 源码doc与schema描述同文() {
     let text = contract_text();
@@ -2119,10 +2058,9 @@ fn 源码doc与schema描述同文() {
         serde_json::from_str(&text).expect("`Archi.schema.json` 应可解析");
     let defs = schema["$defs"].as_object().expect("`$defs` 为对象");
     let extract_source = include_str!("api/extract/mod.rs");
-    let api_source = include_str!("api/mod.rs");
     let generated = include_str!("lib.i.rs");
 
-    let pairs: [(&str, String, &str); 5] = [
+    let pairs: [(&str, String, &str); 3] = [
         (
             "ApiSymbolKind::Type",
             doc_of_variant(extract_source, "pub enum ApiSymbolKind {", "Type"),
@@ -2143,20 +2081,6 @@ fn 源码doc与schema描述同文() {
             defs["ApiSymbol"]["properties"]["returns"]["description"]
                 .as_str()
                 .expect("`ApiSymbol.returns.description` 为字符串"),
-        ),
-        (
-            "ApiSymbol.throw",
-            doc_of_item(extract_source, "pub throw: Option<ApiType>,"),
-            defs["ApiSymbol"]["properties"]["throw"]["description"]
-                .as_str()
-                .expect("`ApiSymbol.throw.description` 为字符串"),
-        ),
-        (
-            "CommonRule",
-            doc_of_item(api_source, "pub struct CommonRule {"),
-            defs["CommonRule"]["description"]
-                .as_str()
-                .expect("`CommonRule.description` 为字符串"),
         ),
     ];
     for (label, doc, description) in pairs {
@@ -2187,4 +2111,171 @@ fn 源码doc与schema描述同文() {
         returns_doc.contains("本字段只答正常返回"),
         "`returns` doc 改口径：{returns_doc}"
     );
+    // `ApiSymbol.throw` 的对照面换协议口径：旧 `.schema.json` 停读停写（其 description 仍带
+    // 已退役的 schema 词汇，禁改），故改判源码 doc 与 `lib.i.rs` 声明副本同文且零该词汇。
+    let throw_doc = doc_of_item(extract_source, "pub throw: Option<ApiType>,");
+    assert!(
+        throw_doc.contains("构造器不写 `throw`"),
+        "`throw` doc 协议口径：{throw_doc}"
+    );
+    assert!(
+        !throw_doc.contains("x-constructor"),
+        "`throw` doc 零 schema 词汇：{throw_doc}"
+    );
+    assert!(
+        generated.contains(throw_doc.as_str()),
+        "`lib.i.rs` 的声明副本 `throw` doc 与源码同文：{throw_doc}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（C14 / AC-1 / AC-8）：`lib.i.rs` A 形态协议重写与 `lib.rs` 出口面收敛
+// ---------------------------------------------------------------------------
+
+/// 正向 / 边界（C14 · `lib.i.rs` 生成物形态）：协议面为旧规则生成物形态——函数类型别名
+/// `pub type <F> = fn(…)` + 签名见证 `const _: <F> = super::<name>;`（A 形态 `pub trait Ops`
+/// 与 `impl Ops for ()` 零命中）、退役类型符号零命中；`#[path = "lib.i.rs"]` 与
+/// `pub use api_gen::*;` 逐字不动，`#[path]` basename == 协议文件 basename == `lib.i.rs`。
+#[test]
+fn lib协议文件重写为a形态且退役符号零命中() {
+    let generated = include_str!("lib.i.rs");
+    let code: Vec<&str> = generated
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let body = code.join(
+        "
+",
+    );
+
+    assert_eq!(
+        body.matches("pub trait Ops").count(),
+        0,
+        "A 形态 `pub trait Ops` 零命中（旧规则生成物形态）"
+    );
+    assert_eq!(
+        body.matches("impl Ops for ()").count(),
+        0,
+        "A 形态见证 `impl Ops for ()` 零命中"
+    );
+    for alias in [
+        "pub type IsFqn = fn(&str) -> bool;",
+        "pub type Resolve = fn(&str, ResolveInput) -> Result<ResolveReport, String>;",
+        "pub type ApiFixScope = fn(ArchiApiFindingKind) -> FixScope;",
+    ] {
+        assert!(body.contains(alias), "function 类型别名在案：{alias}");
+    }
+    for witness in [
+        "const _: IsFqn = super::is_fqn;",
+        "const _: Resolve = super::resolve;",
+        "const _: ApiFixScope = super::api_fix_scope;",
+    ] {
+        assert!(body.contains(witness), "签名见证在案：{witness}");
+    }
+
+    for retired in [
+        "ApiStatus",
+        "BootstrapDrafts",
+        "ArtifactDiff",
+        "ContractOp",
+        "OpReexport",
+        "EmitTarget",
+        "CommonRule",
+    ] {
+        assert!(
+            !body.contains(retired),
+            "`lib.i.rs` 代码面零退役类型符号：{retired}"
+        );
+    }
+
+    // 接线逐字不动（`lib.rs` 侧）
+    let lib_source = include_str!("lib.rs");
+    let lib_code: Vec<&str> = lib_source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for line in ["#[path = \"lib.i.rs\"]", "pub use api_gen::*;"] {
+        assert_eq!(
+            lib_code.iter().filter(|row| row.trim() == line).count(),
+            1,
+            "接线行逐字不动且恰一处：{line}"
+        );
+    }
+    let declared = lib_code
+        .iter()
+        .map(|row| row.trim())
+        .find(|row| row.starts_with("#[path = "))
+        .and_then(|row| row.strip_prefix("#[path = \""))
+        .and_then(|rest| rest.strip_suffix("\"]"))
+        .expect("`#[path]` 形态应逐字为 `#[path = \"lib.i.rs\"]`");
+    assert_eq!(
+        declared.rsplit('/').next(),
+        Some("lib.i.rs"),
+        "`#[path]` basename == 协议文件 basename == `lib.i.rs`：{declared}"
+    );
+    assert!(
+        !declared.contains(".."),
+        "入口同级落点 ⇒ 该值恒为文件名（零 `../`）：{declared}"
+    );
+}
+
+/// 修改（C14 / AC-8 · `lib.rs 出口面收敛()`）：出口面清单——`api::format` 四件与
+/// `naming::verify_protocol` 在列；退役名零导出（`ApiStatus` / `validate_schema` /
+/// `bootstrap` / `render_all` / `workspace_render`）。
+#[test]
+fn lib出口面收敛零退役名且协议面在列() {
+    let source = include_str!("lib.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let joined = code.join("\n");
+    for needle in [
+        "pub use api::format::{",
+        "pub use api::naming::verify_protocol;",
+    ] {
+        assert_eq!(
+            joined.matches(needle).count(),
+            1,
+            "协议面根出口在列且恰一处：{needle}"
+        );
+    }
+    for retired in [
+        "ApiStatus",
+        "validate_schema",
+        "render_all",
+        "workspace_render",
+        "bootstrap",
+    ] {
+        assert!(
+            !source.contains(retired),
+            "`lib.rs` 出口面零退役名：{retired}"
+        );
+    }
+}
+
+/// 异常（AC-9 · `edge_facts` 换面）：`relation.rs` 的契约投影分支已删——零
+/// `load_contracts` 查表、零 `<C>Protocol` 伴生名映射；边事实直判走
+/// `drift::edge_used_for(&edges)`；`PairFacts` 出参形状与 `archi_trace edge` 不变。
+#[test]
+fn edge_facts零契约投影分支且直判单点() {
+    let relation_source = include_str!("relation.rs");
+    let code: Vec<&str> = relation_source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for retired in ["load_contracts", "Protocol"] {
+        assert!(
+            code.iter().all(|line| !line.contains(retired)),
+            "`relation.rs` 零契约投影分支残留（`{retired}`）"
+        );
+    }
+    assert!(
+        code.iter()
+            .any(|line| line.contains("drift::edge_used_for(&edges)")),
+        "边事实直判经 `drift::edge_used_for(&edges)`（名字逐字比对，零重写）"
+    );
+    let entry: fn(&str, &str, &str) -> Result<crate::PairFacts, String> =
+        crate::relation::edge_facts;
+    let _ = entry;
 }

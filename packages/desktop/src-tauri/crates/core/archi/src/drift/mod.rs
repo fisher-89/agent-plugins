@@ -10,7 +10,7 @@
 //! **按检查项屏蔽（八处生效点）**：一条检查只有「锚点命中 ∧ `kind` ∈ 条目的 `checks`」
 //! 时才被抑制——元素级（`noPath` / `apiWithoutPath` / `pathNotFound`）、两条范围判据、
 //! `undeclaredDependency` / `unfulfilledDeclaration` / `unusedDeclaration`、
-//! `undeclaredApi` / `globImport`，以及 `api::check` 产出后逐条过滤的十一值契约判据。
+//! `undeclaredApi` / `globImport`，以及 `api::check` 产出后逐条过滤的十二值契约判据。
 //! 被抑条目逐条进 `suppressed[]`（锚点恰一种形态 + `kind` + `reason`），MUST NOT 出现在
 //! `errors` / `warnings` / `model.warnings` / `apiFindings`；过滤发生在 `derive_status`
 //! 之前，故被抑的 error 档不进 `passed` / `status`。`api::check` **保持零配置**。
@@ -33,8 +33,8 @@
 //!
 //! ④ 段的 `noPath` 按 `kind` 分档：`package` / `module` 空 `path` 记一条警告（判据单点是
 //! `ElementKind::requires_path`），`composite` 空 `path` 是其标准形态、零告警——但所有空
-//! `path` 元素都不进 path 存在性循环。同处的 `apiWithoutPath` 与分档**并列**：`api =
-//! declared` + 空 `path` 对任何 `kind` 都产出（纯事实、恒 `warn`，不进 `passed`）。
+//! `path` 元素都不进 path 存在性循环。同处的 `apiWithoutPath` 与分档**并列**：元素有协议
+//! 地址 + 空 `path` 对任何 `kind` 都产出（纯事实、恒 `warn`，不进 `passed`）。
 //!
 //! 边界：纯读盘、**零写盘**、**零 spawn**、**零 vcs**（报告落盘在 `crates/infra/archi`，
 //! 本 crate 只出结构）。`status` 推导序见 [`derive_status`]——报告恒全仓口径，
@@ -72,11 +72,11 @@ pub enum CheckError {
     /// 取消（扫描长尾命中）
     Stopped,
     /// 判定输入资产非法（看护配置未知键 / 锚点形态违例 / `checks` 缺失或为空 / 未知检查项 /
-    /// 形态 × 检查项不匹配 / `reason` 缺失 / 非元素 FQN / 非法 exclude，或契约资产结构非法）
+    /// 形态 × 检查项不匹配 / `reason` 缺失 / 非元素 FQN / 非法 exclude / 资产结构非法）
     Config(String),
     /// 扫描硬失败（排除规则编译失败 / 清单缺项）
     Scan(String),
-    /// 输入架构资产语法错误（看护配置 JSON / 契约 schema JSON / `Cargo.toml` TOML）
+    /// 输入架构资产语法错误（看护配置 JSON / 协议文件 / `Cargo.toml` TOML）
     Syntax(String),
 }
 
@@ -169,7 +169,8 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                     });
                 }
             }
-            if element.api == dto::ApiStatus::Declared {
+            // `apiWithoutPath` 换锚：元素**有协议地址** ∧ `path` 空（对所有 `kind` 一致）
+            if let Some(rel) = crate::api::paths::api_rel(element) {
                 if let Some(rule) = element_ignored(
                     &config,
                     ArchiDriftKind::ApiWithoutPath.as_str(),
@@ -184,21 +185,17 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
                         ),
                     );
                 } else {
-                    let schema = crate::api::paths::schema_rel(&element.fqn)
-                        .map(|path| format!("`{path}`"))
-                        .unwrap_or_else(|| "`.schema.json`".to_owned());
                     model_warnings.push(ArchiDriftEntry {
                         kind: ArchiDriftKind::ApiWithoutPath,
                         from: Some(element.fqn.clone()),
                         to: None,
                         message: format!(
-                            "元素 {}（kind = {}）的 api = declared 而 path 为空：接口面不在判据射程（不校验、不渲染、不进判据）——派生落点 {} 即便在盘也从未被读取；补一条 path 让接口面进射程，或把 api 改为 none",
+                            "元素 {}（kind = {}）有协议地址 `{rel}` 而 path 为空：协议不在判据射程（不校验、不进对账）——该 i 文件即便在盘也从未被读取；补一条 path 让协议进射程，或把 api 改为 none",
                             element.fqn,
                             element.kind.as_str(),
-                            schema
                         ),
                         occurrences: vec![ArchiDriftOccurrence {
-                            file: crate::api::paths::schema_rel(&element.fqn).unwrap_or_default(),
+                            file: rel,
                             line: 0,
                             specifier: None,
                             type_only: false,
@@ -258,8 +255,8 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
     // ⑤ᵃ 元素事实（**唯一构建点**）：`with_code` / `unresolved` 供 P3 两档与降级判定，
     //     与契约判据面（`api::check`）共用同一份
     let facts = fact::ElementFacts::build(input.root, &graph.elements, &outcome.report.unresolved);
-    // ⑤ᵇ 接口契约装载（**唯一装载点**）：关系名字的伴生名映射（`<C>Protocol` → `<C>`）
-    //     与契约判据共用同一份投影——MUST NOT 为映射再读一次接口文件
+    // ⑤ᵇ 协议事实装载（**唯一装载点**）：协议声明集 / 实现导出集 / 文档在盘 / 接线事实
+    //     一次装齐——契约判据共用同一份投影，MUST NOT 为映射再读一次协议文件
     let api_snapshot =
         crate::api::load_contracts(input.root, &graph.elements).map_err(|error| match error {
             crate::api::ApiError::Syntax(message) => CheckError::Syntax(message),
@@ -418,11 +415,7 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         }
         let key = (relation.from.clone(), relation.to.clone());
         let edges: &[&DependencyEdge] = buckets.get(&key).map_or(&[], Vec::as_slice);
-        let contract = api_snapshot
-            .contracts
-            .iter()
-            .find(|contract| contract.fqn == relation.to);
-        let used = edge_used_for(edges, contract);
+        let used = edge_used_for(edges);
         let buckets = api_buckets_by_kind(&relation.apis, &relation.types, &used.apis, &used.types);
         // `undeclaredApi` 也吃成对锚点的按检查项屏蔽：两清单的条目一并跳过（同锚点同
         // `kind` 只留一条痕）
@@ -583,10 +576,11 @@ pub fn check(input: CheckInput<'_>) -> Result<Report, CheckError> {
         root: input.root,
         elements: &graph.elements,
         relations: &graph.relations,
-        contracts: &api_snapshot.contracts,
-        schemas: &api_snapshot.schemas,
+        protocols: &api_snapshot.protocols,
+        protocol_rel: &api_snapshot.protocol_rel,
         symbols: &api_snapshot.symbols,
         doc_present: &api_snapshot.doc_present,
+        wired: &api_snapshot.wired,
         facts: &facts,
     }) {
         let kind = finding.kind.as_str();
@@ -877,7 +871,7 @@ fn push_by_tier(
 /// 可判」之前判定——否则会得到「步 failed 且 detail 写没检查」的自相矛盾。按本序
 /// `status == errors ⟺ passed == false` 恒成立。
 ///
-/// **不再有纳管子集**：P4 的资产缺口（`docMissing` / `schemaMissing` 等 `warn` 档）只把
+/// **不再有纳管子集**：P4 的资产缺口（`docMissing` / `apiMissing` 等 `warn` 档）只把
 /// `clean` 抬到 `warnings`，MUST NOT 把 `passed` 打假。
 fn derive_status(
     structural_errors: &[dto::ArchiDiagnostic],
@@ -1011,43 +1005,6 @@ pub(crate) fn api_buckets_by_kind(
     }
 }
 
-/// 元素对的事实名并集（去重 + 字典序）：drift 两桶装配与 `relation` 的按需取样共用
-/// 同一聚合口径。
-#[cfg(test)]
-pub(crate) fn edge_names(edges: &[&DependencyEdge]) -> Vec<String> {
-    scan::normalize_names(
-        edges
-            .iter()
-            .flat_map(|edge| edge.names.iter().cloned())
-            .collect::<Vec<String>>(),
-    )
-}
-
-/// 事实名并集 + 伴生名映射（`<C>Protocol` / `<C>Constructor` → `<C>`、`<F>` → `<f>`；
-/// **单点**，drift 对账与关系详情共用）。
-///
-/// 生成物 `.i.*` 不产 import 事实；消费者 import 的 `<C>Protocol`（Rust）与
-/// `<C>Constructor`（TS 类型）是 class 的语言内伴生声明，归到公共 class 名；`<F>` 是
-/// `.i.ts` 的函数类型别名，归到函数键。映射**由声明名显式派生**（[`companion_map`]）：
-/// 内部 class 的伴生名不是公共关系名（跨元素使用由 `apiRelationMismatch` /
-/// `apiRefMissing` 判）；不做大小写反推。契约缺席（目标无接口 / 装载跳过）时原样返回。
-#[cfg(test)]
-pub(crate) fn edge_names_for(
-    edges: &[&DependencyEdge],
-    contract: Option<&crate::api::contract::Contract>,
-) -> Vec<String> {
-    let names = edge_names(edges);
-    let Some(contract) = contract else {
-        return names;
-    };
-    let companions = crate::api::naming::companion_map(contract);
-    let mapped: Vec<String> = names
-        .into_iter()
-        .map(|name| companions.get(&name).cloned().unwrap_or(name))
-        .collect();
-    scan::normalize_names(mapped)
-}
-
 /// 元素对的逐名种类事实（伴生名归一后）。`name_blind` 为真表示该元素对里有名字
 /// 不可枚举的 import（glob / namespace / `export *`），`declared ∖ used` 不判。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1062,38 +1019,23 @@ pub(crate) struct UsedKinds {
 
 /// 逐名种类聚合（**唯一实现**：drift 对账与 `relation` 详情共用）。
 ///
-/// 种类来源：`edge.type_names`（TS 逐名 `type` / Rust 无值引用）；Rust / TS 的
-/// 可见性重导出默认按值，但**伴生类型名**（`<F>` / `<C>Protocol` /
-/// `<C>Constructor`）即使经 `pub use` 转出仍是类型。伴生名映射在种类判定之后做：
-/// 归一先做会把 `<F>` 的类型信号抹成 `<f>`。
+/// 种类来源：`edge.type_names`（TS 逐名 `type` / Rust 无值引用）。**名字逐字比对**：
+/// 原生协议没有伴生名（`<C>Protocol` / `<F>` 一族随旧 IDL 退役），故零名字重写。
 ///
 /// **值优先**：同一名字在任一事实里被值使用 ⇒ 归 `apis`（运行时面存在），从 `types`
 /// 移除——关系清单是二选一，跨清单同名在解析期已被拒收。
-pub(crate) fn edge_used_for(
-    edges: &[&DependencyEdge],
-    contract: Option<&crate::api::contract::Contract>,
-) -> UsedKinds {
-    let companions = contract.map(crate::api::naming::companion_map);
+pub(crate) fn edge_used_for(edges: &[&DependencyEdge]) -> UsedKinds {
     let mut values: BTreeSet<String> = BTreeSet::new();
     let mut types: BTreeSet<String> = BTreeSet::new();
     let mut name_blind = false;
     for edge in edges {
         name_blind |= edge.name_blind;
         for name in &edge.names {
-            let is_companion = companions
-                .as_ref()
-                .is_some_and(|map| map.contains_key(name));
-            let is_type =
-                (edge.reexport && is_companion) || edge.type_names.iter().any(|item| item == name);
-            let mapped = companions
-                .as_ref()
-                .and_then(|map| map.get(name))
-                .cloned()
-                .unwrap_or_else(|| name.clone());
+            let is_type = edge.type_names.iter().any(|item| item == name);
             if is_type {
-                types.insert(mapped);
+                types.insert(name.clone());
             } else {
-                values.insert(mapped);
+                values.insert(name.clone());
             }
         }
     }
@@ -1232,7 +1174,7 @@ pub fn assets_hash(root: &Path) -> String {
 /// 三类资产的盘面清单（相对 `root` 的路径字典序——稳定序是哈希确定性的前提）。
 ///
 /// 覆盖面只有模型、文档、接口三类：模型声明目录与契约资产目录按目录分家，`graph/` 一级
-/// 不再住任何生成物（索引已退役），故本清单零「`graph/` 一级文件」分支。
+/// 不再住任何文件（索引已退役），故本清单零「`graph/` 一级文件」分支。
 fn collect_assets(root: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_by_extension(
@@ -1285,7 +1227,9 @@ fn collect_by_extension(dir: &Path, keep: &dyn Fn(&str) -> bool, files: &mut Vec
 mod config_test;
 #[cfg(test)]
 mod fact_test;
-#[cfg(test)]
-mod mod_test;
+
 #[cfg(test)]
 mod report_test;
+
+#[cfg(test)]
+mod mod_test;

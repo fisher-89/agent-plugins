@@ -65,7 +65,7 @@ fn string_field(input: &Value, field: &str) -> Result<String, String> {
 
 /// 路径校验对象提取：工具名 → 入参中的路径类字段值（glob 为 pattern，
 /// 其余为 path；未知工具 None——policy 已先行拒绝，此处兜底）。八个 archi 工具
-/// （五只读 + 三写：两模型写 + 一契约产物写）与两只只读 DB 工具均无路径参数，显式返回
+/// （五只读 + 三写：两模型写 + 一协议格式写）与两只只读 DB 工具均无路径参数，显式返回
 /// None（不进路径校验改写面——未来入参改名也不引入改写；两模型写工具的落点由 `file` /
 /// 父元素推得、`archi_contract` 的 root 取会话 cwd）；`propose_config` 同属显式 None 面
 /// ——其候选里可能出现名为 `path` 的**数据键**，改写它等于篡改用户配置。
@@ -646,10 +646,10 @@ async fn list_dir(input: &Value) -> Result<String, String> {
 ///
 /// **接口定义写闸**：落盘前先校验候选正文（接口文件必过，其余路径零校验），失败即 `Err`
 /// 且零落盘——`create_dir_all` 排在闸之后，故「校验失败却留下新目录」也不会发生。
-async fn write(root: &Path, input: &Value) -> Result<String, String> {
+async fn write(_root: &Path, input: &Value) -> Result<String, String> {
     let path = string_field(input, "path")?;
     let content = string_field(input, "content")?;
-    let interface = validate_interface(root, &path, &content)?;
+    let interface = validate_interface(&path, &content)?;
     if let Some(parent) = Path::new(&path).parent() {
         tokio::fs::create_dir_all(parent)
             .await
@@ -670,7 +670,7 @@ async fn write(root: &Path, input: &Value) -> Result<String, String> {
 ///
 /// 接口定义写闸的校验对象是**替换后的候选正文**（不是旧文）：命中与唯一性两条既有闸
 /// 先行（它们的失败与接口无关），随后过校验、最后写盘。
-async fn edit(root: &Path, input: &Value) -> Result<String, String> {
+async fn edit(_root: &Path, input: &Value) -> Result<String, String> {
     let path = string_field(input, "path")?;
     let old = string_field(input, "old_string")?;
     let new = string_field(input, "new_string")?;
@@ -698,7 +698,7 @@ async fn edit(root: &Path, input: &Value) -> Result<String, String> {
     } else {
         (text.replacen(&old, &new, 1), 1)
     };
-    let interface = validate_interface(root, &path, &updated)?;
+    let interface = validate_interface(&path, &updated)?;
     tokio::fs::write(&path, &updated)
         .await
         .map_err(|e| format!("写回失败: {e}"))?;
@@ -709,47 +709,29 @@ async fn edit(root: &Path, input: &Value) -> Result<String, String> {
     Ok(message)
 }
 
-/// 写闸通过后的回执尾行（只在目标是接口定义文件时追加；其余路径响应逐字不变）。
-const INTERFACE_VERIFIED_NOTE: &str = "\n接口已校验";
+/// 写闸通过后的回执尾行（只在目标是协议文件时追加；其余路径响应逐字不变）。
+const INTERFACE_VERIFIED_NOTE: &str = "
+协议已校验";
 
-/// 接口定义写闸：目标路径落在 `<root>/<archi_models_rel_dir>/**/<叶段>.schema.json` 时，
-/// 用 [`archi::validate_schema`] 校验候选正文。
+/// 协议写闸（**单文件、零模型**）：目标是 `<主干>.i.rs` / `<主干>.i.ts` 时，用
+/// [`archi::verify_protocol`] 校验候选正文的语法 + 命名。
 ///
-/// 返回「是否校验过」（回执据此加一行）。**射程封闭**：只有接口文件进校验面，其余一切
-/// 路径（源码 / 文档 / 模型 TOML / `.i.rs` / `.i.ts`）写前零校验的既有
-/// 承诺逐字不变。**校验单点**：与装载期（`load_contracts`）调用的是同一个函数，本层
-/// MUST NOT 另写一份 JSON / JSON Schema 校验。
-fn validate_interface(root: &Path, path: &str, content: &str) -> Result<bool, String> {
-    let Some(fqn) = schema_target_fqn(root, path) else {
+/// 返回「是否校验过」（回执据此加一行）。**射程 = 文件名判据**
+/// （[`archi::scan::is_generated_file_name`]：不读模型、不按 TOML 收录集判）；其余一切
+/// 路径写前零校验的既有承诺逐字不变。**校验单点**：与装载消费调用的是同一个函数，
+/// 本层 MUST NOT 另写一份语法或命名判据。
+///
+/// **跨文件判据不在此**：`use` 指向非协议文件 / 名字不在 relation / 未接线 / 与代码对账
+/// 都是轮末 `archi_check` 的事（写闸只吃本文件）。
+fn validate_interface(path: &str, content: &str) -> Result<bool, String> {
+    let Some(file) = Path::new(path).file_name().and_then(|name| name.to_str()) else {
         return Ok(false);
     };
-    archi::validate_schema(&fqn, content)
-        .map_err(|error| format!("接口定义文件 `{path}` 校验失败：{}", error.message()))?;
+    if !archi::scan::is_generated_file_name(file) {
+        return Ok(false);
+    }
+    let language = archi::api::paths::language_of(file);
+    archi::verify_protocol(language, content)
+        .map_err(|error| format!("协议文件 `{path}` 校验失败：{}", error.message()))?;
     Ok(true)
-}
-
-/// 路径 → 接口文件元素 FQN：命中 `<root>/<archi_models_rel_dir>/**/<叶段>.schema.json`
-/// 时返回 FQN，否则 `None`。
-///
-/// 前缀经 [`foundation::layout`] 派生（MUST NOT 行内拼 `models` 段），FQN 由相对路径
-/// （分层目录段 + 文件主干）经 [`archi::schema_fqn`] 反查（MUST NOT 在此再切一次后缀）。
-/// 相对路径按 `root` 拼绝对；`sandbox` 已把入参改写成 root 内绝对路径，此处两种形态都接住。
-fn schema_target_fqn(root: &Path, path: &str) -> Option<String> {
-    let candidate = Path::new(path);
-    let absolute = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        root.join(candidate)
-    };
-    let models = foundation::layout::archi_models_dir(root);
-    let relative = match absolute.strip_prefix(&models) {
-        Ok(relative) => relative.to_path_buf(),
-        Err(_) => {
-            // root 侧经符号链接 / `..` 落盘时，字面前缀会与实际路径失配；两侧各解析一次再比
-            let resolved = absolute.canonicalize().ok()?;
-            let prefix = models.canonicalize().ok()?;
-            resolved.strip_prefix(&prefix).ok()?.to_path_buf()
-        }
-    };
-    archi::schema_fqn(&relative)
 }

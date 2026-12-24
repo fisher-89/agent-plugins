@@ -175,7 +175,7 @@ pub(crate) async fn agent_start_with<R: tauri::Runtime>(
         Path::new(&root),
         // 通用侧无编排停等面（change-chat 例外见 `ChatAskPort` doc）
         Some(Arc::new(ChatAskPort)),
-        // 生成物写盘端口：写盘单点的唯一实现，本处是通用会话（含 `/architecture`
+        // 协议写盘端口：写盘单点的唯一实现，本处是通用会话（含 `/architecture`
         // 页内会话）的注入点
         Some(Arc::new(ArchiArtifactWriter) as Arc<dyn archi::ArtifactWriter>),
     )?;
