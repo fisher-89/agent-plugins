@@ -25,19 +25,18 @@ metadata = { owner = "platform" }
 kind = "module"
 path = ["./src/auth/store/"]
 
-# 目录型壳的约定入口已不存在，显式 entry 是唯一写法（本仓显式 entry 的实例，数据纪律见 repo-archi-model）
+# 目录型壳的约定入口已不存在，显式 entry 是唯一写法；api 省略 = 由 entry 派生协议默认地址
 [element."Backend.Shell"]
 kind = "module"
 path = ["./packages/desktop/src-tauri/src/"]
 entry = "./packages/desktop/src-tauri/src/lib.rs"
 
-# 无公共 API 的元素可声明入口文档（doc 零判据读者：declared 元素写了也不报）
+# 尚未定义 i 文件：api = "none"（显式标记，零判据）；无公共 API 的元素同样用它
 [element."Backend.Tools.ExportBindings"]
 kind = "package"
 path = ["./packages/desktop/src-tauri/crates/tools/export-bindings/"]
 api = "none"
 entry = "./packages/desktop/src-tauri/crates/tools/export-bindings/src/main.rs"
-doc = "./packages/desktop/src-tauri/crates/tools/export-bindings/README.md"
 
 [[relation]]
 from  = "Backend.Core.Auth.Store"
@@ -47,121 +46,116 @@ apis  = ["ErrorCode"]       # 选填：值依赖名（消费侧值使用：TS �
 types = ["AuthError"]       # 选填：类型依赖名（消费侧类型使用：TS `import type` / Rust 无值引用）
 ```
 
-- **键形裁决**：`element` 表的键 SHALL 为**带引号的完整 FQN 单键**（`[element."Backend.Core.Auth"]`），MUST NOT 用未引号点分形式（`[element.Backend.Core.Auth]`）声明层级——两种写法并存会使同一层级存在两种拼法、歧义不可判。层级 SHALL 由 **FQN 最长前缀**推导（`Backend.Core.Auth.Store` 的父亲是 `Backend.Core.Auth`），MUST NOT 由 TOML 表嵌套推导。
-- **字段面封闭**：元素字段 SHALL 为标量 / 数组 / **表**三形态；`metadata` 的内联表（`metadata = { … }`）与其子表形态（`[element."X".metadata]`，写在已声明元素之后）**语义等价**——TOML 表语义，两种形态都读出同一 `metadata` 表、零诊断。元素身份只由表头键决定：两种形态都 MUST NOT 产出名为 `X.metadata` 的元素。子表形态若成为该 FQN 的**唯一**声明（元素表只有 `metadata`、缺必填的 `kind`）即 `missingField`，整份源全或无。**MUST NOT 再表述为「子表会被读成另一个元素」**——该因果不成立（行为锚：`parse/toml_test.rs` 的 `metadata子表与内联表等价` / `metadata子表成为唯一声明即缺kind`）。
-- **关系条目字段面（本变更为五键）**：每条 `[[relation]]` SHALL 为五键——`from` / `to` 必填，`desc` / **`apis`** / **`types`** 可选；`apis` 与 `types` SHALL 均为**字符串数组**（缺省空 = 不声明该种粒度）。`deny_unknown_fields` 语义不变：`api = ["X"]`（单数拼错）报 `unknownField`，与元素表的 `api` 字段互不干扰。
-- **`apis` 的值面四条（只许名字）**：① **只许名字**——逐项 MUST NOT 含空白、MUST NOT 含 `::`、MUST NOT 表达签名 / 参数 / 类型形状，即不得是「`config_path() -> PathBuf`」或「`scan::ImportFact`」一类形态；② **非空**——逐项 MUST NOT 为空串；③ **不重复**——同一关系的 `apis` 内同名重复即拒收（MUST NOT 静默去重，静默去重会让「写重了」与「写对了」不可辨）；④ **空数组拒收**——`apis = []` 与省略同义，显式空数组报 `invalidValue`（同 `doc = [..]` / `entry = [..]` 的「显式错形态直接拒收」先例）。四条违反一律 `invalidValue` + 位置，模型整体停摆。
-- **`types` 的值面 = `apis` 四条 + 跨清单同名（第六拒）**：`types` SHALL 走与 `apis` **同一份**形态判据（只许名字 / 逐项非空 / 同名不重复 / 显式空数组拒收），文案与位置逐项对应；另加第六拒——**同一条 relation 内 `types` 与 `apis` 的同名项即拒收**（`types ∩ apis ≠ ∅` ⇒ `invalidValue`，位置取 `types` 侧重复项的 span）。理由：同一个名字不能既是这条边借的值、又是借的类型；允许它同时出现在两张清单等于让「这条边借了什么粒度」不可判。MUST NOT 静默从任一张清单里删掉同名项。**`apis` 与 `types` 允许同时非空**（混写合法），线形优先级见 `desktop-archi-canvas`「漂移标记呈现契约」（`apis` 非空 ⇒ 实线）。
-- **`apis` / `types` 的取值域 = `to` 元素接口协议的公共导出面**：名字 MUST 出现在目标元素 `<叶段>.schema.json` 的 `properties` 键（三类落点：`x-function` / 内联 `x-class` / `$ref` 导出），由 `apiRelationMismatch`（P1 恒 `error`，见 `desktop-archi-api-check`）机械判；目标无 `Contract`（`api = none` / `path` 空 / schema 不在盘）时判不了、不报；留白面（空 `properties` 但有 `Contract`）照报。比对 SHALL **逐字符**（MUST NOT 大小写折叠、MUST NOT 驼峰归一——否则判定侧常驻第二处映射规则）；也 MUST NOT 放宽为「协议正文」（见下条）。**两张清单是消费侧依赖种类**：`apis` = 值依赖（TS 具名 import/export 无 `type` 标记；Rust 导入名出现在值命名空间——表达式路径首段 / 关联项调用 / unit 构造器），`types` = 类型依赖（TS 逐名 `type` 标记；Rust 未出现值引用）。**公共导出名可进任一清单**，值 / 类型由同一消费侧判据决定，MUST NOT 在提供方 `x-class` 类别上做单侧限制；未导出的内部定义（含内部 class）与协议里完全缺席的名字一律报 `apiRelationMismatch`。**名字不可枚举的 import**（Rust `use …::*`、TS `import * as` / `export *`）不逐名对账：该元素对抑制 `declared ∖ used`，由漂移面产一条 `globImport` warning，导引改写具名 import。`types` 与接口资产 DTO 的 `types`（`$defs` 本地定义键）**同名不同物**，MUST NOT 互相取数。
-- **`apis` / `types` 是开放值集，不进封闭词汇对拍**：与 `doc` / `entry` 同列——它们的值域是任意代码标识符（开放集），不是封闭词汇；因此四组派生 `ALL` 常量与「消费面词汇集一致性对拍」的词表 MUST NOT 因这两个字段扩张，知识文本也只给纪律句、不给词表。
-- **值域封闭**：`kind` 必填且 SHALL 为 `package` / `module` / `composite` **三值**之一（`package` = 一个包 / 最小编译单元；`module` = 模块；`composite` = 纯分层容器，可嵌套在任意类型之上）；`gate` 已退役，写了即 `unknownField`；**`api`** 可选且 SHALL 为 `declared` / `none` 二值之一（缺省 `declared`）；**`entry`** 可选且 SHALL 为**三态之一**（省略 = 未声明；`"none"` = 明说无入口；单个 repo 相对路径 = 有入口；MUST NOT 为数组——数组会让「一个入口只属于一个模块」这条约束不可表达）；`path` SHALL 为字符串数组（缺省空；基数随 `kind`，见下条）；**`doc`** 可选且 SHALL 为**单个**字符串（缺省 `null`，MUST NOT 为数组——数组会让「入口文档唯一」不可表达）；`summary` 可选字符串；`metadata` SHALL 为字符串→字符串的自由表（未知键忽略，非字符串值即 `invalidValue`）。**`docs` 已退役**：字段面 MUST NOT 含 `docs`，写了即 `unknownField`。**`domain` 已退役**：写了即 `invalidValue`（并列三合法值）。
-- **`path` = 元素的覆盖范围**：语义为「这个元素持有 / 覆盖哪些代码」，MUST NOT 承担入口推导（入口只由 `entry` 给出）。条目形态为 repo 相对 POSIX；**以源扩展名结尾 ⇒ 文件型，否则目录型**（扩展名是型态判据，归一时 MUST NOT 去扩展名）。**本变更不新增任何解析期形态校验**（目录尾 `/` / `..` / 空段一类仍由消费面判）：`path` 是外部工作区也能写的开放字段，解析期收紧等于对外不兼容。
-- **`path` 的基数是 `kind` 的属性**：`package` 是**一个包**（最小编译单元 / 独立依赖），`path` SHALL **至多 1 条**——0 条合法（纯容器，不对应任何目录），写 1 条即该包的**包根**目录；≥2 条 SHALL 报 `invalidValue`，诊断位置指向**第 2 条** `path` 的源码位置（比元素表头更准），message 点名「一个包至多一条包根目录（纯容器可留空）——多条 path 属 `module`」，模型经 `graph_view` **整图停摆**（既有全或无语义，MUST NOT 改成「跳过该元素」）。`module` 的 `path` 是**若干根的清单**，不设上界（目录型 / 单文件 / 多文件装配同形）；`composite` 的 `path` 选填且不设上界。本条只守 `package` 的上界，MUST NOT 顺手扩张出 `module ≥ 1` 的解析期校验——`module` / `package` 的「`path` ≥ 1 条」是漂移期 `noPath` 的 warn 判据（见 `desktop-archi-drift`），不是解析期停摆。
-- **`entry` = 元素的唯一出入口（三态，本变更核心）**：语义为「本模块的实现入口文件」——**单值**、repo 相对 POSIX 路径（与 `path` 同口径，`./` 前缀由归一剥除、不参与身份）。三态与值面：
-
-  | 态 | 写法 | 语义 | 判据 | 实体产出 |
-  |---|---|---|---|---|
-  | 未声明 | 省略 | 设计阶段 | `apiEntryMissing`（warn） | 零（`.i` / 入口级测试 / 架构-代码检查全不做） |
-  | 明说无入口 | `entry = "none"` | 合法终态 | 零 finding | 零 |
-  | 有入口 | `entry = "<repo 相对路径>"` | 正常 | 四条判据（见下） | 正常 |
-
-  **值面（解析期，`invalidValue`）**：`entry` 为 `"none"` ∨（repo 相对 POSIX ∧ **以源文件扩展名结尾**：`rs` / `ts` / `tsx` / `js` / `jsx`）。`"none"` 是唯一非路径字面量；空串 / 无扩展名 / `..` 段 / 盘符 / 数组形态一律 `invalidValue`（并列三态与四扩展名）。**四条判据**：① **基准**（形态合法，warn：`EntryProblem::Malformed`）；② **落位** `entry ∈ path`（等于某条文件型，或落在某条目录型之下；违反 ⇒ **装载期停摆** `entryOutsidePath`）；③ **存在**（文件在盘，warn：`EntryProblem::NotOnDisk`——契约先行合法）；④ **唯一**（不与任何其他元素的 `entry` 同值；违反 ⇒ **装载期停摆** `duplicatePath`）。②④ 不再进 `EntryState`（停摆发生在装载期，检查期根本看不到那样的图），`EntryProblem` 因此恰两值。走显式字段而非 `metadata` 自由键的理由同 `api`：`entry = ["a"]`（数组）与 `entery`（拼错）必须能机械拒收。
-- **存在判据按消费面而异**：检查面（判据、投影、`bootstrap`）要求文件在盘；**生成面（生成物渲染）信任声明、跳过在盘判据**——契约先行的新模块因此可获得生成物。两面共用同一条解析链（只读显式 `entry`），唯一差别是存在判据（见 `desktop-archi-api`）。
-- **`doc` 是入口文档指针（显式字段，读者面为零）**：语义为「本模块的入口文档路径」——**单值**、repo 相对 POSIX 路径（`./` 前缀由归一剥除、不参与身份；无绝对前缀 / 无盘符 / 无 `..` / 无空段）。形态与纪律各一条：① **只有 `api = none` 的元素会写**（`declared` 的文档在派生落点）——该条是**约定而非机械判据**（写了不报、指不到不报）；② **值 MUST NOT 指向** `<archi_dir>/models/<分层目录…>/**` 与 `openspec/specs/**`（机械拒收：`invalidValue`）。**`doc` 零判据读者**：判据面 / 纳管面 / 路径派生面都不读它（指不到盘也不报），其值仅供 `archi_module` 投影（画布已不再呈现入口文档行）；本能力只定义字段与值域。走显式字段而非 `metadata` 的理由同 `api`：数组形态与拼错键必须能机械拒收。
-- **三个指针都 MUST NOT 承载协议正文**：`entry` 是**位置**指针（文件在哪），`api` 是**状态**指针（有无公共 API），`doc` 是**入口文档**指针（读哪一份就懂这个模块）；三者都 MUST NOT 让模型开始携带签名 / 导出符号 / 接口定义。**单文件根元素（`views/welcome-view.tsx` 一类）MUST 声明 `entry = <根文件自身>`**（本变更反转：约定候选删除后，「根文件自身」不再能自动推出；`entry` 三态里「未声明」是设计阶段而非风格选择）。**目录型根同样 MUST 显式声明入口**（`<root>/index.ts(x)` / `<root>/src/lib.rs` 一类约定默认已不存在）；**契约先行时新模块可预声明尚未落盘的入口**，这是「存在判据按消费面而异」的**显式例外**（见 `desktop-archi-api`）。
-- **协议正文不经模型**（知情边界，防误加字段）：元素上 MUST NOT 出现接口 / 导出符号 / 签名一类协议**正文**字段——唯一允许的协议相关字段是上述三个指针（`api` / `entry` / `doc`）。原边界要求的两个问题：**契约权威在哪**——接口在 `<archi_models_dir>/<分层目录…>/<叶段>.schema.json`（理由在同目录 `<叶段>.md`，见 `desktop-archi-api`），模型只存状态指针；**两套提取器怎么对齐**——不提两套：单一 schema + 单一生成器，`scan/rust.rs` / `scan/ts.rs` 是既有取数器（非权威），只供一次性 bootstrap。模型内再存一份协议正文必然漂移，该做法仍被否决；重提须独立变更。
-- **关系 `apis` / `types` 不属协议正文（边界区分）**：上条禁令的对象是**元素**上的正文，理由是「存一份正文必然漂移」。`relation.apis` 与 `relation.types` 在四个维度上都与之可分——① **位置**：在关系上（**消费方**的依赖选择），不是元素上（提供方的自我描述）；② **内容**：只有名字，没有签名 / 类型形状 / 接口定义；③ **权威**：名字的权威仍在代码导出集与契约 fence，模型只回答「这条依赖选了哪几个」；④ **抗漂移**：`apis` 与 `types` 每次检查与扫描事实**按消费侧种类严格对差**（两桶见 `desktop-archi-drift`「消费侧依赖种类与严格对账」），错名与错位都不会静默。因此**元素**上的正文禁令逐字保留，关系上的**名字清单**被本条显式授权；把签名 / 类型形状 / `::` 限定路径写进 `apis` 或 `types` 仍按上条拒收。
-- 新元素不再有 `gate` 字段（已退役）：模型写了即 `unknownField`。
+- **键形裁决**：`element` 表的键 SHALL 为**带引号的完整 FQN 单键**（`[element."Backend.Core.Auth"]`），MUST NOT 用未引号点分形式；层级 SHALL 由 **FQN 最长前缀**推导，MUST NOT 由 TOML 表嵌套推导。
+- **字段面封闭**：元素字段 SHALL 为标量 / 数组 / **表**三形态；`metadata` 内联表与子表语义等价。元素身份只由表头键决定。子表形态若成为该 FQN 的**唯一**声明（元素表只有 `metadata`、缺必填的 `kind`）即 `missingField`，整份源全或无。
+- **关系条目字段面（五键）**：`from` / `to` 必填，`desc` / `apis` / `types` 可选；`apis` 与 `types` SHALL 均为字符串数组（缺省空 = 不声明该种粒度）；`deny_unknown_fields` 语义不变。
+- **`apis` 的值面四条**：只许名字（无空白 / 无 `::` / 不表达签名或类型形状）/ 逐项非空 / 同名不重复 / 显式空数组拒收；违反一律 `invalidValue` + 位置，模型停摆。
+- **`types` 的值面 = `apis` 四条 + 跨清单同名（第六拒）**：同一 relation 内 `types ∩ apis ≠ ∅` ⇒ `invalidValue`。
+- **`apis` / `types` 的取值域 = `to` 元素协议公共面**：名字 MUST 出现在目标元素协议声明集（`pub trait Ops` 方法 / `pub` 类型 / 协议 reexport；旧「`<叶段>.schema.json` 的 `properties` 键」换面），由 `apiRelationMismatch`（P1 恒 `error`）机械判；目标无协议地址（`api = none` / `path` 空 / 派生不出）时判不了、不报；留白面照报。比对 SHALL **逐字符**（MUST NOT 大小写折叠或驼峰归一）。**两张清单是消费侧依赖种类**：`apis` = 值依赖、`types` = 类型依赖；**公共导出名可进任一清单**；未导出的内部定义与协议里完全缺席的名字一律报 `apiRelationMismatch`；名字不可枚举的 import（`use …::*`、`import * as`、`export *`）不逐名对账，漂移面产 `globImport`。
+- **`apis` / `types` 是开放值集，不进封闭词汇对拍**。
+- **值域封闭**：`kind` 必填且 SHALL 为 `package` / `module` / `composite` 三值之一；`gate` 已退役；**`api`** 可选且 SHALL 为**三态之一**——省略（默认由 `entry` 派生协议地址）/ `"none"`（显式标记尚未定义 i 文件，无协议面期望）/ 单个 repo 相对源文件路径（显式协议地址）；`api` MUST NOT 为数组；`entry` 可选且三态（省略 / `"none"` / 单个 repo 相对路径）；`path` 字符串数组；`doc` 单个字符串（缺省 `null`）；`summary` 可选字符串；`metadata` 字符串→字符串自由表。**`docs` 已退役**（`unknownField`）；**`domain` 已退役**（`invalidValue`）。
+- **`api` 的值面（解析期，`invalidValue`）**：`"none"` ∨（repo 相对 POSIX ∧ **以源文件扩展名结尾**：`rs` / `ts` / `tsx` / `js` / `jsx`）。规则同 `entry`：空串 / 无扩展名 / `..` 段 / 盘符 / 数组形态一律 `invalidValue`（并列三态与四扩展名）。`api = "declared"` 及一切旧二值写法**不再是合法值**（`invalidValue` 并列三态）。
+- **`api` 的三条判据（与 `entry` 同族）**：① **形态合法**（`invalidValue`）；② **落位**：显式 `api` ∈ `path` 覆盖范围（等于某条文件型，或落在某条目录型之下；违反 ⇒ 装载期停摆 `outsidePath`，`message` 点名 `api` 字段）；③ **唯一**：不与任何其他元素的 `api`（或 `entry` 派生的协议地址）同值（违反 ⇒ 装载期停摆 `duplicatePath`，`message` 点名 `api` 槽）。**派生地址不判落位**（派生公式由 `entry` 保证在 `path` 内：`entry ∈ path` ⇒ 同目录同主干必在 `path` 内）。
+- **`api` 省略且 `entry` 缺失 / `"none"` ⇒ 派生不出协议地址 ⇒ 静默**（D24：无入口 ⇒ 无协议，零 `outsidePath` / 零 `apiMissing`）；`outsidePath` 只判「有值但越界」。本仓 `Desktop.GeneratedBindings` 已写 `api = "none"` ⇒ 前后零命中；30 个前端元素无 `entry` / `api` 缺省 ⇒ 静默，**本变更不写模型**（D12 / D26）。
+- **`path` = 元素的覆盖范围**：语义为「这个元素持有 / 覆盖哪些代码」，MUST NOT 承担入口推导；条目形态 repo 相对 POSIX；以源扩展名结尾 ⇒ 文件型，否则目录型；本变更不新增解析期形态校验。
+- **`path` 的基数是 `kind` 的属性**：`package` 至多 1 条（0 条合法 = 纯容器；≥2 条 `invalidValue` 指向第 2 条，整图停摆）；`module` 不设上界；`composite` 选填。
+- **`entry` = 元素的唯一出入口（三态）**：未声明（设计阶段，`apiEntryMissing` warn）/ `entry = "none"`（合法终态，零 finding）/ `entry = "<repo 相对路径>"`（正常，四条判据：基准 / 落位 / 存在 / 唯一）。值面（`invalidValue`）：`"none"` ∨（repo 相对 POSIX ∧ 源扩展名结尾）。②④ 违反为装载期停摆（`outsidePath` / `duplicatePath`），`EntryProblem` 恰两值（`Malformed` / `NotOnDisk`）。
+- **存在判据按消费面而异**：检查面要求文件在盘；**协议地址派生面信任声明**——`entry` 或显式 `api` 已声明的新模块因此可获协议地址（写协议 / `format` 不等文件落盘）。
+- **`doc` 是入口文档指针（零判据读者）**：单值 repo 相对 POSIX 路径；只有 `api = none` 的元素会写（约定而非机械判据）；值 MUST NOT 指向 `<archi_dir>/models/<分层目录…>/**` 与 `openspec/specs/**`（`invalidValue`）；零判据读者；`archi_module` 照原样投影。
+- **三个指针都 MUST NOT 承载协议正文**：`entry` 是位置指针；`api` 是**协议地址 / 状态指针**（三态，见上）；`doc` 是入口文档指针；三者都 MUST NOT 让模型开始携带签名 / 导出符号 / 接口定义。**协议正文搬到入口同级的 `.i.*` 文件**（`desktop-archi-api`），模型只存指针；`api` 由旧二值 `ApiStatus` 改为三态字符串后，元素字段面仍七项（`kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata`），`ELEMENT_FIELD_NAMES` 七项同序不变。
+- **协议正文不经模型**：元素上 MUST NOT 出现接口 / 导出符号 / 签名一类协议**正文**字段——唯一允许的协议相关字段是三个指针（`api` / `entry` / `doc`）。
+- **关系 `apis` / `types` 不属协议正文（边界区分）**：四维度可分（位置在关系 / 只有名字 / 权威在代码导出与协议 / 抗漂移）。
+- 新元素不再有 `gate` 字段（已退役）。
 
 #### Scenario: 三值 kind 解析成功
 
 - **WHEN** 以合法模型（含 `package` / `module` / `composite` 三类元素）
-- **THEN** 解析成功；每个元素的 `path` 缺省为空数组、`metadata` 缺省为空表、`entry` 与 `doc` 缺省为 `null`
+- **THEN** 解析成功；每个元素的 `path` 缺省为空数组、`metadata` 缺省为空表、`entry` / `doc` / `api` 缺省为 `null`
 
 #### Scenario: 非法 kind 被拒并列全合法值
 
 - **WHEN** 模型写 `kind = "pakage"` 或 `kind = "domain"`
-- **THEN** 解析返回 `invalidValue` 诊断，`message` 含 parser 原文（`line` / `column` / 源码片段 / `^^^^` 指示）并**列出全部合法值**（`package` / `module` / `composite`），模型整体判定为停摆态
+- **THEN** 解析返回 `invalidValue` 诊断，`message` 含 parser 原文并**列出全部合法值**（`package` / `module` / `composite`），模型整体判定为停摆态
 
 #### Scenario: metadata 子表与内联表等价
 
-- **WHEN** 两份模型只在 metadata 形态上不同：一份写内联表 `metadata = { owner = "platform", tier = "core" }`，另一份在带 `kind` 的 `[element."Backend.Core.Auth"]` 之后写子表 `[element."Backend.Core.Auth".metadata]` + 同两项
-- **THEN** 两份都解析成功、零诊断；`Backend.Core.Auth` 的 `metadata` 键值逐项相同；元素集里 MUST NOT 出现名为 `Backend.Core.Auth.metadata` 的元素
+- **WHEN** 两份模型只在 metadata 形态上不同：一份写内联表、另一份在带 `kind` 的 `[element."Backend.Core.Auth"]` 之后写子表 `[element."Backend.Core.Auth".metadata]` + 同两项
+- **THEN** 两份都解析成功、零诊断；`metadata` 键值逐项相同；元素集里 MUST NOT 出现名为 `Backend.Core.Auth.metadata` 的元素
 
 #### Scenario: metadata 子表成为唯一声明即缺 kind
 
 - **WHEN** 某 FQN 只以子表形态出现（`[element."Backend.Core.Auth".metadata]`，没有带 `kind` 的 `[element."Backend.Core.Auth"]`）
-- **THEN** 报 `missingField`（该 FQN 缺 `kind`），整份源全或无——MUST NOT 静默产出半个模型，MUST NOT 把该表读成另一个元素
+- **THEN** 报 `missingField`（该 FQN 缺 `kind`），整份源全或无
 
 #### Scenario: 未引号点分形式被拒
 
 - **WHEN** 模型以 `[element.Backend.Core.Auth]`（未引号点分）声明层级
-- **THEN** 报 `unknownField`：文案点名非法子键 `Auth`（不在 `RawElement` 字段面内），整份源解析失败、不产出任何元素；MUST NOT 与 `[element."Backend.Core.Auth"]` 合并为同一元素
+- **THEN** 报 `unknownField`：文案点名非法子键 `Auth`，整份源解析失败、不产出任何元素
 
 #### Scenario: package 两条 path 被拒且整图停摆
 
-- **WHEN** 某 `kind = "package"` 元素写两条 `path`（`path = ["./a/", "./b/"]`）
-- **THEN** 解析返回一条 `invalidValue`，位置命中**第 2 条** `path` 所在行，message 含「至多一条包根」与合法形态提示；此后 `graph_view` 返回 `elements = []` / `relations = []`（整图停摆），MUST NOT 只丢该元素、MUST NOT 保留其余元素
+- **WHEN** 某 `kind = "package"` 元素写两条 `path`
+- **THEN** 解析返回一条 `invalidValue`，位置命中**第 2 条** `path` 所在行；此后 `graph_view` 返回 `elements = []` / `relations = []`（整图停摆）
 
 #### Scenario: package 零条 path 与其余 kind 的多条 path 合法
 
-- **WHEN** 解析一份模型：`package` 元素省略 `path`（纯容器），`module` 元素写 5 条 `path`（多根清单），`composite` 元素写 2 条 `path`
-- **THEN** 三者全部解析成功、零诊断；`package` 的 `path` 为空数组——判据只在 `package` 的**上界**上成立，`module` / `composite` 的基数 MUST NOT 被解析期校验
+- **WHEN** 解析一份模型：`package` 省略 `path`、`module` 写 5 条 `path`、`composite` 写 2 条 `path`
+- **THEN** 三者全部解析成功、零诊断
 
 #### Scenario: 未知字段与元数据未知键的两侧口径
 
 - **WHEN** 元素表写 `gatte = "strict"`，同时 `metadata` 内写 `{ unknownKey = "x" }`
-- **THEN** `gatte` 被拒（`unknownField` + 位置）；`metadata.unknownKey` 被接受（元数据可自由演进）——两侧严格性不同且各自可辨
+- **THEN** `gatte` 被拒（`unknownField` + 位置）；`metadata.unknownKey` 被接受
 
-#### Scenario: docs 退役与 doc 单值三态
+#### Scenario: docs 退役与 doc 单值
 
 - **WHEN** 分别解析四份模型：一份写 `docs = ["./README.md"]`、一份省略 `doc`、一份写 `doc = "./README.md"`、一份写 `doc = ["./a.md", "./b.md"]`
-- **THEN** 第一份报 `unknownField`（`docs` 已出白名单，模型停摆）；第二份 `doc = null`（字段不省略）；第三份原样读出该字符串（`doc` 零判据读者：写了不报、指不到不报）；第四份报 `invalidValue`（`doc` 是单值，数组形态直接拒收，MUST NOT 静默取首条）
+- **THEN** 第一份 `unknownField`（模型停摆）；第二份 `doc = null`；第三份原样读出该字符串；第四份 `invalidValue`
 
-#### Scenario: api 状态二值与缺省
+#### Scenario: api 三态与旧二值被拒
 
-- **WHEN** 解析三份模型：一份省略 `api`、一份显式 `api = "declared"`、一份 `api = "none"`
-- **THEN** 三者均解析成功；省略者取缺省 `declared`；`api = "none"` 原样读出 `none`；三者 `kind` / `path` 语义零变化
+- **WHEN** 解析四份模型：一份省略 `api`、一份写 `api = "none"`、一份写 `api = "./packages/desktop/x.i.rs"`、一份写 `api = "declared"`
+- **THEN** 前三者均解析成功（省略者 `api = null`，语义 = 由 `entry` 派生；`"none"` 原样读出；路径原样读出）；第四份报 `invalidValue`（文案并列三态：省略 / `"none"` / repo 相对源文件路径），MUST NOT 把 `declared` 回落成缺省
 
-#### Scenario: api 拼写错被拒且列全合法值
+#### Scenario: api 值面四类拒收
 
-- **WHEN** 元素表写 `api = "non"`，对照写 `metadata = { api = "non" }`
-- **THEN** 前者报 `invalidValue`（位置 + 列出 `declared` / `none` 两值）；后者被接受且该元素的 `api` 仍为缺省 `declared`（元数据可自由演进）——两侧口径不同且各自可辨
+- **WHEN** 分别写 `api = "a"`（无扩展名）、`api = ["./a.rs"]`、`api = "../x.rs"`、`api = ""`
+- **THEN** 四者各报一条 `invalidValue`（文案并列三态与四扩展名），不 panic、不把 `"none"` 当路径
 
 #### Scenario: entry 三态可解析且值面四类拒收
 
 - **WHEN** 解析六份模型：① 省略 `entry`；② 写 `entry = "none"`；③ 对目录型壳 `Backend.Shell` 写 `entry = "./packages/desktop/src-tauri/src/lib.rs"`；④ 一个新模块预声明 `entry` 而其文件尚未落盘；⑤ 写 `entry = "a"`（无扩展名）；⑥ 分别写 `entry = ["./a.rs"]` / `entry = "../x.rs"` / `entry = ""`
 - **THEN** ①②③④ 解析成功：① 投影 `null`（未声明态）、② 逐字读出 `"none"`、③ 逐字读出该路径、④ 逐字保留；⑤ 与 ⑥ 各报 `invalidValue`（文案并列三态与四扩展名，MUST NOT 静默取首条、MUST NOT 把 `"none"` 当路径）
 
-#### Scenario: 单文件根元素声明入口（本变更反转）
+#### Scenario: 单文件根元素声明入口
 
 - **WHEN** 解析一个 `kind = "module"`、`path = ["./packages/desktop/src/views/welcome-view.tsx"]` 的元素，其 `entry = "./packages/desktop/src/views/welcome-view.tsx"`
-- **THEN** 解析成功、零诊断；`entry` 与文件型 `path` 逐字相等即满足落位判据（②）；MUST NOT 再按「单文件根元素声明 `entry` 即冗余」拒收
+- **THEN** 解析成功、零诊断
 
 #### Scenario: 关系五键解析与缺省
 
 - **WHEN** 解析四份模型：一份 `[[relation]]` 省略 `apis` 与 `types`、一份写 `apis = ["AgentInput", "SessionPanel"]`、一份写 `apis = ["SessionPanel", "AgentInput"]`、一份写 `types = ["ArchiGraph", "ArchiRelation"]`
-- **THEN** 四者均解析成功；第一份该关系 `apis = []` 且 `types = []`（字段不省略、语义为「未声明该种粒度」）；第二 / 第三份 `apis` 逐字读出各自两项（**顺序不参与身份**：值与集合语义等价，比对前统一去重 + 字典序）；第四份 `types` 逐字读出两项且 `apis = []`——两张清单各自独立、互不充抵
+- **THEN** 四者均解析成功；第一份 `apis = []` 且 `types = []`；第二 / 第三份逐字读出各自两项（顺序不参与身份）；第四份 `types` 两项且 `apis = []`
 
 #### Scenario: apis 与 types 形状各五类拒收
 
-- **WHEN** 分别写 `apis = ["config_path() -> PathBuf"]`（签名）、`apis = ["scan::ImportFact"]`（含 `::`）、`apis = [""]`（空串）、`apis = ["A", "A"]`（同名重复）、`apis = []`（显式空数组）；再把同样的五类形态写到 `types` 上各一次
-- **THEN** 十者各报一条 `invalidValue`（带位置；文案点名「只写名字 / 无空白 / 无 `::` / 不重复 / 空数组与省略同义」并把清单名写作 `types`），模型整体停摆；MUST NOT 静默截断、MUST NOT 静默去重、MUST NOT 把空数组当省略接受
+- **WHEN** 分别写 `apis = ["config_path() -> PathBuf"]`、`apis = ["scan::ImportFact"]`、`apis = [""]`、`apis = ["A", "A"]`、`apis = []`；再把同样五类写到 `types` 上各一次
+- **THEN** 十者各报一条 `invalidValue`（带位置），模型整体停摆
 
 #### Scenario: 跨清单同名拒收
 
 - **WHEN** 同一 `[[relation]]` 写 `apis = ["ErrorCode"]` 与 `types = ["ErrorCode"]`
-- **THEN** 报一条 `invalidValue`，位置命中 `types` 侧该同名项，message 点名「同一个名字不能同时出现在 apis 与 types」并指向两张清单；模型整体停摆；MUST NOT 静默从任一张清单删除该名字、MUST NOT 只保留 `apis` 一侧
+- **THEN** 报一条 `invalidValue`，位置命中 `types` 侧该同名项，模型整体停摆
 
 #### Scenario: 元素上的协议正文仍被拒而关系上的名字清单被接受
 
 - **WHEN** 元素表写 `exports = ["parse"]`（元素级正文类字段），对照在同一模型的某条 `[[relation]]` 上写 `apis = ["parse"]` 与 `types = ["ParseOptions"]`
-- **THEN** 前者报 `unknownField`（元素字段面仍是八项白名单，协议正文禁令逐字有效）；后者解析成功——两处的口径差异即本条的存在理由（位置在关系、内容只有名字，权威仍在代码导出面）
+- **THEN** 前者 `unknownField`；后者解析成功
 
-#### Scenario: 模型不含协议正文
+#### Scenario: 模型不含协议正文且字段面七项不变
 
 - **WHEN** 审查任一模型文件的元素字段面
-- **THEN** 元素字段只有 `kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 七项（`docs` 零命中）；任何签名 / 导出符号 / 接口定义写在 `<archi_models_dir>/<分层目录…>/<叶段>.schema.json`（理由在同目录 `<叶段>.md`）而非模型内
+- **THEN** 元素字段只有 `kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 七项（`ELEMENT_FIELD_NAMES` 七项同序）；`api` 是三态字符串（`Option<String>`）、不再是 `ApiStatus` 枚举；任何签名 / 导出符号 / 接口定义写在该元素协议地址的 `.i.*` 文件
 
 ### Requirement: 多文件聚合与声明定位
 
@@ -222,7 +216,7 @@ types = ["AuthError"]       # 选填：类型依赖名（消费侧类型使用�
 parser / serde 免费（文案与 caret 不由本项目撰写）
 ├── syntaxError       漏引号 / 漏闭合 ] / 非法 TOML
 ├── missingField      缺 kind
-├── invalidValue      kind / entry 非法值（列出全部合法值）
+├── invalidValue      kind / entry / api 非法值（列出全部合法值）
 ├── unknownField      gatte 之类拼错的键
 └── duplicateElement  同文件内重复 key（+ 跨文件重复由聚合层补上）
 
@@ -231,56 +225,58 @@ archi 自实现（图规则）
 ├── dependsOnAncestor 元素依赖自己的祖先
 ├── unknownReference  关系引用不存在的元素
 ├── orphanHierarchy   子元素声明了而祖先未声明（层级取自 FQN 前缀的必然后果）
-├── entryOutsidePath  entry 不在该元素 path 的覆盖范围内（I4）
-└── duplicatePath     同一归一路径 / 同一入口被两个元素声明（I7 + I8）
+├── outsidePath       path / entry / api 声明的地址不在该元素 path 覆盖范围内（I4）
+└── duplicatePath     同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9）
 ```
 
-- **免费组 MUST NOT 自研**：五类诊断的文案、`line` / `column`、源码片段与 caret 指示 SHALL 原样沿用 parser 输出（自写只会更差且是纯工量浪费）。`invalidValue` 的射程在本变更扩用一次（`entry` 值面），**零新变体**。
-- **自实现组 MUST 带可定位信息**：六类 SHALL 各给出 `file` + `line`（`cycle` 另 SHALL 在 `message` 内列出环上的 FQN 路径；`unknownReference` 另 SHALL 指明引用方与被引用的缺失 FQN；`entryOutsidePath` 另 SHALL 点名越界目标；`duplicatePath` 另 SHALL 点名双方 FQN 与重复的登记值）。
-- **`duplicatePath` 承载两类对象、message MUST 分指**：重复的 `path`（归一后同根）与重复的 `entry`（同值入口）共用同一 `kind`（同一类自相矛盾，词汇 +2 而非 +3）；message SHALL 以「重复的根」/「重复的入口」分指对象，MUST NOT 只写通用「重复」。判据本体 SHALL 复用 `api::paths::normalize_root` / `checked_root` 的同一归一（MUST NOT 在 `graph.rs` 另写一份 trim / 前缀比较）。
-- **判定完整覆盖**：`orphanHierarchy` SHALL 在祖先 FQN 无对应元素声明时触发（隐式祖先 MUST NOT 被自动创建——「声明必须显式存在」是本能力的立身前提）。
-- **绝不 panic**：解析 / 校验全过程 MUST NOT `panic` / `unwrap` 于输入数据（生产路径）；坏模型的表现恒为「返回诊断 + 停摆态」。
-- **单次加载单次诊断**：一次读取 SHALL 返回全部诊断（不做首个错误短路），使错误面板一次列全。
+- **`EntryOutsidePath` → `OutsidePath`（本变更，D23）**：变体名与线词换为 **`outsidePath`**（旧线词 `entryOutsidePath` 零命中）；**`DiagnosticKind` 仍 11 值**（`ALL` 长度断言不动，只是改名）。
+- **三字段同一判据**：`outsidePath` 判「`path` 自身越界（落在观察根外 / 非 repo 相对）/ `entry` 越界 / `api` 越界」三字段；**`message` 必点名字段**（形如「元素 `{fqn}` 的 `{字段}` `{值}` 不在其 path 覆盖范围内…」；字段 ∈ {`path`, `entry`, `api`}）。三字段共用模板，**MUST NOT** 靠 `kind` 区分字段（同词分指，沿 `duplicatePath` 先例）。
+- **`duplicatePath` 承载三类对象、message MUST 分指**：重复的 `path`（归一后同根）/ 重复的 `entry`（同值入口）/ 重复的 `api` 协议地址（同值，含显式 `api` 与 `entry` 派生撞车）共用同一 `kind`；`message` 以「重复的根」/「重复的入口」/「重复的协议地址」分指对象，MUST NOT 只写通用「重复」。归一复用 `api::paths::normalize_root` / `checked_root` 同一实现。
+- **免费组 MUST NOT 自研**：五类诊断的文案、`line` / `column`、源码片段与 caret 指示 SHALL 原样沿用 parser 输出。`invalidValue` 的射程在 `api` 值面再扩用一次，**零新变体**。
+- **自实现组 MUST 带可定位信息**：六类 SHALL 各给出 `file` + `line`（`cycle` 另列环上 FQN 路径；`unknownReference` 另指明引用方与缺失 FQN；`outsidePath` 另点名越界目标与字段；`duplicatePath` 另点名双方 FQN 与重复值）。
+- **判定完整覆盖**：`orphanHierarchy` SHALL 在祖先 FQN 无对应元素声明时触发（隐式祖先 MUST NOT 被自动创建）。
+- **绝不 panic**：解析 / 校验全过程 MUST NOT `panic` / `unwrap` 于输入数据；坏模型的表现恒为「返回诊断 + 停摆态」。
+- **单次加载单次诊断**：一次读取 SHALL 返回全部诊断（不做首个错误短路）。
 
 #### Scenario: 环被检出并给出路径
 
 - **WHEN** 模型声明 `App.A -> App.B` 与 `App.B -> App.A`
-- **THEN** 返回 `cycle` 诊断，`message` 含环上 FQN 路径（`App.A -> App.B -> App.A` 形态）与声明位置
+- **THEN** 返回 `cycle` 诊断，`message` 含环上 FQN 路径与声明位置
 
 #### Scenario: 依赖祖先被检出
 
-- **WHEN** `Backend.Core.Auth.Store` 依赖自己的祖先 `Backend.Core.Auth`（`from = "Backend.Core.Auth.Store"`、`to = "Backend.Core.Auth"`）
+- **WHEN** `Backend.Core.Auth.Store` 依赖自己的祖先 `Backend.Core.Auth`
 - **THEN** 返回 `dependsOnAncestor` 诊断并指明元素与祖先
 
 #### Scenario: 未定义引用被检出
 
-- **WHEN** 模型声明 `from = "Backend.Core.Auth.Store"`、`to = "Backend.Core.Auth.Shared"` 而无 `[element."Backend.Core.Auth.Shared"]`
-- **THEN** 返回 `unknownReference` 诊断，指明引用方 `Backend.Core.Auth.Store` 与缺失目标 `Backend.Core.Auth.Shared`
+- **WHEN** 模型声明 `from = "Backend.Core.Auth.Store"`、`to = "Backend.Core.Auth.Shared"` 而无该元素声明
+- **THEN** 返回 `unknownReference` 诊断，指明引用方与缺失目标
 
 #### Scenario: 孤儿层级被检出
 
-- **WHEN** 模型只声明 `[element."Backend.Core.Auth.Store"]` 而无 `Backend` / `Backend.Core` / `Backend.Core.Auth` 声明
-- **THEN** 返回 `orphanHierarchy` 诊断（`file` / `line` 指向该声明），MUST NOT 自动补建隐式祖先节点
+- **WHEN** 模型只声明 `[element."Backend.Core.Auth.Store"]` 而无祖先声明
+- **THEN** 返回 `orphanHierarchy` 诊断（`file` / `line` 指向该声明），MUST NOT 自动补建隐式祖先
 
-#### Scenario: entry 越界被停摆且点名越界目标
+#### Scenario: 三字段越界同词且 message 点名字段
 
-- **WHEN** 元素 `path = ["./src/auth/"]` 而 `entry = "./src/billing/lib.rs"`
-- **THEN** 返回 `entryOutsidePath` 诊断（`file` / `line` 指向该元素），`message` 点名越界入口与它未落入的 `path` 集合；`graph_view` 的 `elements` / `relations` 清空（整图停摆）
+- **WHEN** 分别构造 ① `path = ["./src/auth/"]` 而 `entry = "./src/billing/lib.rs"`；② 某元素 `api = "./src/other/x.i.rs"` 不在 `path` 内；③ `path = ["../outside/"]`（落在观察根外）的模型
+- **THEN** 三条均判 `DiagnosticKind::OutsidePath`，`message` 分别点名 `entry` / `api` / `path` 字段与越界值；三者 `graph_view` 的 `elements` / `relations` 清空（整图停摆）；旧线词 `entryOutsidePath` 零命中
 
-#### Scenario: 重复根与重复入口各一条且 message 分指对象
+#### Scenario: 重复三对象各一条且 message 分指
 
-- **WHEN** ① 两个元素都声明 `path = ["./src/shared/"]`；② 父元素 `path = ["./a/"]` 与子元素 `path = ["./a/x.rs"]` 都声明 `entry = "./a/x.rs"`
-- **THEN** ① 返回 `duplicatePath`，`message` 含「重复的根」并点名双方 FQN 与归一路径；② 返回 `duplicatePath`，`message` 含「重复的入口」并点名双方 FQN 与入口值；两例均使模型停摆，MUST NOT 任选其一
+- **WHEN** ① 两个元素都声明 `path = ["./src/shared/"]`；② 父子元素都声明 `entry = "./a/x.rs"`；③ 两元素 `api` 都写 `./src/shared/x.i.rs`（或一方显式与另一方由 `entry` 派生出同一地址）
+- **THEN** 三者各返回 `duplicatePath`，`message` 分指「重复的根」/「重复的入口」/「重复的协议地址」并点名双方 FQN；均使模型停摆
 
 #### Scenario: 一次列全不短路
 
-- **WHEN** 模型同时含环、未定义引用、孤儿层级与一条 `entryOutsidePath` 四种错
-- **THEN** 诊断列表同时含四类（不做首个错误短路），错误面板可一次列全
+- **WHEN** 模型同时含环、未定义引用、孤儿层级与一条 `OutsidePath`
+- **THEN** 诊断列表同时含四类（不做首个错误短路）
 
 #### Scenario: 坏模型不 panic
 
 - **WHEN** 以语法错、非法枚举值、缺必填字段、越界入口等各类坏模型调用读取面
-- **THEN** 均返回结构化诊断且进程不 panic、不中断调用方；诊断数量与坏点数一一对应
+- **THEN** 均返回结构化诊断且进程不 panic；诊断数量与坏点数一一对应
 
 ### Requirement: ModelGraph 单点构建与投影零改写
 
@@ -535,62 +531,54 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 
 ### Requirement: IPC 命令面契约（七命令）
 
-命令层 SHALL 提供七个命令，全部为薄包装（沿「三件事纪律」：解析入参 → 调 `archi` / store → 映射错误），MUST NOT 承载领域规则（投影、诊断、diff、API 求差全在 `archi`）：
+命令层 SHALL 提供七个命令，全部为薄包装（沿「三件事纪律」：解析入参 → 调 `archi` / store → 映射错误），MUST NOT 承载领域规则：
 
 | 命令 | 入参 | 出参 / 语义 |
 |---|---|---|
-| `archi_graph` | `root` | `ArchiGraph`：正常态（元素 / 关系 / 标记；元素投影 `ArchiElement` 含 `doc` 模型拷贝，`api = declared` 者恒 `null`；关系投影 `ArchiRelation` 含 `apis` 与 `types` 模型拷贝）或停摆态（诊断清单、零图数据） |
-| `archi_module` | `root` + `element` | `ArchiModulePage`：`{ detail, slice, rollup }` 三段嵌套——`detail` 为 `ArchiModuleDetail`（与 agent 工具同一投影）：元素 + 邻接 + 子元素 + **`doc`（单值，仅 `api = none` 有值）** + **`api`（并列字段）** + **`fileHash`（声明文件单文件内容哈希）**；`slice` 为子树切片 `{ elements: ArchiElement[], relations: ArchiRelation[] }`；`rollup` 为汇总组 `{ outgoing: ArchiRollupGroup[], incoming: ArchiRollupGroup[] }`（`ArchiRollupGroup = { target, description, apis: String[], types: String[], edges: { from, to }[] }`）；无 `counts`、无 `truncated`（IPC 不截断，长度直接可得）；`docs` 与 `warnings` 两个位次已退役 |
-| `archi_change_summary` | `root` + `change_id` | `Option<ArchiChangeSummary>`：以 change 记录解析 worktree（归档 change 回落主仓根），两侧模型结构 diff；模型目录缺席或两侧等价 → `null` |
-| `archi_drift` | `root` + `mode` | `ArchiDriftReport`：全量 / 增量两模式同源判定（`mode` = `full` \| `incremental`）；命令层零判定规则 |
-| `archi_file_tree` | `root` | `ArchiFileTree`：仓库源文件与模块根的扁平条目投影（左栏文件树，契约归 `desktop-archi-file-tree`）；结构诊断非空 → `Err` |
-| `archi_api_check` | `root` | `ArchiApiCheck`：两类生成物与契约渲染结果的**三类差异**（`mismatched` / `orphaned` / `missing`）+ `meta`；零写盘（契约归 `desktop-archi-contract-panel`） |
-| `archi_api_generate` | `root` | `ArchiApiWriteOutcome`：把应生成物写盘（`written` / `unchanged` 两列）；**只增只改、从不删文件**；结构诊断非空 → `Err` 且零写盘 |
+| `archi_graph` | `root` | `ArchiGraph`：正常态（元素 / 关系 / 标记；元素投影 `ArchiElement` 含 `api: Option<String>` 三态与 `doc` 模型拷贝；关系投影 `ArchiRelation` 含 `apis` 与 `types` 模型拷贝）或停摆态（诊断清单、零图数据） |
+| `archi_module` | `root` + `element` | `ArchiModulePage`：`{ detail, slice, rollup }` 三段嵌套——`detail` 为 `ArchiModuleDetail`：元素 + 邻接 + 子元素 + `doc` + `api`（并列字段 = `contractPath` / `apiPath` 两路径）+ `fileHash`；`slice` / `rollup` 同既有；无 `counts`、无 `truncated` |
+| `archi_change_summary` | `root` + `change_id` | `Option<ArchiChangeSummary>`：模型结构 diff；目录缺席或两侧等价 → `null` |
+| `archi_drift` | `root` + `mode` | `ArchiDriftReport`：全量 / 增量两模式同源判定 |
+| `archi_file_tree` | `root` | `ArchiFileTree`：源文件与模块根扁平投影；结构诊断非空 → `Err` |
+| `archi_api_check` | `root` | `ArchiApiCheck`：`{ meta, unformatted, orphaned }`——协议格式与孤儿事实；零写盘 |
+| `archi_api_format` | `root` | `ArchiApiWriteOutcome`：按 TOML 收录集刷规则管道（头注释块），`written` / `unchanged` 两列；**只增只改、从不删文件**；结构诊断非空 → `Err` 且零写盘 |
 
-原 `archi_relation` 命令（`root` + `from` + `to` → `ArchiRelationDetail`）与其出线类型 `ArchiRelationDetail` 已随点边面板退役（理由与迁移见 `desktop-archi-canvas`「关系信息面板（RelationInfo）与边点击」的 REMOVED 条）：IPC 面不再有边事实取样命令，边事实的消费者为漂移对账与 agent 面 `archi_trace(edge)`（共用 `edge_facts` 单点）；模型写工具 `archi_relation`（agent 面工具名）不受影响。
-
-文档正文读取 SHALL 由通用 `commands::fs::read_file`（见 `desktop-file-read`）按绝对路径承担：架构域不持有专用文档读取命令，原 `archi_read_doc`（关联集成员校验 + 读盘）与关联集路径集函数 `dto::linked_doc_paths` 均已退役。
-
-- 全部命令 SHALL 带显式 `root`（MUST NOT 依赖「当前选中 change」一类隐式上下文）；错误面 SHALL 为 `Result<T, String>`（沿既有命令面口径）。
-- `archi_graph` / `archi_module` / `archi_change_summary` / `archi_drift` / `archi_file_tree` / `archi_api_check` MUST NOT 写盘；写命令 SHALL 恰为一条——`archi_api_generate`（只写四类生成物，零删除），其余六条 MUST NOT 触碰磁盘。
-- **`archi_module` 的 `fileHash` 并列字段**：`ArchiModuleDetail.fileHash: String`（`sha256:<hex>`）SHALL 为「该元素声明文件的当前内容哈希」，与 `drift::file_hash` **同一函数产出**（命令层零新增计算逻辑，投影在 `dto::module_detail` 内完成）。它是 agent 写工具 `expect` 的**读侧闭环**——同一字段名、同一函数、同一前缀；MUST NOT 与 `archi_drift` 报告的 `modelHash` 比较（后者是全量聚合，非同粒度），MUST NOT 承担「模型是否被改动」的判定（那是 `assets_hash` 的用途）。薄概览条目 MUST NOT 携带该字段。
-- **`archi_module` 的 `slice` 与 `rollup` 嵌套段（本变更）**：`slice` SHALL 为 `subtree_slice` 的投影（`elements` 含子树 T 成员与跨界端点、`relations` 为触及 T 的叶子边），`rollup` SHALL 为 `subtree_rollup` 的投影（`outgoing` / `incoming` 两组汇总组，与 agent 工具 `archi_detail` 的 `dependsOn` / `dependedBy` 同源同序）；两段 MUST NOT 带 `counts` / `truncated`（IPC 不截断），MUST NOT 含画布桶（inside / outgoing / incoming 三分桶是视图派生，IPC 只投影领域概念）；`rollup` 的 `description` / `apis` / `types` / `edges` 计算在 `core/archi` 单点完成（见「子树邻域原语单点（subtree_slice / subtree_rollup）」），命令层与 `dto` 零重组；投影复用 `dto::module_detail` 的**同一次 load**（拆 `module_detail_from(loaded, …)` 两入口共用）。
-- `archi_api_generate` 只在 `mode = incremental` 的前端调用路径出现（生成权限归 `desktop-archi-contract-panel`）。
-- 七个命令 SHALL 登记进命令清单并随 `bindings:export` 生成到 `bindings.ts`（再生成后入库，过期由提交前 `git status` / `git diff` 人工核对——零 diff 守卫已退役，`check` 链只前置重导出、不做生成物比对）。命令清单与出线类型清单的机械守卫（`bindings/mod_test.rs`）SHALL 在同一 change 内随动（条数断言只作清单长度连带核对，MUST NOT 作为语义判据）。**本变更命令面 8 → 7**（`archi_relation` 退役、零新增命令）；出线 DTO 面按 `desktop-ipc-type-bindings` 同批：新增 `ArchiModulePage` / `ArchiRollupGroup`、删 `ArchiRelationDetail`；`ArchiDriftKind` 仍十值、其余封闭词汇零变化。
-- **`ArchiElement.doc` 的授权进场口径**：判据 / 纳管 / 检索的入参是 `ArchiElement` 而非模型 AST，故 `paths::carrier_path`、`api::doc_facts`、`api::gating_findings` 的 `none` 支与 `check` 的两支求值都只能从该字段取 `doc` 事实——它是**同一事实的投影拷贝**，不是第二个事实源：与 `ArchiModuleDetail.doc` 同值同源（均拷自模型 `doc` 原文），`api = declared` 元素恒 `null`；`ArchiElementBrief` MUST NOT 带 `doc`（薄条目仍只有 `fqn` / `kind` / `api` / `summary` / `hasPath` 五项），`ArchiApiRef` 逐字不变。
-- **`ArchiRelation.apis` / `ArchiRelation.types` 的授权进场口径**：画布侧需要「这条边声明了哪几个名字」才能在点开前先呈现声明清单（两张清单并列），故 `ArchiRelation` SHALL 带 `apis: Vec<String>` 与 `types: Vec<String>`（模型字段的拷贝、缺省空数组、**字段不省略**）；两者都是**同一事实的投影拷贝**，不是第二个事实源，投影 MUST NOT 归一 / 排序以外的改写（顺序由模型原文保留，比对在 `archi` 判定侧做）。`modelFile` / `modelLine` MUST NOT 随这两个字段一起进 `ArchiRelation`（`ArchiRelationDetail` 已退役、无出线位）；组级并集（去重 + 字典序）只在 `subtree_rollup` 的 `RollupGroup.apis` / `.types` 里计算，不改变 `ArchiRelation` 的原文拷贝。
-- **`archi_module` 的 `api` 并列字段**：`ArchiModuleDetail` 的并列字段 `api`（`ArchiElement` 与薄概览条目同步带 `api` 状态），语义为「该元素的契约是否在案」——按 `<archi_models_dir>/<分层目录…>/<叶段>.md` 约定定位（模型声明迁入 `graph/model/` 后，`models/` 即契约资产目录，契约落其 `<分层目录…>/` 子目录内），文件不存在即 `status = none`（零配置，且「有契约 / 无契约」成为可枚举事实）。字段结构与定位规则定义归 `desktop-archi-api`，本能力只登记「`archi_module` 出参形状扩展、命令层仍零领域规则」。该字段 MUST NOT 承载协议正文（契约正文与模块文档正文同一通路：由调用方经 `read_file` 自取）。
-- **`archi_module` 的 `doc` 并列字段**：`ArchiModuleDetail.doc: Option<String>` 为 repo 相对 POSIX 路径单值（无 `title` / `kind` / `source`），**只有 `api = none` 元素会填**；`api = declared` 元素的入口文档走既有 `api.contractPath`，MUST NOT 在 `doc` 里重复出线（否则元素信息面板会出现两条入口文档）。
+- 全部命令 SHALL 带显式 `root`；错误面 SHALL 为 `Result<T, String>`。
+- `archi_graph` / `archi_module` / `archi_change_summary` / `archi_drift` / `archi_file_tree` / `archi_api_check` MUST NOT 写盘；**写命令恰为一条——`archi_api_format`**（旧 `archi_api_generate` 退役，`archi_api_format` 接位；只写头注释块，零删除），其余六条 MUST NOT 触碰磁盘。
+- **`archi_module` 的 `fileHash` 并列字段**：`ArchiModuleDetail.fileHash: String`（`sha256:<hex>`）= 该元素声明文件的当前内容哈希，与 `drift::file_hash` 同一函数产出；MUST NOT 与 `archi_drift` 报告的 `modelHash` 比较；薄概览条目 MUST NOT 携带该字段。
+- **`archi_module` 的 `slice` 与 `rollup` 嵌套段**：逐字沿用（`subtree_slice` / `subtree_rollup` 投影；无 `counts` / 无 `truncated`；`module_detail_from` 同一次 load 两入口共用）。
+- `archi_api_format` 只在 `mode = incremental` 的前端调用路径出现（格式权限归 `desktop-archi-contract-panel`）。
+- 七个命令 SHALL 登记进命令清单并随 `bindings:export` 生成到 `bindings.ts`；命令清单与出线类型清单的机械守卫（`bindings/mod_test.rs`）SHALL 在同一 change 内随动。**本变更命令面 7 不变**（`archi_api_generate` → `archi_api_format` 改名接位，零新增命令）；出线 DTO 面按 `desktop-ipc-type-bindings` 同批。
+- **`ArchiElement.api` 的投影形态**：`Option<String>`（与 `entry` 逐位同形）——`None` = 省略（由 `entry` 派生）/ `Some("none")` = 明说尚未定义 i 文件 / `Some("<路径>")` = 显式地址；`ApiStatus` 枚举与 `ALL` 常量退休；`ArchiElementBrief` 的五项（`fqn` / `kind` / `api` / `summary` / `hasPath`）不变、`api` 换类型。
+- **`ArchiElement.doc` 的授权进场口径**：`doc` 是模型字段的投影拷贝（`api = none` 元素才可能填），与 `ArchiModuleDetail.doc` 同值同源；`api` 非 `none` 者仍可为 `null`（旧「`declared` 恒 `null`」的表述随 `ApiStatus` 退休改口为「`api` 非 `none` 时 `doc` 零判据读者、原样投影」）。
+- **`ArchiRelation.apis` / `types` 的授权进场口径**：逐字沿用。
+- **`archi_module` 的 `api` 并列字段（换形）**：`ArchiApiRef = { contractPath, apiPath }`（**两字段**，在盘才给串）；旧三路径（`contractPath` / `schemaPath` / `generatedPath`）与 `status` 四字段形态退休。`api` 是否「承诺协议」由 `ArchiElement.api` 唯一持有，`apiPath` 非 `null` ⟺ 协议文件在盘。
+- **`archi_module` 的 `doc` 并列字段**：`Option<String>` 单值，**只有 `api` 非协议状态（`api = "none"`）的元素会填**；其余元素入口文档走 `api.contractPath`，MUST NOT 重复出线。
 
 #### Scenario: 读命令零写盘
 
 - **WHEN** 依次调用 `archi_graph` / `archi_module` / `archi_change_summary` / `archi_drift` / `archi_file_tree` / `archi_api_check`
-- **THEN** 磁盘字节零变化（模型、源码、文档与四类生成物均只读）；取数结果与 `archi` 投影逐字段一致（命令层零改写）
+- **THEN** 磁盘字节零变化（模型、源码、文档与协议文件均只读）；取数结果与 `archi` 投影逐字段一致
 
-#### Scenario: doc 单值与 docs 退役在出参可辨
+#### Scenario: doc 单值与 api 三态在出参可辨
 
-- **WHEN** 分别对 `api = none` 且声明了 `doc` 的元素、`api = none` 未声明 `doc` 的元素、以及 `api = declared` 的元素调用 `archi_module`
-- **THEN** 前者 `detail.doc` 为该路径串；中者 `detail.doc = null`（字段不省略）；后者 `detail.doc = null` 且入口文档只经 `detail.api.contractPath` 出线；三者响应内 MUST NOT 出现 `docs` 数组、MUST NOT 出现 `warnings` 数组
+- **WHEN** 分别对 `api = "none"` 且声明了 `doc` 的元素、`api = "none"` 未声明 `doc` 的元素、以及 `api` 省略（由 entry 派生）的元素调用 `archi_module`
+- **THEN** 前者 `detail.doc` 为该路径串；中者 `detail.doc = null`；后者 `detail.doc = null` 且入口文档只经 `detail.api.contractPath` 出线；响应内 MUST NOT 出现 `docs` / `warnings` 数组；`detail.element.api` 依次为 `"none"` / `"none"` / `null`
 
-#### Scenario: 元素投影携带 doc 模型拷贝
+#### Scenario: 元素投影携带 api 三态与 doc 拷贝
 
-- **WHEN** 分别取 `archi_graph` 的 `elements[]`、`archi_module` 的 `detail.element`，以及**薄概览条目**（`ArchiElementBrief`，本仓由 `archi_search` 出线；agent 侧 `archi_detail` 已不出薄概览）
-- **THEN** 前两者的元素对象均含 `doc` 字段：`api = none` 者为模型原文、`api = declared` 者为 `null`（字段不省略），且 `archi_graph` 与 `archi_module` 对同一元素给出同一个值；薄概览条目零 `doc` 字段（五项不变）
+- **WHEN** 分别取 `archi_graph` 的 `elements[]`、`archi_module` 的 `detail.element` 与薄概览条目
+- **THEN** 前两者的元素对象均含 `api`（`Option<String>`）与 `doc` 字段，且 `archi_graph` 与 `archi_module` 对同一元素给出同值；`api` 不出现在 `ApiStatus` 枚举形态（`status` 键零命中）；薄概览条目零 `doc` 字段（五项不变）
 
 #### Scenario: 关系投影携带 apis 与 types 模型拷贝且不带声明行号
 
-- **WHEN** 取 `archi_graph` 的 `relations[]`（某元素对模型写了 `apis = ["AgentInput", "SessionPanel"]` 与 `types = ["ArchiGraph", "ArchiRelation"]`），并审查命令清单与 `bindings.ts` / `bindings.zod.ts`
-- **THEN** `ArchiRelation.apis` 与 `ArchiRelation.types` 逐字等于模型原文（字段不省略，空则 `[]`），且 MUST NOT 含 `modelFile` / `modelLine`；`archi_relation` 命令与 `ArchiRelationDetail` 在命令清单与两份绑定产物零命中；模型未写 `apis` / `types` 的边两数组为 `[]`（不省略）
+- **WHEN** 取 `archi_graph` 的 `relations[]`（某元素对模型写了 `apis` 与 `types`）并审查命令清单与绑定产物
+- **THEN** `ArchiRelation.apis` / `.types` 逐字等于模型原文（字段不省略，空则 `[]`），MUST NOT 含 `modelFile` / `modelLine`；`archi_relation` / `ArchiRelationDetail` 零命中
 
-#### Scenario: 模型写回原子与零残留
+#### Scenario: archi_module 出参带两路径 api 字段
 
-- **WHEN** 通过 `archi_api_generate` 与 agent 写工具写模型 / 生成物，失败路径分别注入
-- **THEN** 前者目标行变为新档位且其余内容与注释逐字保留（唯一例外：首部注释块的「（N 元素 / M 关系）」计数括号按重解析结果回填，计数本就准确时零差异）；后者显式 `Err` 且该文件字节零变化（校验先于任何写动作）
-
-#### Scenario: archi_module 出参带 api 并列字段
-
-- **WHEN** 调用 `archi_module(root, element = "Backend.Infra.ArchiRuntime")`（该元素契约在案）与另一无契约元素
-- **THEN** 前者 `detail.api.status = "declared"` 且 `contractPath` / `schemaPath` 指向 `<archi_models_dir>/Infra/` 下的实际文件；后者 `detail.api.status = "none"` 且三个路径字段为 `null`；两者其余字段（元素 / 邻接 / 子元素 / `doc` / `fileHash`）语义按本条要求，命令总数恰为七条
+- **WHEN** 调用 `archi_module(root, element = "Backend.Infra.ArchiRuntime")`（协议与文档都在盘）与另一无协议元素
+- **THEN** 前者 `detail.api.contractPath` 指向 `models/Backend/Infra/ArchiRuntime.md`、`detail.api.apiPath` 指向 `crates/infra/archi/src/lib.i.rs`；后者两字段按在盘事实（缺即 `null`）；响应内零 `schemaPath` / `generatedPath` / `status` 键；命令总数恰为七条
 
 #### Scenario: fileHash 与写工具一致
 
@@ -600,7 +588,7 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 #### Scenario: 七命令在册且恰一个写面
 
 - **WHEN** 审查 `all_commands!` 的 archi 段与 `bindings.ts` 的 typed 包装
-- **THEN** archi 段恰七条（`archi_graph` / `archi_module` / `archi_change_summary` / `archi_drift` / `archi_file_tree` / `archi_api_check` / `archi_api_generate`），每条各有对应包装；`archi_relation` / `archiRelation` 零命中；源码中含写盘调用的命令恰为 `archi_api_generate` 一条；`bindings.ts` 经 `bindings:export` 生成
+- **THEN** archi 段恰七条（`archi_graph` / `archi_module` / `archi_change_summary` / `archi_drift` / `archi_file_tree` / `archi_api_check` / `archi_api_format`），每条各有对应包装；`archi_api_generate` / `archiApiGenerate` 零命中；源码中含写盘调用的命令恰为 `archi_api_format` 一条
 
 #### Scenario: archi_module 返回页三段嵌套
 
@@ -616,6 +604,11 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 
 - **WHEN** 审查命令清单、`bindings.ts` / `bindings.zod.ts` 与 `core/archi` 出口面
 - **THEN** `archi_relation` 命令与 `archi_relation_inner`、`commands/mod.rs` 的注册行、`relation::relation_detail`、`dto::ArchiRelationDetail` 均零命中；`relation::edge_facts` 仍在出口面并供 `archi_trace(edge)` 与漂移对账复用（`api/naming.rs` 与 `drift/mod.rs` 的两消费面措辞改 `edge_facts`）；agent 写工具 `archi_relation`（工具名）不受影响
+
+#### Scenario: archi_module 的 apiPath 在盘才给串
+
+- **WHEN** 某元素 `api` 省略且 `entry` 可用，但派生地址上的 `.i.rs` 不在盘；随后创建该文件再调一次
+- **THEN** 第一次 `detail.api.apiPath == null`（元素 `api` 仍为 `null`）；第二次 `apiPath` 为该 repo 相对路径；两态都可辨，不靠 `status` 枚举
 
 ### Requirement: 元素字段面的机器可读清单
 
@@ -655,39 +648,40 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 |---|---|---|---|---|
 | 1 | `package` / `module` 且 `path` 空 | `ArchiDriftKind::NoPath` | warn | 纯分组容器请改 `composite` |
 | 2 | 某条 `path` 不在盘 | `ArchiDriftKind::PathNotFound` | warn | 先行声明可忽略 |
-| 3 | `created = true` 且派生 `<叶段>.md` 不在盘（与 `api` 无关） | `ArchiApiFindingKind::DocMissing` | warn | 新建元素待补文档：理由写 `.md`、接口写 `.schema.json`（`bootstrap` 取双草稿） |
-| 4 | `api = none` 但 `<叶段>.schema.json` 已在盘 | `ArchiApiFindingKind::ApiUnexpected` | warn | 删该 schema 或改 `declared` |
-| 5 | `action = delete` 成功且 `<叶段>.schema.json` 仍在盘 | `ArchiApiFindingKind::ApiUnexpected` | warn | 一并清理（否则无人看管） |
-| 6 | 本元素的某条 `path` 与**另一元素**的某条 `path` 归一后同根，**或**本元素的 `entry` 与另一元素的 `entry` 同值（归一与分组归 `api::paths::duplicate_root` 单点） | **`DiagnosticKind::DuplicatePath`**（本变更换词） | warn | 两个元素不得声明同一条 `path` / 同一个入口——重复会让双方都拿不到生成物或入口；改模型，不要改实现 |
+| 3 | `created = true` 且派生 `<叶段>.md` 不在盘（与 `api` 无关） | `ArchiApiFindingKind::DocMissing` | warn | 新建元素待补文档：理由写 `.md`、协议写 `<入口主干>.i.<ext>`（`archi_contract` 的 `format` 刷头注释块） |
+| 4 | `api = "none"` 但派生协议地址上 **i 文件**已在盘 | `ArchiApiFindingKind::ApiUnexpected` | warn | 删该协议文件或改 `api`（去掉 `"none"`） |
+| 5 | `action = delete` 成功且该元素协议地址上 i 文件仍在盘 | `ArchiApiFindingKind::ApiUnexpected` | warn | 一并清理（否则无人看管） |
+| 6 | 本元素的某条 `path` 与**另一元素**的某条 `path` 归一后同根，**或**本元素的 `entry` 与另一元素的 `entry` 同值，**或**本元素的 `api` 与另一元素的协议地址同值（归一与分组归 `api::paths::duplicate_root` 单点） | `DiagnosticKind::DuplicatePath` | warn | 两个元素不得声明同一条 `path` / 同一个入口 / 同一个协议地址——重复会让双方都拿不到协议地址；改模型，不要改实现 |
 
-- **第 6 条的 `kind` 换词（本变更）**：`ArchiDriftKind::AmbiguousOwner` 已退役（同根 / 同入口搬装载期 `duplicatePath`），写面 MUST 取 `DiagnosticKind::DuplicatePath.as_str()`——**同一条判据在写面与装载期共用一个诊断词**，不得另造字符串。条件是「同根 ∨ 同入口」两条：一次写回既可能制造重复的根，也可能制造重复的入口，两处都要提示。
-- **三条 `doc` 事实已删除**（逐字保留）：写面 MUST NOT 读 `doc`（它的任何取值都不产 warning）。
-- **判据单源**：`kind` 字面量 SHALL 取自 `ArchiDriftKind::as_str` / `ArchiApiFindingKind::as_str` / **`DiagnosticKind::as_str`**（MUST NOT 在写面新写字面量）；`severity` SHALL 取自 `crate::drift::report::severity(kind, element_has_code)` 单点（drift 侧两值恒 `warn`）；路径 SHALL 经单点函数派生——文档走 `api::paths::contract_path`、接口走 `api::paths::schema_path`（MUST NOT 在写面拼路径）。
-- **第 6 条的事实来源：`&Model`**：`upsert_warnings` SHALL 收一个 `model: &Model` 参数，取值来自调用方**已装载**的那一份（`plan_element_upsert` 早已持 `&Model`）——MUST NOT 因此在写面新增一次读盘，MUST NOT 构造元素表副本，MUST NOT 引入 `drift::check`。判据本体 SHALL 复用 `api::paths::duplicate_root`（`pub(crate)`、入参泛化到「FQN + `path` 列表」，归一复用 `checked_root`）——**MUST NOT 在写面另写一份归一或前缀比较**。
-- **写面只提示不阻断是设计选择**：写面 `load_model` 的结构诊断前置只查 **parser 诊断**（`parse_dir`），不查图诊断（`graph.diagnostics` 需要建图）——因此一次写回仍可能造出「装载期会停摆」的模型。第 6 条正是这条路的事实来源：写面给同一诊断词的即时提示，下一次装载 / 生成 / 门禁会停摆。**MUST NOT 把写面档位读成报告档位的投影**（`duplicatePath` 在报告面是 `model.structuralErrors`，不是漂移条目）。
-- **零 drift 调用**：warnings 的推导 MUST NOT 调 `drift::check`（含 scan），MUST NOT 读 parser 之外的第二套模型；事实面只有三类：已持有的字段值、`Path::exists`、该模型内其他元素的 `path` / `entry`。
-- **降噪不变式**：`action = upsert` 时，warnings 的 kind 集合 SHALL ⊆ 由 `changed` 诱发的 kind 集合（`created = true` 视为全字段变化）——`noPath` / `pathNotFound` / `duplicatePath` 只由 `path`（或 `kind` / `entry`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由 `created` 诱发；**只改 `summary` / `metadata` / `doc` ⇒ warnings 恒空**。`action = delete` 时仅允许第 5 条。第 6 条的诱发面 MUST NOT 另立开关：与其他两条路径类判据同族，共用 `path_induced`（`entry` 变动并入该族）。
-- **不改判据面**：这六条 MUST NOT 进入 `ArchiDriftReport`（不进 `errors` / `warnings` / `apiFindings`、不影响 `status` / `passed`），MUST NOT 让 `ArchiApiFindingKind` / `ArchiDriftKind` 扩张（词汇组仍是十一值 / **九值**）；`DiagnosticKind` 的两新值是**装载期**词汇，写面只是借用同一个词。
+- **第 3–5 条的换面**：`api` 由二值枚举改三态后，「`api = none` 而 schema 在盘」的条件换「`api = "none"` 而**协议 i 文件**在盘」（旧 schema 不再被读）；第 3 条尾句的 `.schema.json` / `bootstrap` 改为协议与 `format`。
+- **第 6 条的 `kind`**：`ArchiDriftKind::AmbiguousOwner` 已退役（同根 / 同入口 / 同协议地址搬装载期 `duplicatePath`），写面 MUST 取 `DiagnosticKind::DuplicatePath.as_str()`；条件是「同根 ∨ 同入口 ∨ 同协议地址」三条——一次写回既可能制造重复的根 / 入口，也可能制造重复的协议地址。
+- **三条 `doc` 事实已删除**：写面 MUST NOT 读 `doc`。
+- **判据单源**：`kind` 字面量 SHALL 取自 `ArchiDriftKind::as_str` / `ArchiApiFindingKind::as_str` / `DiagnosticKind::as_str`；`severity` SHALL 取自 `crate::drift::report::severity(kind, element_has_code)` 单点；路径 SHALL 经单点函数派生——文档走 `api::paths::contract_path`、协议地址走 `api::paths::api_path` / `api_rel`（MUST NOT 在写面拼路径）。
+- **第 6 条的事实来源：`&Model`**：`upsert_warnings` SHALL 收一个 `model: &Model` 参数（取值来自调用方已装载的那一份）；判据本体 SHALL 复用 `api::paths::duplicate_root`（入参泛化到「FQN + `path` 列表 + `api` 地址」）——MUST NOT 在写面另写一份归一或前缀比较。
+- **写面只提示不阻断是设计选择**：写面 `load_model` 的结构诊断前置只查 parser 诊断（`parse_dir`），不查图诊断；第 6 条给同一诊断词的即时提示，下一次装载 / 检查会停摆。
+- **零 drift 调用**：warnings 的推导 MUST NOT 调 `drift::check`（含 scan），MUST NOT 读 parser 之外的第二套模型；事实面只有三类：已持有的字段值、`Path::exists`、该模型内其他元素的 `path` / `entry` / `api`。
+- **降噪不变式**：`action = upsert` 时，warnings 的 kind 集合 SHALL ⊆ 由 `changed` 诱发的 kind 集合（`created = true` 视为全字段变化）——`noPath` / `pathNotFound` / `duplicatePath` 只由 `path`（或 `kind` / `entry` / `api`）诱发；`apiUnexpected` 只由 `api` 诱发；`docMissing` 只由 `created` 诱发；**只改 `summary` / `metadata` / `doc` ⇒ warnings 恒空**。`action = delete` 时仅允许第 5 条。第 6 条的诱发面共用路径类族（`api` 变动并入该族）。
+- **不改判据面**：这六条 MUST NOT 进入 `ArchiDriftReport`（不进 `errors` / `warnings` / `apiFindings`、不影响 `status` / `passed`），MUST NOT 让 `ArchiApiFindingKind` / `ArchiDriftKind` 扩张（词汇组仍是**十二值** / 十值）；`DiagnosticKind::OutsidePath` / `DuplicatePath` 是**装载期**词汇，写面只是借用同一个词。
 
 #### Scenario: 六条逐条可绿
 
-- **WHEN** 分别构造 ① `package` 空 `path` ② `path` 指向不存在目录 ③ `created = true` 且派生 md 不在盘 ④ `api = none` 但 schema 在盘 ⑤ 删除元素后 schema 仍在盘 ⑥ 本元素 `path` 与另一元素归一后同根（`./src/aa/` 与 `src/aa`）
-- **THEN** 六种情形各产一条对应 kind 的 warning，severity 均为 `warn`；`kind` 字面量与 `ArchiDriftKind` / `ArchiApiFindingKind` / `DiagnosticKind` 的 `as_str` 逐字相等；`DocNotFound` 零出现
+- **WHEN** 分别构造 ① `package` 空 `path` ② `path` 指向不存在目录 ③ `created = true` 且派生 md 不在盘 ④ `api = "none"` 但派生协议地址上 i 文件在盘 ⑤ 删除元素后 i 文件仍在盘 ⑥ 本元素 `path` 与另一元素归一后同根（`./src/aa/` 与 `src/aa`）
+- **THEN** 六种情形各产一条对应 kind 的 warning，severity 均为 `warn`；`kind` 字面量与 `ArchiDriftKind` / `ArchiApiFindingKind` / `DiagnosticKind` 的 `as_str` 逐字相等
 
-#### Scenario: 第 6 条的同根与同入口
+#### Scenario: 第 6 条的三对象
 
-- **WHEN** ① 把 `A` 的 `path` 写成与 `B` 同根；② 把子元素的 `entry` 写成与父元素相同的文件；③ 写一个 `path` 与他人均不相同的元素；④ 只改 `A` 的 `summary`
-- **THEN** ① 与 ② 各产一条 `duplicatePath`（`warn`，message 分指「重复的根」/「重复的入口」并点名两侧 FQN）；③ 零条；④ 零条（非 `path` / `entry` 变动不诱发）
+- **WHEN** ① 把 `A` 的 `path` 写成与 `B` 同根；② 把子元素的 `entry` 写成与父元素相同的文件；③ 把 `A` 的 `api` 写成与 `B` 的协议地址同值；④ 写一个 `path` / `entry` / `api` 与他人均不相同的元素；⑤ 只改 `A` 的 `summary`
+- **THEN** ①②③ 各产一条 `duplicatePath`（`warn`，message 分指「重复的根」/「重复的入口」/「重复的协议地址」并点名两侧 FQN）；④⑤ 零条
 
 #### Scenario: 写面 warn 与装载期停摆的分叉
 
 - **WHEN** 同一模型（含一处重复根）分别取 `archi_element` 响应的 `warnings[]` 与 `archi_graph` / `archi_drift` 的读数
-- **THEN** 前者含一条 `duplicatePath` / `severity = "warn"`；后者 `diagnostics` 含同 kind、`elements` / `relations` 清空；两侧独立产出、互不引用；写面不因装载期停摆而改变档位
+- **THEN** 前者含一条 `duplicatePath` / `severity = "warn"`；后者 `diagnostics` 含同 kind、`elements` / `relations` 清空；两侧独立产出、互不引用
 
 #### Scenario: doc 零诱发
 
 - **WHEN** 对同一元素只改 `doc`（写值 / 清键 / 指向不存在文件三种）
-- **THEN** 三次 upsert 的 `warnings` 均为 `[]`（`doc` 零判据读者）；`changed = ["doc"]`
+- **THEN** 三次 upsert 的 `warnings` 均为 `[]`；`changed = ["doc"]`
 
 #### Scenario: 降噪不变式可断言
 
@@ -697,39 +691,40 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 #### Scenario: 判据面零变化
 
 - **WHEN** 对同一模型分别取写工具响应的 warnings 与 `archi_drift` 报告
-- **THEN** 报告的 `status` / `passed` / `apiFindings` / `warnings` 不因写面 warnings 变化；`ArchiApiFindingKind::ALL` 为**十一值**、`ArchiDriftKind::ALL` 为**九值**、`DiagnosticKind::ALL` 为**十一值**；源码中 `edit/` 目录零 `drift::check` 引用
+- **THEN** 报告的 `status` / `passed` / `apiFindings` / `warnings` 不因写面 warnings 变化；`ArchiApiFindingKind::ALL` 为**十二值**、`ArchiDriftKind::ALL` 为十值、`DiagnosticKind::ALL` 为十一值；源码中 `edit/` 目录零 `drift::check` 引用
 
 ### Requirement: `path` 与 `entry` 的范围不变式
 
-模型元素的范围字段 SHALL 满足下表不变式（I1–I10）。分级尺子只有一条：**「此刻能否算出唯一答案」**——归属函数无定义（I4 / I7 / I8）必须**装载期停摆**；能算出唯一答案但声明未完成 / 存量不合理（I1 / I2 / I3 / I5 / I6）一律 **warn**。
+模型元素的范围字段 SHALL 满足下表不变式（I1–I10，**本变更把 `api` 并入 I4 / I8 家族**）。分级尺子只有一条：**「此刻能否算出唯一答案」**——归属函数无定义（I4 / I7 / I8，其中 I4 以 `path` 非空为前置）必须**装载期停摆**；能算出唯一答案但声明未完成 / 存量不合理（I1 / I2 / I3 / I5 / I6）一律 **warn**。
 
 | # | 不变式 | 违反时能否算出唯一答案 | 级别 | 判据机制 |
 |---|---|---|---|---|
-| **I1** | `entry` 三态之一必须显式给出（值 / `"none"` / 未声明） | 能（零实体） | warn | `apiEntryMissing`（未声明）；`"none"` 零判据 |
+| **I1** | `entry` 三态之一必须显式给出 | 能（零实体） | warn | `apiEntryMissing`（未声明）；`"none"` 零判据 |
 | **I2** | `entry` 单值、repo 相对、以源扩展名结尾（`"none"` 除外） | 能（零实体） | warn | `EntryProblem::Malformed` |
 | **I3** | `path` ≥ 1 条（`module` / `package`） | 能（不归属） | warn | `noPath` |
-| **I4** | `entry ∈ path`（等于文件型 / 落在目录型之下） | **不能**（落位无定义） | **停摆** | `DiagnosticKind::entryOutsidePath` |
-| **I5** | 同级 `path` 范围互不包含（含相等），**不分型态** | 能（最长前缀） | warn + 开关 | `ArchiDriftKind::siblingOverlap` |
+| **I4** | **`entry ∈ path` 且显式 `api ∈ path`**（等于文件型 / 落在目录型之下）；**前置 = `path` 非空**（`path` 空时元素不持有覆盖范围、无落位矛盾可判，不产 `OutsidePath`——该形态归漂移面 `noPath` / `apiWithoutPath` warn） | **不能**（落位无定义） | **停摆** | `DiagnosticKind::OutsidePath`（三字段同词，`message` 点名字段；`path` 自身越界同判） |
+| **I5** | 同级 `path` 范围互不包含（含相等），不分型态 | 能（最长前缀） | warn + 开关 | `ArchiDriftKind::siblingOverlap` |
 | **I6** | 子范围 ⊂ 最近持 `path` 祖先的范围（严格） | 能 | warn + 开关 | `ArchiDriftKind::ancestorContainment` |
 | **I7** | 同一归一路径被两元素声明 | **不能**（同长同前缀，无最长） | **停摆** | `DiagnosticKind::duplicatePath`（重复的根） |
 | **I8** | 跨元素 `entry` 唯一 | **不能**（两元素要写同一个 `.i`） | **停摆** | `DiagnosticKind::duplicatePath`（重复的入口） |
-| **I9** | `composite` 可空 `path`；非空时受 I5 / I6 | — | 同一判据面 | — |
-| **I10** | `.i` 归属由 `entry` 派生，不经 `path` | — | — | entry 索引直接命中（见 `desktop-archi-api`） |
+| **I9** | **跨元素协议地址唯一**（显式 `api` 互不同值，且不与任何 `entry` 派生地址撞车） | **不能**（两元素共用一份协议） | **停摆** | `DiagnosticKind::duplicatePath`（重复的协议地址） |
+| **I10** | `composite` 可空 `path`；非空时受 I5 / I6 | — | 同一判据面 | — |
+| **I11** | `.i` 归属由协议地址（`api` 显式或 `entry` 派生）直连，不经 `path` | — | — | 地址索引直接命中（见 `desktop-archi-api`） |
 
-- **P2–P5 是把既成事实升格为不变式**：本仓现有 6 个模型文件上「兄弟交叉 / 父子不包含 / 任意两元素范围相交而无 FQN 祖先关系 / 父子相等」全部 0 违例 ⇒ 落地零迁移；收益是禁止「挖洞」，让三个 `Ambiguous` 值结构不可达，并把 `noPath` 的语义收紧。
-- **I8 不能被 I4 / I7 覆盖**：父元素持目录 `a/`、子元素持文件 `a/x.rs`，两者都声明 `entry = a/x.rs` ⇒ `entry ∈ path` 双方成立、根不同 ⇒ I4 / I7 全过，但生成物落点撞车（同一个 `a/x.i.rs`）。「父把子元素的入口当自己的入口」只能由 I8 抓。
-- **I9′（反向纪律，散文）**：容器持 `path` 只在「该范围内没有任何应被单独建模的东西」时成立——否则 `unmatchedFiles` 失去发现缺口的能力。该条是非机械判据，MUST NOT 被实现为第五个诊断。
-- **两条判据只归属一个机制**：I4 / I7 / I8 是装载期停摆且**不进** `EntryState` / `EntryProblem`；I2 与存在判据是检查期 warn。MUST NOT 让同一判据在装载期与检查期两处出线（文案会分叉）。
+- **I4 的扩面**：`api` 显式路径必须落在元素 `path` 覆盖范围内（派生地址由 I4 的 `entry ∈ path` 自然保证）；违反即装载期停摆 `OutsidePath`，**不另立 kind、不另立字段分派**（message 点名字段即可）。**`path` 非空是 `entry` / `api` 两支的落位前置**（见 `desktop-archi-drift` 的 `apiWithoutPath`）：`path` 空能算出唯一答案（元素无归属），归 warn 不归停摆。
+- **I9 不能被 I4 / I7 / I8 覆盖**：两元素 `path` 不相交、`entry` 不同，却写同一个显式 `api`（或一方显式、一方由 `entry` 派生出同一地址）⇒ I4 / I7 / I8 全过，但协议地址撞车；只能由 I9 抓。
+- **I10 旧称 `I9′`（反向纪律，散文）**：容器持 `path` 只在「该范围内没有任何应被单独建模的东西」时成立——非机械判据。
+- **两条判据只归属一个机制**：I4 / I7 / I8 / I9 是装载期停摆且**不进** `EntryState` / `EntryProblem`；I2 与存在判据是检查期 warn。
 
 #### Scenario: I1–I3 三级 warn 可辨
 
 - **WHEN** 分别构造：① 一个 `path` 非空、未声明 `entry` 的元素；② 一个 `entry = "a"`（无扩展名）的元素；③ 一个 `module` 且 `path = []` 的元素
 - **THEN** ① 产一条 `apiEntryMissing`（warn）；② 产一条 `apiEntryMissing`（经 `EntryProblem::Malformed`）；③ 产一条 `noPath`（warn），三者均不使模型停摆
 
-#### Scenario: I4 / I7 / I8 停摆三例
+#### Scenario: I4 / I7 / I8 / I9 停摆四例
 
-- **WHEN** 分别构造越界入口（I4）、同根两元素（I7）、同入口两元素（I8）
-- **THEN** 三例各产一条结构化诊断（`entryOutsidePath` / `duplicatePath` / `duplicatePath`），模型整体停摆（`elements` / `relations` 清空）；MUST NOT 落成 `apiEntryMissing` 或任何 warn
+- **WHEN** 分别构造越界 `entry`（I4）、越界显式 `api`（I4）、同根两元素（I7）、同入口两元素（I8）、协议地址撞车两元素（I9）
+- **THEN** 五例各产一条结构化诊断（`outsidePath` / `outsidePath` / `duplicatePath` / `duplicatePath` / `duplicatePath`），模型整体停摆（`elements` / `relations` 清空）；MUST NOT 落成 `apiEntryMissing` 或任何 warn
 
 #### Scenario: I9 与容器空 path
 
@@ -738,8 +733,13 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 
 #### Scenario: 不变式与判据表逐条对表
 
-- **WHEN** 遍历 I1–I10 与 `DiagnosticKind::ALL` / `ArchiDriftKind::ALL` / `ApiStatus` 的取值面
-- **THEN** 每条不变式都能指出唯一机制（或显式标注「散文 / 无判据」）；`DiagnosticKind` 中承载 I4 / I7 / I8 的恰为 `entryOutsidePath` / `duplicatePath`；`EntryProblem` 中承载 I2 / 存在判据的恰为 `Malformed` / `NotOnDisk`
+- **WHEN** 遍历 I1–I11 与 `DiagnosticKind::ALL` / `ArchiDriftKind::ALL` 的取值面
+- **THEN** 每条不变式都能指出唯一机制（或显式标注「散文 / 无判据」）；`DiagnosticKind` 中承载 I4 / I7 / I8 / I9 的恰为 `outsidePath` / `duplicatePath`（三字段 / 三对象）；`EntryProblem` 中承载 I2 / 存在判据的恰为 `Malformed` / `NotOnDisk`
+
+#### Scenario: api 省略且无 entry 不产任何判据（D24）
+
+- **WHEN** 一个 `path` 非空元素写 `entry = "none"` 且省略 `api`
+- **THEN** 零 `outsidePath`、零 `duplicatePath`、零 `apiMissing`（无入口 ⇒ 无协议）；不因「派生不出协议地址」报任何装载期诊断
 
 ### Requirement: `path` 范围判定
 
@@ -1140,3 +1140,19 @@ is_dir_root(s)      非文件型
 | `src-tauri/src/bindings/mod_test.rs`（`Backend.Shell`） | 清单守卫 | `COMMAND_NAMES` / `COMMAND_WRAPPERS` 67 → 66、`ARCHI_COMMANDS` 8 → 7、`DTO_TYPES` 121 → 122、`ARCHI_DTO_TYPES` 26 → 27（删 `ArchiRelationDetail`，按字典序增 `ArchiModulePage` / `ArchiRollupGroup`）；长度断言与序断言同批（以实测核对）。另见 `desktop-ipc-type-bindings` |
 | `.dev-team/architecture/models/Backend/Core/Archi.schema.json` + `Archi.md`（`Backend.Core.Archi` 契约资产） | 接口面 / 文档措辞 | `ResolveNeighbors` / `ResolveElement.neighbors` / `ResolveNeighbor` 三处 description 与面地图「一跳邻居」措辞随实现相位同批；**本相位不写 `.schema.json`** |
 | 本能力 `## Purpose` | 口径与标题同源 | 写「与七命令 IPC 契约」——标题、Purpose 同批体现命令数（`archi_relation` 退役） |
+
+### 模块增量：schema.json 退役与原生协议（retire-schema-json-for-native-protocol）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|---|---|---|
+| `crates/core/archi/src/parse/toml.rs` | `api` 三态解析 | `RawElement.api: Option<String>`（`#[serde(default)]`）；三态形态判据同 `entry`（`"none"` ∨ repo 相对源文件路径；空串 / 无扩展名 / `..` / 盘符 / 数组 / `declared` 一律 `invalidValue`）；`ELEMENT_FIELD_NAMES` 七项同序不变 |
+| `crates/core/archi/src/model.rs` | AST | `Element.api: Option<String>`（`ApiStatus` 枚举删除）；`Element.entry` / `doc` / `path` 字段不变 |
+| `crates/core/archi/src/graph.rs` | 装载期判据 | `entry_outside_path()` → `outside_path()`（一次遍历判 `path` / `entry` / `api` 三字段，每处越界一条 `OutsidePath`）；`duplicatePath` 三对象（根 / 入口 / 协议地址，message 分指）；`DiagnosticKind::OutsidePath`（线词 `outsidePath`，`ALL` 仍 11 值） |
+| `crates/core/archi/src/edit/**` | 写面 warnings | 六条 warnings 的条件换面（`apiUnexpected` 判 i 文件在盘；`duplicatePath` 增协议地址；第 3 条尾句换协议 / `format`）；路径派生走 `api::paths::contract_path` / `api_rel`；`upsert_warnings` 的 `&Model` 入参不变 |
+| `crates/core/archi/src/dto.rs` | 投影面 | `ArchiElement.api: Option<String>`（三态）；`ArchiApiRef { contractPath, apiPath }`；`DiagnosticKind::OutsidePath`；`ArchiElementBrief.api` 换类型；`ArchiModuleDetail.api` 两字段 |
+| `crates/core/archi/src/api/paths.rs` | 地址派生 | `api_rel` / `api_path` / `api_fqn`；`generated_rel` 升格协议默认地址；`normalize_root` / `checked_root` 不动 |
+| `src-tauri/src/commands/archi/mod.rs` + `bindings/mod_test.rs` | 命令面 | 七命令不变名（`archi_api_generate` → `archi_api_format` 接位）；`archi_api_check` 出参 `{ meta, unformatted, orphaned }`；清单守卫随动（命令名 / DTO 清单，见 `desktop-ipc-type-bindings`） |
+| `crates/core/archi/src/model_test.rs` + `parse/toml_test.rs` | 语料 | `api` 三态 / 旧二值被拒 / 值面四类拒收；`OutsidePath` 三字段 message 点名；`duplicatePath` 三对象；`ELEMENT_FIELD_NAMES` 七项断言不变 |
+| 本能力 `## Purpose` | 口径随面 | Purpose 的 `api` 语义描述按三态改写（`declared` 二值不再存在） |

@@ -395,7 +395,7 @@ SDK 引擎 SHALL 提供专用只读工具 `archi_trace`（不在七通用工具 
 
 ### Requirement: archi_check 只读工具的判定契约
 
-SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（不在七通用工具 `TOOL_NAMES` 封闭集内，经工具名字清单受控下发，且经 `mount::lookup` 成员校验），语义为**判定**（哪里违反了判据），只给「**问题 + 位置 + 原因**」：
+SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（语义为**判定**，只给「问题 + 位置 + 原因」）：
 
 ```jsonc
 { "name": "archi_check",
@@ -404,38 +404,34 @@ SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（不在七通用工
     "files":    "可选。只查这些路径相关的问题（≤200）" } }
 ```
 
-- **恒全仓判定 + 范围圈定（本变更换面）**：本工具 SHALL 以 `change = None` 调判定（archi 臂 root = 会话 cwd = 主仓根，无 change 上下文）；判定恒为**全仓单模式**——参数面 MUST NOT 含 `mode`，MUST NOT 含 `root`（取 `PerTurn` 的 `ArchiContext.root`）。**不传 `elements` / `files` = 恒全仓、权威判定**（用于收口自查）；**传了 = 判定后过滤**（仍全仓扫描，零 core 改动），过滤判据为「条目的 `element` / `from` / `to` / `target` 任一命中范围即保留」。`passed` / `status` SHALL 始终按**全量**判定，MUST NOT 被范围影响。三档 `scope` 与 `DRIFT_SCOPES` 常量整体退役——「怕返回太大」不再靠分档解决（见下条预算策略）。
-- **响应形状（本变更换面）**：只出结论与条目，MUST NOT 出计数聚合（`counts` / `model` / `modelHash` / `durationMs` 全部退役——需要计数时数 items，或用范围缩小）：
+- **恒全仓判定 + 范围圈定（逐字沿用）**：本工具 SHALL 以 `change = None` 调判定；判定恒为**全仓单模式**——参数面 MUST NOT 含 `mode`、MUST NOT 含 `root`。不传 `elements` / `files` = 全仓权威判定；传了 = 判定后过滤（过滤判据为「条目的 `element` / `from` / `to` / `target` 任一命中范围即保留」）；`passed` / `status` SHALL 始终按全量判定。
+- **响应形状（本变更新增 `artifacts` 换面）**：
 
   ```jsonc
   { "passed": false, "status": "warnings",
     "errors": [],            // 漂移 error 档（P1 / P3）
-    "apiErrors": [],         // 契约判据 error 档（apiRefMissing / apiSignatureMismatch 等），恒全量
+    "apiErrors": [],         // 契约判据 error 档（apiUnfulfilled / protocolForeignDep / protocolUndeclaredDep / apiRelationMismatch 等），恒全量
     "warnings": [],          // 漂移 warn 档（预算内为 items；超预算为 [{ kind, count, message, hint }]）
-    "apiWarnings": [],       // 契约判据 warn 档（同上形态：全量或按 kind 聚合，聚合条目仍带 message）
+    "apiWarnings": [],       // 契约判据 warn 档（apiUndeclared / docMissing / apiMissing / apiEntryMissing / protocolUnlinked 等；同上形态）
     "modelWarnings": [],     // pathNotFound / noPath / apiWithoutPath（恒全量）
     "structuralErrors": [],  // 模型结构错（ArchiDiagnostic：message + file + line + column）
-    "suppressed": [],        // 被压制的问题：kind / element? / from? / to? / reason（锚点恰一种形态）
-    "truncated": false,      // 两个 warn 槽是否被 24 KB 预算裁剪（true = 已按 kind 聚合）
-    "artifacts": { "mismatched": [], "orphaned": [], "missing": [] } }
+    "suppressed": [],        // 被压制的问题：kind / element? / from? / to? / reason
+    "truncated": false,
+    "artifacts": { "unformatted": [], "orphaned": [] } }
   ```
 
-- **条目形状（每条都带原因与位置；「每条」的射程见预算条）**：`errors` / `warnings` / `apiErrors` / `apiWarnings` / `modelWarnings` 的每一项 SHALL 含 `kind` + 主体（`from` / `to` 或 `element` / `target`）+ `message`（人读原因）+ `occurrences[]`（`file` + `line`，可空数组）；漂移条目不再携带 `gate` 字段（已随元素字段退役）。**MUST NOT 出现只有计数的条目**——「有多少条」由 agent 数 items 得出；**warn 档被预算裁剪时，聚合条目 SHALL 仍带 `message`**（形态 `{ kind, count, message, hint }`，其中 `message` 说明该类问题的成因与处置方向，`count` 是其真实条数）。
-- **`suppressed` 必留痕**：豁免不等于不存在——每一项 SHALL 含 `kind`（被抑制检查项的线格式词，21 值开放值集）/ 锚点 / `reason`：锚点恰一种形态——单元素条目 `element` 有值、`from` / `to` 为 null；元素对条目 `from` / `to` 有值、`element` 为 null；`via` / `file` / `line` 随内联豁免下线删除；只给计数等于隐瞒，本工具 MUST NOT 回退为计数形态。
-- **`artifacts`（吸收 `archi_api.check` 的三类差异）**：`mismatched` / `orphaned` / `missing` 三列 repo 相对串，取自与 IPC `archi_api_check` 同一份比对实现（MUST NOT 第二份比对）；`remedy` 政策位**退役**——读 `artifacts` 与写 `archi_contract(generate)` 是同一批下发面里的同一件事，工具自己知道能不能写。
-- **档位分槽 + 预算策略（B 方案）**：`error` 档（`errors` / `apiErrors`）SHALL **恒全量、永不被裁剪**（能阻断归档，必须完整可见）；`warn` 档（`warnings` / `apiWarnings`）SHALL 在 `CHECK_BUDGET_BYTES = 24 * 1024` 预算内全量、超预算时**按 `kind` 聚合**为 `[{ kind, count, message, hint }]`——**聚合条目仍带 `message`**（原因不得因裁剪而丢），`hint` 为指路句（「<kind> 共 N 条（warn 档超预算已聚合）：用 `elements` / `files` 缩小范围逐条查看」），同批置 `truncated = true` 与分槽计数留痕。聚合 MUST NOT 丢原因以外的事实（`error` 档零聚合）。计数只允许出现在**被裁剪的 warn 档**上，作为指路而非常态返回。**「逐条含 `message`」的射程恰是预算内的条目**：本仓全量载荷实测 ≈45.9 KB（`apiFindings` 42,804 B + `modelWarnings` 3,127 B + `errors` 2 B，≈114 条），24 KB 内给全每条在数学上不可能——MUST NOT 以「逐条」为由抬预算到撞 `MAX_RESULT_BYTES` 50 000 B（`cap_result` 按字节盲截断会让 JSON 不可解析，正好丢掉原因，是最坏的失败模式）。
-- **档位不落线**：`ArchiApiFinding.tier` 的 `#[serde(skip)]` 语义逐字保留——分槽 SHALL 在投影层按内存态 `Report` 完成，MUST NOT 新增 DTO 字段或把 `tier` 出线；落线形态只用 `apiErrors` / `apiWarnings` 两个槽位表达档位。
-- **投影单点**：响应 SHALL 由 `sdk/archi_drift_view` 的**单一** `check_problems` 投影产出（原 `drift_summary` / `drift_entries` / `drift_files` 三函数合并），工具执行体 MUST NOT 另拼一份 JSON。
-- **错误面**：模型结构错 / 看护配置非法 / 扫描硬失败 SHALL 以 `is_error` 回灌（透传 `CheckError::message`，`Config` 文案含具体条目，如「`ignore` 第 N 条缺 `checks`」或「`ignore` 第 N 条 `element` 与 `from` / `to` 混写」），MUST NOT 返回部分结果、MUST NOT panic。
-- **零跨调用缓存**：每次调用 SHALL 现算（沿 `archi_search` 纪律），MUST NOT 在进程内缓存报告——「重复调用成本可见」不再由 `durationMs` 承载，而由恒全仓判定的固定成本承担。
-- **只读档位**：归 `ToolTier::Read`（三档全放行），无路径参数（`tools::input_path` 恒 `None`、沙箱原样返回、写入保护零射程），零写盘。
-- **描述面读数口径**：工具描述 SHALL 与判定面同向——① 只给「问题 + 位置 + 原因」，每条都带 `message` 与 `occurrences`；② `error` 档（`errors` / `apiErrors`）能阻断归档，`warn` 档不阻断但应逐条修；③ 超大时用 `elements` / `files` 缩小范围（MUST NOT 教 agent 自己数计数位）；④ 「谁的代码 / 谁的模块」这类结构问题归 `archi_resolve`，「有多少元素 / 多少边」归 `archi_resolve.model`，本工具 MUST NOT 承载结构清单。描述 MUST NOT 再出现 `scope` / `summary` / `entries` / `files` 三档措辞与「`gate` 全 `off` 时 `unmatchedFiles` 是数百条量级的常态」一类旧口径。
+- **`artifacts` 两槽（本变更换面）**：`unformatted`（`format_source(原文) != 原文`——头注释块未刷 / 过旧）与 `orphaned`（盘上 `.i.*` 不在 TOML 收录集，**不删只报**）两列 repo 相对串，取自与 IPC `archi_api_check` 同一份实现（MUST NOT 第二份比对）；**旧 `mismatched` / `missing` 两槽离场**——「缺协议文件」归 `apiMissing` 判据（`apiWarnings` 槽），不是 artifacts 差异。
+- **条目形状与 `suppressed` 留痕（逐字沿用）**：`errors` / `warnings` / `apiErrors` / `apiWarnings` / `modelWarnings` 每项含 `kind` + 主体 + `message` + `occurrences[]`；`suppressed` 五键（`kind` / `element` / `from` / `to` / `reason`）与锚点两形态不变。
+- **档位分槽 + 预算策略（逐字沿用）**：`error` 档恒全量、永不被裁剪；`warn` 档在 `CHECK_BUDGET_BYTES = 24 * 1024` 预算内全量、超预算时按 `kind` 聚合为 `[{ kind, count, message, hint }]`（聚合条目仍带 `message`）；`truncated` 标记与分槽计数留痕不变；`tier` 不落线。
+- **投影单点**：响应 SHALL 由 `sdk/archi_drift_view` 的单一 `check_problems` 投影产出；工具执行体 MUST NOT 另拼一份 JSON；`artifacts` 取自 `archi::api::format::artifact_check`（与 IPC 同源）。
+- **错误面**：模型结构错 / 看护配置非法 / 扫描硬失败 SHALL 以 `is_error` 回灌（透传 `CheckError::message`）；**`CheckError::Syntax` 的承接对象换协议文件语法错**（旧 schema JSON 不再是输入）；MUST NOT 返回部分结果、MUST NOT panic。
+- **零跨调用缓存**、**只读档位**（`ToolTier::Read`）逐字沿用。
+- **描述面读数口径**：工具描述 SHALL 与判定面同向——① 只给「问题 + 位置 + 原因」；② `error` 档（`errors` / `apiErrors`）能阻断归档，`warn` 档不阻断但应逐条修；③ 超大时用 `elements` / `files` 缩小范围；④ 「谁的代码 / 谁的模块」归 `archi_resolve`。描述 MUST NOT 再出现 `scope` / `summary` / `entries` 三档措辞；`artifacts` 的描述句 MUST 只提 `unformatted` / `orphaned` 两列（旧 `mismatched` / `missing` 零命中）；措辞改「协议 ↔ 代码对账」口径。
 
 #### Scenario: 无参调用逐条给原因（预算内）
 
 - **WHEN** 在本仓以无参调用 `archi_check`
-- **THEN** 响应内零 `counts` / `model` / `modelHash` / `durationMs` 键；`suppressed` 每条含 `kind` 与 `reason`（锚点按形态：`element` 或 `from` + `to`）；**预算内**（warn 档字节合计 ≤ 24 KB）`errors` / `apiErrors` / `warnings` / `apiWarnings` / `modelWarnings` 每项均含 `kind` 与 `message`、`truncated = false`，漂移与契约条目另含 `occurrences`（`file` + `line`）
-- **AND** 本仓实测 warn 档 ≈45.9 KB > 24 KB ⇒ 该调用实际落在裁剪形态：`truncated = true`、两个 warn 槽按 `kind` 聚合（**每条聚合项仍含 `message`**）、`errors` / `apiErrors` / `modelWarnings` / `suppressed` 逐条全量；两形态都不出现「只有计数的条目」
+- **THEN** 响应内零 `counts` / `model` / `modelHash` / `durationMs` 键；`suppressed` 每条含 `kind` 与 `reason`；预算内 `errors` / `apiErrors` / `warnings` / `apiWarnings` / `modelWarnings` 每项均含 `kind` 与 `message`、`truncated = false`；超预算时两个 warn 槽按 `kind` 聚合（**每条聚合项仍含 `message`**）
 
 #### Scenario: suppressed 新形状逐条照录
 
@@ -467,88 +463,81 @@ SDK 引擎 SHALL 提供专用**只读**工具 `archi_check`（不在七通用工
 - **WHEN** 需要「本仓哪些文件无主」「有多少元素 / 多少边」
 - **THEN** 这些读数只由 `archi_resolve`（`coverage` / `gaps.unowned` / `region` / `model`）给出；`archi_check` 的响应内零 `unmatchedFiles` / `matched` / `excluded` / `unresolved` 清单与零 `byGate`（`byGate` 已退役）
 
-#### Scenario: artifacts 与 IPC 同源
+#### Scenario: artifacts 两槽与 IPC 同源
 
 - **WHEN** 同一根上分别调 `archi_check` 与 IPC `archi_api_check`
-- **THEN** 两者的 `mismatched` / `orphaned` / `missing` 三列逐条相等；`archi_check` 响应内零 `remedy` 键；调用前后磁盘字节完全相同
+- **THEN** 两者的 `unformatted` / `orphaned` 两列逐条相等；`archi_check` 响应内零 `mismatched` / `missing` / `remedy` 键；缺协议文件的那份元素只出现在 `apiWarnings` 的 `apiMissing` 条目里（不在 `artifacts`）
 
-#### Scenario: 描述面零分档措辞
+#### Scenario: 描述面零分档措辞与 artifacts 两列
 
 - **WHEN** 读取 `mount.rs` 的 `archi_check` 描述与 `mount_test.rs` 的断言
-- **THEN** 描述含「问题 + 位置 + 原因」「`error` 档阻断 / `warn` 档不阻断」「用 `elements` / `files` 缩小范围」三组语义，零 `scope` / `summary` / `entries` / `files` 三档措辞、零「常态不是错误」句；参数面为 `elements` / `files` 两可选键（`required` 为空、零 `mode` / 零 `root`）
+- **THEN** 描述含「问题 + 位置 + 原因」「`error` 档阻断 / `warn` 档不阻断」「用 `elements` / `files` 缩小范围」三组语义；`artifacts` 句只提 `unformatted` / `orphaned`；旧 `mismatched` / `missing` / `scope` 三档措辞零命中
+
+#### Scenario: error 档与软性继承分槽
+
+- **WHEN** 报告含 1 条 `apiUnfulfilled`（error）、1 条 `protocolUndeclaredDep`（error）与 23 条 `protocolUnlinked`（warn）
+- **THEN** 前两者进 `apiErrors`（恒全量、逐条）、后者进 `apiWarnings`（预算内逐条 / 超预算按 kind 聚合）；`passed = false`、`status = errors` 只由 error 档决定
 
 ### Requirement: archi_contract 契约产物工具（起草 → 渲染 → 保护 → 写盘）
 
-SDK 引擎 SHALL 提供专用工具 `archi_contract`（不在七通用工具 `TOOL_NAMES` 封闭集内，经注入面的工具名字清单受控下发，且经 `mount::lookup` 成员校验），语义为**生产契约产物**——两阶段：按元素 FQN 出两份草稿（`bootstrap`）与按当前模型渲染并写入两类生成物（`generate`）：
+**(本变更为「协议格式化工具」：动作封闭为一值 `format`——`bootstrap` 与 `generate` 退役；执行链 = 收录集 × 规则管道 → 保护 → 写盘。)**
+
+SDK 引擎 SHALL 提供专用工具 `archi_contract`（不在七通用工具 `TOOL_NAMES` 封闭集内，经注入面的工具名字清单受控下发，且经 `mount::lookup` 成员校验），语义为**把协议头注释块（R0 规则）刷到 TOML 收录集内、在盘的协议文件**：
 
 ```jsonc
 { "name": "archi_contract",
   "parameters": {
-    "action":  "必填。封闭二值：bootstrap / generate",
-    "element": "bootstrap 必填：元素 FQN；generate 不接受（root 取 per-turn 上下文的会话 cwd）" } }
+    "action": "必填。封闭一值：format" } }
 ```
 
-- **动作封闭**：`action` SHALL 只接受 `bootstrap` / `generate` 二值；词汇外值以 `is_error` 回灌并点名两个合法值（MUST NOT 静默退化）；`generate` 携带 `element` 时同样 `Err` 点名互斥。
-- **`bootstrap` = 双草稿（起草第一步，本变更吸收自 `archi_api`）**：`element` 必填，返回 `{ schema, doc }` 两段草稿文本——与 `api::bootstrap` 同一份内容（形态归 `desktop-archi-api`「bootstrap 双草稿（schema 骨架 + doc 骨架）」），本能力 MUST NOT 另立第二份形态判据。**零写盘**：草稿只出 stdout 语义，落盘仍由会话经 `write` / `edit`（写闸）执行。`element` 缺失 / 元素不存在 / 无实现入口 ⇒ `is_error` 并透传 `ApiError` 文案（「元素不存在」文案逐字等于基线形，零 `近似候选：` 行）。
-- **`generate` = 渲染 → 保护 → 写盘（执行链三步，任一步失败即零写盘）**：① `archi::workspace_render(root)`（既有单点，纯读、零写盘、零 spawn）——它的 `Err` 面 SHALL 含三支：读盘失败 / 模型结构性错 / **元素根重复**（同根 / 同入口在装载期以 `duplicatePath` 停摆，见 `desktop-archi-model`「结构诊断十一类分工与不 panic 纪律」），三支一律走本工具的 `is_error` 且零写盘，文案由 `ApiError::message()` 透传（MUST NOT 在执行体内另拼一份「根重复」判据）；② 对**每一份**目标文件过**同一** `ProtectRules`（规则序与首命中即拒归 `desktop-write-protection`）；③ 全部通过后调端口 `ArchiContext.writer` 的 `write(root, files)`，实现委托 `archi_runtime::api_artifacts::write_artifacts`（唯一写盘单点）。MUST NOT 在执行体内重实现渲染、比对或写盘，MUST NOT 出现第二份 `fs::write` 生成物。
-- **`generate` 响应三字段**：`{ written: string[], unchanged: string[], conflicts: [{ path, reason }] }`（repo 相对 POSIX 串）。`conflicts` 非空 ⇒ `written` 与 `unchanged` 皆空（整批拒绝、零写盘），工具仍返回 `Ok`（冲突要 agent 转告用户处置，不是 run 的错误）。该形状 SHALL 在**工具响应层**拼装：`ArchiApiWriteOutcome` 与 IPC DTO 逐字不变，MUST NOT 为它新增 DTO 字段或枚举。
-- **幂等**：字节相同的目标计入 `unchanged` 且不重写（`mtime` 不动）；生成器**从不删除**文件（孤儿生成物只由检查命令报告）。
-- **零产出是正常**：`render_all` 对「`path` 为空 / 无 `<叶段>.schema.json` / 接口面留白（无 op 无类型无透传）/ **入口未解析**（`entry` 未声明或不在盘）/ 入口形态非法」的元素一律跳过 ⇒ 新模块在起草期零产出常见，MUST NOT 以 `Err` 表达。**「入口文件不在盘」本身不构成零产出成因**：元素声明了 `entry` 即由生成面信任并从声明派生落点（契约先行的新模块因此有产出，见 `desktop-archi-api`「生成物落点与入口查找」的双消费面）。
-- **档位与归属（本变更换面）**：两动作同属 `ToolTier::Write`（`default` 档拒绝，`acceptEdits` / `bypassPermissions` 放行，与 `write` / `edit` 同档）、`ToolExec::Archi`、无路径参数（`tools::input_path` 对其恒 `None`，沙箱改写面原样返回）。`bootstrap` 随 `generate` 归写面——**起草与落盘不被档位切开**（两处登记相位在 `default` 档下本来也不能写盘）。写入保护只对 `generate` **有射程**（执行体内逐份判定），MUST NOT 因「无 `path` 入参」判在射程之外；`bootstrap` 零写盘、零保护射程。
-- **改名不引入目录派生别名**：`archi_contract` 作为**工具名**与 `foundation` 侧「全包零 `archi_contract` 符号」的转发别名扫描互斥——本批 SHALL 把该扫描的判据收窄到它真正的对象（`archi_contract_dir` / `archi_contract_rel_dir` 两项目录派生符号），MUST NOT 借改名新造任何 `archi_contract_*` 派生函数（契约目录仍复用 `archi_models_dir`，归 `desktop-archi-api`）。收窄只动测试的判据面，产品面零字节改动（见 Module Contract 的 `Backend.Core.Foundation`）。
-- **写作范围封闭**：`generate` 只写两类生成物（入口同级 `.i.rs` / `.i.ts`），MUST NOT 写模型 TOML、MUST NOT 写接口定义或契约文档（后者归 `write` / `edit` 与写闸）；`bootstrap` 不写任何文件。
-- **上下文缺席**：端口未装配（生产不可达）或 per-turn 上下文缺席 SHALL 以 `is_error` 回灌，MUST NOT panic、MUST NOT 静默成功。
-- **描述面（`mount.rs`）SHALL 含六句，且 MUST NOT 省略任意一句**：
+- **动作封闭**：`action` SHALL 只接受 `format` 一值；`bootstrap` / `generate` 是已退役动作，词汇外值以 `is_error` 回灌并点名合法值 `format`（MUST NOT 静默退化）；`element` 参数**不存在**（`format` 恒全仓，root 取 per-turn 上下文的会话 cwd）；携带 `element` 同样 `is_error` 点名该参数不存在。
+- **`format` = 渲染 → 保护 → 写盘（三步，任一步失败即零写盘）**：① `archi::api::format::plans(root)`（TOML 收录集 `protocol_addresses(root)` × 规则管道 `format_source`——现在只 R0 头注释块；纯读盘、零写盘、零 spawn）——`Err` 面（读盘失败 / 模型结构性错 / 地址非法）走本工具的 `is_error` 且零写盘，文案由 `ApiError::message()` 透传；② 对**每一份**目标文件过**同一** `ProtectRules`（规则序与首命中即拒归 `desktop-write-protection`）；③ 全部通过后调端口 `ArchiContext.writer` 的 `write(root, files)`，实现委托 `archi_runtime::api_artifacts::write_artifacts`（唯一写盘单点）。MUST NOT 在执行体内重实现规则管道、比对或写盘；MUST NOT 出现第二份 `fs::write`。
+- **缺盘不造**：收录集里协议地址在盘缺失 ⇒ 不创建（该元素由 `apiMissing` 判据报）；盘上不在收录集的 `.i.*` ⇒ 不改写、不删除（`orphaned` 由检查命令报告）。
+- **响应三字段（形状沿用）**：`{ written: string[], unchanged: string[], conflicts: [{ path, reason }] }`（repo 相对 POSIX 串）；`conflicts` 非空 ⇒ `written` 与 `unchanged` 皆空（整批拒绝、零写盘），工具仍返回 `Ok`（冲突要 agent 转告用户处置，不是 run 的错误）；形状在**工具响应层**拼装（`ArchiApiWriteOutcome` 与 IPC DTO 逐字不变）。
+- **幂等**：字节相同的目标计入 `unchanged` 且不重写（`mtime` 不动）。
+- **零产出是正常**：没有可刷文件（收录集空 / 全部已一致）⇒ `written = []`、`unchanged` 全量或空、`is_error` 为假；MUST NOT 以 `Err` 表达。
+- **档位与归属**：仍属 `ToolTier::Write`（`default` 档拒绝，`acceptEdits` / `bypassPermissions` 放行，与 `write` / `edit` 同档）、`ToolExec::Archi`、无路径参数（`tools::input_path` 恒 `None`）；写入保护对有目标文件时的每份目标有射程（执行体内逐份判定）。
+- **写作范围封闭**：只写协议文件的**头注释块**（R0），MUST NOT 写模型 TOML、MUST NOT 写模块文档、MUST NOT 写别的文件。
+- **上下文缺席**：端口未装配或 per-turn 上下文缺席 SHALL 以 `is_error` 回灌，MUST NOT panic、MUST NOT 静默成功。
+- **描述面（`mount.rs`）SHALL 含五句，且 MUST NOT 省略任意一句**：
 
-  ① **起草**：`bootstrap` 按元素 FQN 出 schema 骨架与 doc 骨架两份草稿，是新建 / 补接口的第一步（`element` 必填、零写盘）；
-  ② **用法与响应**：`generate` 按当前模型的契约渲染并写入两类生成物，幂等（字节相同即不重写、不动 `mtime`），返回 `written` / `unchanged` / `conflicts`；
-  ③ **零产出**：入口未解析（目录型根未声明 `entry` 且候选全不落盘）/ 接口面留白 / 未写接口定义的元素不产生生成物——零产出是正常，不是失败（已声明 `entry` 而文件尚未落盘的新模块**会**产出，不在此列）；
-  ④ **孤儿**：生成器从不删除孤儿生成物，`orphaned` 非空属常态，MUST NOT 为了清空它去手改生成物；
-  ⑤ **覆盖风险**：生成会覆盖同名 `<入口主干>.i.*`——调用前先 `git status` 确认工作树干净，以便意外可 `git restore` 回滚；
-  ⑥ **冲突处置**：`conflicts` 非空即被写保护拒绝、整批零写盘；把冲突报告给用户，MUST NOT 换工具重试。
+  ① **用途**：`format` 按当前模型把协议头注释块（规则 R0）刷到在盘协议文件，幂等（字节相同即不重写、不动 `mtime`），返回 `written` / `unchanged` / `conflicts`；
+  ② **缺盘不造**：协议地址缺文件的元素不产生文件（由 `apiMissing` 判据报）——不造文件是正常形态；
+  ③ **孤儿**：盘上不在收录集的 `.i.*` 不改写、不删除，`orphaned` 非空属常态，MUST NOT 为清空它手改协议；
+  ④ **覆盖风险**：`format` 会改协议文件的头注释块——调用前先 `git status` 确认工作树干净，以便意外可 `git restore` 回滚；
+  ⑤ **冲突处置**：`conflicts` 非空即被写保护拒绝、整批零写盘；把冲突报告给用户，MUST NOT 换工具重试。
 
-  描述 MUST NOT 内建本仓专用命令名（生成命令归属各仓文档面）、MUST NOT 把 `.schema.json` 说成生成物、MUST NOT 出现 `remedy` 一类处置政策位。
+  描述 MUST NOT 出现 `bootstrap` / `generate` 两退役动作、MUST NOT 把 `.schema.json` 说成接口或生成物、MUST NOT 出现 `remedy` 一类处置政策位、MUST NOT 教 agent 手写头注释块。
 
-#### Scenario: 生成成功且第二次幂等
+#### Scenario: 幂等刷头注释块
 
-- **WHEN** 在 `(dev-design, executor)` 会话中连续两次调用 `archi_contract(action = "generate")`
-- **THEN** 第一次的 `written` 与盘上实际变化一一对应、第二次 `written` 为空且全部目标进 `unchanged`；两次调用期间未变化的生成物 `mtime` 不变；响应的三个键恒在场
-
-#### Scenario: 零产出三成因不被当作失败
-
-- **WHEN** 对「模型有元素但没写 `.schema.json`」「schema 在盘但 `properties` 与 `$defs` 皆空」「schema 有 op 但入口未解析（未声明 `entry` 或 `entry` 不在盘）」三类元素调用 `generate`
-- **THEN** 三次均返回 `written = []` 与 `unchanged = []`、`is_error` 为假；磁盘零变化；坏模型（结构错）才走 `is_error`
-- **AND** 对照第四例：schema 有 op、元素**显式声明了 `entry` 而该文件尚未落盘** ⇒ 产出该入口同级的 `.i.*`（`written` 非空）——此形态不属零产出（见 `desktop-archi-api` 的双消费面）
+- **WHEN** 在 `(dev-design, executor)` 会话中连续两次调用 `archi_contract(action = "format")`
+- **THEN** 第一次的 `written` 与盘上实际被改的头注释块一一对应、第二次 `written` 为空且全部目标进 `unchanged`；两次调用期间未变化文件 `mtime` 不变；响应的三个键恒在场
 
 #### Scenario: 冲突整批零写盘
 
-- **WHEN** 应生成集里任一份目标命中用户 `write_protection.files` 规则（其余不命中）时调用
+- **WHEN** 应刷集里任一份目标命中用户 `write_protection.files` 规则（其余不命中）时调用
 - **THEN** `conflicts` 恰含该份及其 `reason`，`written` 与 `unchanged` 皆为空数组，**命中之前的其它目标也不写**（磁盘字节零变化）；工具返回 `Ok` 而非 `Err`
 
-#### Scenario: bootstrap 双草稿且零写盘
+#### Scenario: 退役动作与参数面
 
-- **WHEN** 调用 `archi_contract(action = "bootstrap", element = "App.Auth")`，并在调用前后比对架构域字节
-- **THEN** 返回 `{ schema, doc }`：`schema` 含 `$id` / `title` / `properties` 占位与 `$defs`，`doc` 只有 H1 + 一句指引（形态归 `desktop-archi-api`）；磁盘逐字不变；缺 `element` 或元素不存在 ⇒ `is_error` 且文案点名成因
-
-#### Scenario: bootstrap 在 default 档被拒
-
-- **WHEN** 分别以 `permissionMode = default` 与 `acceptEdits` 在两处登记相位调用 `archi_contract`
-- **THEN** 前者两动作均被档位拒绝（`permission_denied`，与 `write` 同款）、不触执行体；后者两动作放行并执行；`bootstrap` MUST NOT 因「不写盘」而留在只读档
-
-#### Scenario: 动作词汇与互斥
-
-- **WHEN** 以 `action = "check"`（旧 `archi_api` 动作）、`action = "generate"` 同时给 `element`、缺 `element` 调 `bootstrap` 分别调用
-- **THEN** 三者均 `is_error`：首者点名 `bootstrap` / `generate` 两值并指路 `archi_check`；中者点名 `generate` 与 `element` 互斥；末者点名 `element` 必填；三例零写盘
+- **WHEN** 分别以 `action = "bootstrap"`、`action = "generate"`、`action = "format"` + `element = "App.Auth"` 调用
+- **THEN** 三者均 `is_error`：前两者点名合法值只有 `format`（`bootstrap` / `generate` 已退役）；后者点名 `element` 参数不存在；三例零写盘
 
 #### Scenario: 端口缺席与坏模型各自可辨
 
-- **WHEN** 分别在端口未装配的上下文调用 `generate`、在模型被写坏后调用、在模型含一处重复元素根时调用
-- **THEN** 三者均 `is_error`：前者文案点名装配缺失；中者诊断带 `file:line`；后者文案含「元素根重复（共 N 处）」与两侧 FQN。三例均零写盘（响应不带 `written` 键——**不是空数组**）、进程不 panic、run 不中断
+- **WHEN** 分别在端口未装配的上下文调用、在模型被写坏后调用、在模型含一处重复协议地址时调用
+- **THEN** 三者均 `is_error`：前者文案点名装配缺失；中者诊断带 `file:line`；后者文案含 `duplicatePath` 与两侧 FQN。三例均零写盘（响应不带 `written` 键——**不是空数组**）、进程不 panic、run 不中断
 
-#### Scenario: 描述面六句与写作范围
+#### Scenario: 描述面五句与退役动作零命中
 
 - **WHEN** 审查 `mount.rs` 中 `archi_contract` 的定义与描述
-- **THEN** 描述含起草指路、用法与三字段、零产出正常、孤儿常态、覆盖风险与 `git status`、冲突处置共六条语义；描述内零本仓命令名（`api:export` 一类零命中）、零「`.schema.json` 是生成物」表述、零 `remedy`；`parameters` 为 `action` 二值 + `element` 可选，`required = ["action"]`
+- **THEN** 描述含用途 / 缺盘不造 / 孤儿常态 / 覆盖风险与 `git status` / 冲突处置共五条语义；`bootstrap` / `generate` / `remedy` / `.schema.json` 零命中；`parameters` 只有 `action`（封闭一值），`required = ["action"]`，无 `element`
+
+#### Scenario: 缺盘不造与孤儿不动
+
+- **WHEN** 模型某元素协议地址缺文件、另一元素协议在盘、盘上另有一份不在收录集的 `old.i.rs`，调用 `format`
+- **THEN** 缺文件者不被创建（`written` 不含它）；在盘者被替换或 prepend 头注释块（`written` 含它）；`old.i.rs` 字节零变化（`written` / `unchanged` 皆不含它）
 
 ### Requirement: archi 工具面注入与 (phase, role) 矩阵
 
@@ -780,45 +769,39 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 
 ### Requirement: 架构会话的系统知识注入
 
-`source = "archi"` 会话与 **change 臂的三写权相位**（proposal / dev-design / code-analyze 的 executor）SHALL 注入同一段架构会话知识到 `SessionInjections.preamble`，内容 SHALL 覆盖以下**七段**：三资产分工 + 模块文档要点 + 拓扑 / 登记两层 + 设计顺序 + 三条不可越界 + 工具面 + 留给判断：
+`source = "archi"` 会话与 **change 臂的三写权相位**（proposal / dev-design / code-analyze 的 executor）SHALL 注入同一段架构会话知识到 `SessionInjections.preamble`，内容 SHALL 覆盖以下**七段**（**协议换面**：三资产分工的资产②从 schema.json 换成原生协议文件；`x-` 面五项枚举退役）：
 
-- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；`<叶段>.schema.json`（与文档同目录）答「跨过这条边时接触面长什么样」（接口，**唯一凭据**）；`<叶段>.md`（同目录）答「跨 api 的模块知识：定位与功能 / 环境背景 / 模块内共识 / 关键状态、枚举与配置 / 特殊场景」（理由）。文档以跨 api 视角写业务功能与注意事项、不按单个接口叙事；单个 api 的语义与约束归 schema 描述位。**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、不写契约语法、schema 不写理由、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读，人 + AI 共读；接口由写闸校验、人经 UI 阅读。**接口导出面的 reexport 形态（本变更）**：`properties.<别名>` 可用 `$ref` 指向同 crate 子元素 schema 的 op（`<相对前缀><叶段>.schema.json#/properties/<op>`）——父以别名 reexport 子元素 op（子留 `validate`、父出 `ask_validate`），同名消歧；跨元素复用类型的生成形态 `.i.rs` 出 `pub type AskValidate = crate::ask::Validate;`（手写父 `pub use ask::validate as ask_validate;`）、`.i.ts` 出 `export type { Validate as AskValidate } from '<specifier>';`。
-- **模块文档要点（C）**：文档五类内容——定位与功能 / 环境背景（`apis` / `types` 依赖之外的边界，含不归它管的事项）/ 模块内共识（错误处理、并发、生命周期、命名）/ 关键状态、枚举与配置 / 特殊场景（条件 → 反应，按 Q&A 记）；段名与段数自定、有则写无则省，不为凑类造内容。单个 api 的语义与约束写进 schema 描述位（如 `x-function.description`），类型与签名形状归 schema；文档写业务功能与注意事项、跨 api 语义 / 默认值 / 迁移条件，不写契约语法（`x-class` / `$ref` / 写闸 / 生成物）。
-- **拓扑 / 登记两层**：同一个模型文件里两种身份——**拓扑**（真值来自人的决策：元素存在 / `kind` / 父子层级 / 关系存在 + 方向 + `desc` / `summary` / `metadata`）与**登记簿**（真值来自代码与磁盘事实：`path` / `entry` / 关系上选用的名字，分 `apis`（跨边使用的导出名）与 `types`（跨边引用的类型名）两类；关系方向 = `from` 依赖 `to`）。**判据一句话：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑。** 元素身份是 FQN、目录只是布局；`summary` 写一句话定位、`desc` 写关系原因，展开的理由与场景归模块文档。
-- **设计顺序（C）**：跨相位先拓扑（边界与依赖）→ 再接触面（接口键）→ 最后理由（模块文档）；三者 MUST NOT 倒置（先写理由再改接口会让文档反复重写）。
-- **三条不可越界（C）**：① **文档不列接口**——导出名 / 签名 / 类型形状 / schema 写法的唯一持有者是 schema（文档也不写契约语法）；历史 `api-*` fence 是遗留内容（读面不读、清理中），MUST NOT 新增；② **schema 不写理由（模块级）**——`x-function.description` 写单个 api 的调用语义、边界与失败条件，MUST NOT 写实现细节、MUST NOT 复述签名；`x-` 面封闭为 `x-function` / `x-class` / `x-common` / `x-constructor` / `x-static` **五项**（逐名列出，MUST NOT 写成「见 spec」），MUST NOT 自造新前缀键；③ **TOML 不造空元素**——每个元素至少一条接触面（`path` / 边 / 导出）。
-- **工具面（A/B，指路；按可用面分层）**：字段面、键形、缺省、值域、祖先与计数全部由工具承担——MUST NOT 凭记忆手拼 TOML。**全相位读四件**各一句「何时用」（`archi_search` 发现 / `archi_detail` 定位与三资产 / `archi_resolve` 坐标：文件或目录 → 归属 · 资产在盘 · 缺口 / `archi_check` 判定：哪里违反判据）；**两格例外**（`archi_trace` 追依赖与影响面 / `archi_contract` 契约产物起草与生成）只在**登记与接触面的写权会话**（dev-design / code-analyze 的 executor 与 archi 来源臂）下发，骨架 SHALL 以「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句表述，MUST NOT 把两者与四件并列成「读六件」、MUST NOT 用相位名 / 检查点排布教学；写两件（`archi_element` / `archi_relation`，参数面即字段清单、坏文本零落盘）；**冷启动**：无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素（首元素只能单段 FQN + 显式 `file`；句内零目录字面量，方位在程序追加段）；**探索顺序**：文件或目录 → `archi_resolve`；已知模块 → `archi_detail`；追依赖或影响 → `archi_trace`；哪里违反判据 → `archi_check`；契约产物 → `archi_contract`。**读法**：接口看键名即定义、不必整读；文档正文必须整读，MUST NOT 用 grep / offset 拼凑；**可用性**：工具面以本会话实际下发为准——未下发的工具不属本会话；**手改出口（永久内容）**：工具表达不了的才手改 TOML（**适用边界** = 批量整理 / 同层手排序——子树连续与关系组连续由写面自动维持，手改拆开的子树会在下一次工具写时被合回，故「重排文件」不在边界内），改完必须 `archi_detail` 自查——坏模型由读取面报错（结构诊断带 `file:line`）；**生成物过期调 `archi_contract` 重生成、MUST NOT 手改——该句限定在已下发该工具的会话**。自检纪律：改完 `archi_check` 非空即逐条修（给范围缩小）；`archi_contract`（`bootstrap`）查契约草稿仅在已下发该工具的会话。契约资产 `config.json` 管 `ignore` / `exclude`——`ignore` 条目必填 `checks`（要免的检查项，多选；缺 `checks` 即非法）：元素级检查写 `element`，成对检查写 `from` + `to`，`reason` 必填，非法由 `archi_check` 点名。生成物只有两类（入口同级 `.i.rs` / `.i.ts`），由接口定义渲染——架构域索引 MUST NOT 再被提及。
-- **留给判断 + 兼容（C）**：`kind` 选哪个、`path` 覆盖到哪、`entry` 取哪个入口、`api` 是否 `declared`、元素之间是否真有依赖——没有机械答案；**纯分层容器用 `composite`**；**接口面留白（无对外约定）就写一个空 schema（`$defs {}` + `properties {}`），不要编造导出**；**`api` 两态：`declared` 承诺接口面、`none` 显式无接口面；留白 = 空 schema 在盘，schema 文件不在盘 = 缺失，两者不同**；旧元素可能仍把接口写在 `.md` 的 `api-*` fence 里——读面不读，接口一律写 `.schema.json`，MUST NOT 往 `.md` 新增 fence。
+- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；**协议文件**（`<入口主干>.i.rs` / `.i.ts`，**手写真相**，地址由 TOML `api` 三态给出：省略 = 由 `entry` 派生 / `"none"` = 尚未定义 / 路径 = 显式地址）答「跨过这条边时接触面长什么样」；`<叶段>.md`（`<archi_models_dir>/<分层目录…>/`）答「跨 api 的模块知识」（理由）。**协议写法是语言原生**：Rust `pub trait Ops`（RPITIT `-> impl Future<Output = T> + Send`）+ `impl Ops for ()` 见证 + `#[path = "<入口主干>.i.rs"] pub mod api_gen;`；TS `export declare function/const/class`（成员 `public`、constructor 不写 `public`）+ `Promise<T>`（不可 `declare async`）+ `satisfies typeof apiGen.<名>` 见证 + `import type * as apiGen`。**红线**：协议 `use`/`import` 只指向别的元素的协议文件（+ std / 外部类型库）；名字必须在 relation `apis ∪ types`；协议 MUST NOT `use` 实现文件（见证的 `super::…` 是路径引用）。**`<叶段>.schema.json` 已退役**（`x-function` / `x-class` / `$ref` / `$defs` 等 schema 词汇零命中）；文档以跨 api 视角写业务功能与注意事项、不按单个接口叙事；**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、不写协议语法、协议不写理由（模块级）、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读。
+- **模块文档要点（C）**：五类内容（定位与功能 / 环境背景 / 模块内共识 / 关键状态、枚举与配置 / 特殊场景：条件 → 反应）；段名与段数自定、有则写无则省，不为凑类造内容。单个 api 的语义与约束写进协议的文档注释（Rust `///` / 参数用行内 `//`）；文档写业务功能与注意事项、跨 api 语义 / 默认值 / 迁移条件，不写协议语法（`trait Ops` / `export declare` 写法 / 写闸 / 头注释块 / 对账）。
+- **拓扑 / 登记两层**：逐字沿用（拓扑 = 人的决策；登记簿 = 代码与磁盘事实：`path` / `entry` / 关系名 `apis` / `types`，**`api` 三态是登记字段**；关系方向 = `from` 依赖 `to`；判据一句话：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑；元素身份是 FQN、目录只是布局；`summary` 一句话定位、`desc` 关系原因）。
+- **设计顺序（C）**：跨相位先拓扑（边界与依赖）→ 再接触面（协议声明）→ 最后理由（模块文档）；三者 MUST NOT 倒置。
+- **三条不可越界（C）**：① **文档不列接口**——导出名 / 签名 / 类型形状 / 协议写法的唯一持有者是协议文件（文档也不写协议语法）；历史 `api-*` fence 是遗留内容（读面不读、清理中），MUST NOT 新增；② **协议不写理由（模块级）**——文档注释写单个声明的调用语义、边界与失败条件，MUST NOT 写实现细节、MUST NOT 复述签名；**schema 词汇（`x-` 面五项 / `$ref` / `$defs`）已退役，零命中**；③ **TOML 不造空元素**——每个元素至少一条接触面（`path` / 边 / 导出）。
+- **工具面（A/B，指路；按可用面分层）**：字段面、键形、缺省、值域、祖先与计数全部由工具承担——MUST NOT 凭记忆手拼 TOML。**全相位读四件**（`archi_search` / `archi_detail` / `archi_resolve` / `archi_check`）；**两格例外**（`archi_trace` / `archi_contract`）只在登记与接触面的写权会话下发（`archi_contract` 的动作只有 `format`）；写两件（`archi_element` / `archi_relation`，参数面即字段清单、坏文本零落盘）；**冷启动**：无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)`；**探索顺序**：文件或目录 → `archi_resolve`；已知模块 → `archi_detail`；追依赖或影响 → `archi_trace`；哪里违反判据 → `archi_check`；协议格式化 → `archi_contract`。**读法**：协议看声明即定义、不必整读；文档正文必须整读（MUST NOT 用 grep / offset 拼凑）；**可用性**：工具面以本会话实际下发为准；**手改出口（永久内容）**：工具表达不了的才手改 TOML（物理边界 = 批量整理 / 同层手排序），改完必须 `archi_detail` 自查；**协议头注释块由 `archi_contract(format)` 维护、MUST NOT 手改**（该句限定在已下发该工具的会话）。自检纪律：改完 `archi_check` 非空即逐条修；`config.json` 管 `ignore` / `exclude`——`ignore` 条目必填 `checks`（元素级写 `element`、成对写 `from` + `to`，`reason` 必填）。**协议文件是手写真相，无生成物**；架构域索引 MUST NOT 再被提及。
+- **留给判断 + 兼容（C）**：`kind` 选哪个、`path` 覆盖到哪、`entry` 取哪个入口、`api` 取哪一态、元素之间是否真有依赖——没有机械答案；**纯分层容器用 `composite`**；**协议留白（无对外约定）就写 `api = "none"`（零判据）；`api` 省略则由 `entry` 派生地址**；**协议地址可派生而 i 文件不在盘 = `apiMissing`（warn），两者不同**；旧元素可能仍把接口写在 `.md` 的 `api-*` fence 里——读面不读，接口一律写协议文件，MUST NOT 往 `.md` 新增 fence。
 
 两条工程约束与下列纪律仍适用：
 
-- `kind` 的值域 SHALL 由工具面承载（参数 `description`）；`api` 两态语义以散文句进骨架（`declared` / `none`），骨架 MUST NOT 写值域行；键形与字段形态 MUST NOT 进骨架；结构诊断全量词表 MUST NOT 进知识文本。**文件序不进骨架**。
-- `entry` / `doc` / `apis` MUST NOT 进任何值域词表（开放集）——`entry` 的 `"none"` 字面量与「repo 相对 + 源扩展名」要求属**工具面纪律句**（写工具参数 `description`），不是值域行；判据长表 MUST NOT 复制进知识文本。
-- **`path` / `entry` 的语义句 MUST 在骨架内**：骨架 SHALL 含「`path` = 元素覆盖哪些代码（目录或文件，模块必填、可多条）」与「`entry` = 元素的唯一出入口，三态：省略 = 设计阶段 / `"none"` = 明说无入口 / 有值 = repo 相对 + 源扩展名且 MUST 在 `path` 范围内」两句；MUST NOT 出现 `domain`、`INDEX.toml`、「入口三态解析链（约定默认）」三类词——`kind` 只剩三值，入口不再由盘面约定推导。
-- **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项是**协议词汇**，枚举本身 SHALL 在骨架内逐名列出；而「每个 `x-class` 至少一条构造通路」是跨元素判据面的事实，MUST NOT 进骨架。**判据档位与检查点知识 MUST NOT 进骨架**。
-- **体量锚（本变更重测，MUST NOT 抬锚恢复语法教学）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`——LF 归一、去尾随换行）；两处精确 `assert_eq!` 与三处门限文案同批更新。**本变更净变来源**：`archi-knowledge.md` 补两句 reexport 形态（接口导出面的 op reexport 形态 + 跨元素复用类型的生成形态）⇒ 骨架 / 全文两精确值与门限文案按新实测同批重冻；超限 SHALL 压缩同段冗余表述（该两句亦须压字），MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一；**门限 9020 / 9209 与派生段 189 B 不动**。
-- **尽力增强、不炸 run**：知识拼装失败 SHALL 降级为 `preamble = None`，MUST NOT 让发起点 `Err`、MUST NOT 中断 run；知识文本 MUST NOT 含 `<>` 一类占位符。
-- **单条 System**：该知识 MUST NOT 以独立第二条 System 消息下发。
+- `kind` 的值域 SHALL 由工具面承载（参数 `description`）；`api` 三态语义以散文句进骨架（省略 / `"none"` / 路径），骨架 MUST NOT 写值域行；键形与字段形态 MUST NOT 进骨架；结构诊断全量词表 MUST NOT 进知识文本。**文件序不进骨架**。
+- `entry` / `doc` / `apis` MUST NOT 进任何值域词表（开放集）；`entry` 的 `"none"` 字面量与「repo 相对 + 源扩展名」要求属工具面纪律句。
+- **`path` / `entry` 的语义句 MUST 在骨架内**（逐字沿用）；`api` 三态语义句 MUST 在骨架内。
+- **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项枚举**已退役**（不再逐名列出）；协议的三条约定的名字（`Ops` / `impl Ops for ()` / `#[path] mod api_gen`）是**协议词汇**，SHALL 在骨架内逐名列出；判据档位与检查点知识 MUST NOT 进骨架。
+- **体量锚（本变更重测）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`）；两处精确 `assert_eq!` 与三处门限文案同批更新。**本变更净变来源**：删 schema / `x-` 面五项 / reexport 形态语法教学，增协议写法（`trait Ops` / `export declare` / 见证 / 接线 / 红线三句）⇒ 体量按新实测同批重冻；超限 SHALL 压缩同段冗余表述，MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一。
+- **尽力增强、不炸 run**、**单条 System**：逐字沿用。
 
 #### Scenario: 七段结构在骨架内可指认
 
 - **WHEN** 审查骨架 md 的分段
-- **THEN** 恰含七段语义：三资产分工（含「文档是产品面」）、模块文档要点（五类内容 / 跨 api 视角 / 段名自定）、拓扑 / 登记两层（含可读出判据、关系方向与 `apis` / `types`、身份是 FQN）、设计顺序（跨相位）、三条不可越界（文档不列接口 / schema 不写理由 / TOML 不造空元素）、工具面（**全相位读四件**的「何时用」+ **两格例外**（`archi_trace` / `archi_contract`）+ 写两件的「参数面即字段清单」+ 探索顺序 + 读法 + 可用性 + 手改出口一句 + 自检纪律）、留给判断 + 兼容（`api` 两态与留白 ≠ 缺失）；MUST NOT 出现语法教学段
+- **THEN** 恰含七段语义：三资产分工（含「文档是产品面」与原生协议三约定）、模块文档要点、拓扑 / 登记两层、设计顺序、三条不可越界、工具面（全相位读四件 + 两格例外 + 写两件 + 探索顺序 + 读法 + 可用性 + 手改出口 + 自检纪律）、留给判断 + 兼容（`api` 三态与留白 ≠ 缺失）；MUST NOT 出现语法教学段
 
-#### Scenario: 语法知识零残留
+#### Scenario: schema 词汇零残留且协议约定逐名在场
 
 - **WHEN** 对骨架做机械检查
-- **THEN** 零示例 TOML 围栏（` ``` ` 计数为 0）、零 `[element.` 前缀、零字段值域行、零结构诊断词（`orphanHierarchy` / `dependsOnAncestor` / `invalidValue` / `unknownField` / `missingField` / `syntaxError` 全零命中）、零 `entry` 三档长表
+- **THEN** `x-function` / `x-class` / `x-common` / `x-constructor` / `x-static` / `$ref` / `$defs` / `.schema.json` / `bootstrap` / `generate` 全零命中；`Ops` / `impl Ops for ()` / `#[path]` / `export declare` / `satisfies typeof apiGen` 逐名在场；零示例 TOML 围栏、零 `[element.` 前缀、零字段值域行、零结构诊断词
 
-#### Scenario: 三条不可越界逐条在场
+#### Scenario: 三条不可越界逐条在场（协议版）
 
 - **WHEN** 对骨架做关键词断言
-- **THEN** 「文档不列接口」/「MUST NOT 复述签名」/「TOML 不造空元素」三条各至少一处；「文档不列接口」句含「导出名 / 签名 / 类型形状」，schema 句含「模块级」与「失败条件」，TOML 句含「`path` / 边 / 导出」；`x-` 面封闭**五项逐名**在场；「空 schema」与「不要编造导出」在场；「历史 fence 读面不读、MUST NOT 新增」在场
-
-#### Scenario: 五项枚举有机械守卫
-
-- **WHEN** 从骨架的 `x-` 面枚举里删掉一项（如删 `x-constructor`）后跑知识语料测试
-- **THEN** 测试红（`指令表收窄且新行集可判` 的 needle 集逐名核对两新键的带反引号原样文本）；恢复该项后绿——枚举本身不得只靠人眼守
+- **THEN** 「文档不列接口」/「MUST NOT 复述签名」/「TOML 不造空元素」三条各至少一处；「文档不列接口」句含「导出名 / 签名 / 类型形状」；协议句含「模块级」与「失败条件」；TOML 句含「`path` / 边 / 导出」；「`api = "none"`」与「不要编造导出」在场；「历史 fence 读面不读、MUST NOT 新增」在场
 
 #### Scenario: 手改出口是永久内容
 
@@ -828,22 +811,22 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 值域迁到工具面而非丢弃
 
 - **WHEN** 分别审查骨架与两写工具的 `parameters`
-- **THEN** 骨架零值域行；`api` 的合法值与缺省档在 `archi_element` 的对应 `description` 内逐值在场（由 `ALL` 派生）；`kind` 三值语义在枚举描述内逐值在场——「散文删掉的」都能在工具面查到
+- **THEN** 骨架零值域行；`kind` 三值语义在枚举描述内逐值在场；`api` 的三态语义在 `archi_element.api` 的 `description` 内逐值在场（`ApiStatus::ALL` 已退役，描述为散文字面）；`entry` / `doc` 仍不入值域词表
 
 #### Scenario: 拼装失败降级
 
 - **WHEN** 知识拼装路径出现异常（派生产物不可用）
-- **THEN** 装配结果为 `preamble = None`，session 照常发起、run 正常推进（七工具面 + 八 archi 工具不变），MUST NOT 抛装配错误；收口前自检照常装配
+- **THEN** 装配结果为 `preamble = None`，session 照常发起、run 正常推进，MUST NOT 抛装配错误；收口前自检照常装配
 
 #### Scenario: 自检纪律与可见性在知识中可指认
 
 - **WHEN** 检查知识文本内容
-- **THEN** 同时含「改完可调 `archi_check` 取读数并按条修」「写工具坏了 / 手改写坏 → 结构诊断经 `archi_detail` 带 `file:line`」「契约面可调 `archi_contract`（`bootstrap` / `generate`，**仅已下发该工具的会话**）」「生成物过期调 `archi_contract` 重生成、MUST NOT 手改生成物（**仅已下发该工具的会话**）」「接口看键名即定义、文档正文必须整读」「工具面以本会话实际下发为准」六条；零「既有命令」死指代、零 `<>` 占位符
+- **THEN** 同时含「改完可调 `archi_check` 取读数并按条修」「写工具坏了 / 手改写坏 → 结构诊断经 `archi_detail` 带 `file:line`」「协议头注释块由 `archi_contract(format)` 维护、MUST NOT 手改（**仅已下发该工具的会话**）」「协议看声明即定义、文档正文必须整读」「工具面以本会话实际下发为准」五条；零「既有命令」死指代、零 `<>` 占位符
 
 #### Scenario: 体量与目录方位实测
 
 - **WHEN** 取 `knowledge()` 输出与骨架字节
-- **THEN** 骨架与全文各不超过**重测后冻结**的门限，且重测值被两处精确断言冻结；四数与三处文案同批更新；程序追加段含模型声明目录与契约资产目录（文档 + 接口两条同目录资产）两处方位，零契约索引串，骨架零目录字面量
+- **THEN** 骨架与全文各不超过**重测后冻结**的门限，且重测值被两处精确断言冻结；四数与三处文案同批更新；程序追加段含模型声明目录与契约资产目录（文档 `<叶段>.md` 一条方位）两处方位，零契约索引串，骨架零目录字面量
 
 #### Scenario: 知识 config 句两键且 checks 必填
 
@@ -853,38 +836,22 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: 判据面事实不进骨架
 
 - **WHEN** 审查骨架全文
-- **THEN** 零「构造通路」/「至少一条」一类跨元素判据表述（它属 `desktop-archi-api` 与后续 change 的判据面）；零「object 等同 JSON 对象」的复述；字节门限按重测值同批冻结
+- **THEN** 零「构造通路」/「至少一条」一类跨元素判据表述；零四原则 / 零「元素有代码 ⇒ error」/ 零相位表；工具名 `archi_check` 只作为工具名出现；字节门限按重测值同批冻结
 
 #### Scenario: 拓扑 / 登记的可读出判据在场
 
 - **WHEN** 对骨架做关键词断言
 - **THEN** 含「该字段的值能不能从代码或磁盘事实里读出来」的同义句，且逐项点名两类归属（拓扑：元素 / `kind` / 层级 / 关系方向与 `desc` / `summary` / `metadata`；登记：`path` / `entry` / 关系上选用的名字）；含「关系方向 = `from` 依赖 `to`」「`apis` = 跨边使用的导出名 / `types` = 跨边引用的类型名」「元素身份是 FQN」「`summary` 一句话定位 / `desc` 关系原因」；含「先拓扑 → 再接触面 → 最后理由」的跨相位顺序句
 
-#### Scenario: 判据与相位知识不进骨架
-
-- **WHEN** 审查骨架全文
-- **THEN** 零四原则 / 零「元素有代码 ⇒ error」/ 零「哪几个相位跑架构检查」类表述；零 `archi_check` / `apicheck` 一类步名与报告版本号——**工具名 `archi_check` 本身只在工具面段作为工具名出现，MUST NOT 被读成步名**；`x-` 面五项枚举仍逐名在场
-
 #### Scenario: 工具面按可用面分层（两格例外）
 
 - **WHEN** 审查骨架「工具面」段的工具名与归属表述
-- **THEN** 全相位只读四件（`archi_search` / `archi_detail` / `archi_resolve` / `archi_check`）与两件写工具（`archi_element` / `archi_relation`）逐名在场；`archi_trace` / `archi_contract` 只以「两格例外」措辞出现（限定在登记与接触面的写权会话），MUST NOT 出现「读六件」式并列、MUST NOT 写成无条件可用；含「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句；含「工具面以本会话实际下发为准」「接口看键名即定义、文档正文必须整读」「生成物两类由接口定义渲染」；`archi_scaffold` / `archi_api` 零命中；骨架零相位名 / 零步名 / 零 `enabled` / 零 `observations`
+- **THEN** 全相位只读四件与两件写工具逐名在场；`archi_trace` / `archi_contract` 只以「两格例外」措辞出现（限定在登记与接触面的写权会话），含「本会话未下发者即不属本相位，MUST NOT 调用」的自我定位句；`archi_contract` 处只提 `format`（`bootstrap` / `generate` 零命中）；`archi_scaffold` / `archi_api` 零命中
 
-#### Scenario: 知识文本三值且无索引
+#### Scenario: 知识文本三值与无索引
 
 - **WHEN** 取架构会话知识文本并检查封闭词汇与遗留概念
-- **THEN** 含 `kind` 三值语义与 `api` 两态语义（`declared` / `none`）；`domain` / `INDEX.toml` / `archi_scaffold` / `archi_api` 零命中；结构诊断全量词表不出现
-
-#### Scenario: 冷启动指引句在场且体量锚同批重冻
-
-- **WHEN** 对骨架做关键词断言并取 `knowledge()` 输出与骨架字节
-- **THEN** 工具面段含冷启动指引句（无模型（模型声明目录为空）→ `archi_element(upsert, 单段 FQN, kind, file, create=true)` 声明第一个元素；首元素只能单段 FQN + 显式 `file`）；句内零目录字面量（模型声明目录方位仍只在程序追加段）
-- **AND** 骨架与全文两处精确 `assert_eq!` 与门限文案按重测值同批重冻、门限 9020 / 9209 与派生段 189 B 不动
-
-#### Scenario: reexport 形态句进骨架且体量四数重冻
-
-- **WHEN** 检查骨架「三资产分工」段的两条 reexport 句并取 `knowledge()` 输出与骨架字节
-- **THEN** 含 op reexport 形态句（`properties.<别名>` 用 `$ref` 指向同 crate 子元素 schema 的 op：`<相对前缀><叶段>.schema.json#/properties/<op>`；子留 `validate`、父出 `ask_validate`）与生成形态句（`.i.rs` 的 `pub type AskValidate = crate::ask::Validate;` / 手写 `pub use ask::validate as ask_validate;`、`.i.ts` 的 `export type { Validate as AskValidate } from '<specifier>';`）；骨架 / 全文两精确值与两门限文案按新实测同批重冻、门限 9020 / 9209 与派生段 189 B 不动；零围栏、零 `<>` 占位、零 `[element."` / `kind = ` 行首、零诊断词
+- **THEN** 含 `kind` 三值语义与 `api` 三态语义（省略 / `"none"` / 路径）；`domain` / `INDEX.toml` / `archi_scaffold` / `archi_api` / `ApiStatus` 零命中；结构诊断全量词表不出现
 
 ### Requirement: 检索面纪律与迁移边界
 
@@ -974,51 +941,43 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 
 ### Requirement: 收口前引擎自检（架构判据读数）
 
-archi 会话（装配层在 `SessionInjections.before_done` 置位 `ArchiPreclose` 档位）在**自然收敛**收口前 SHALL 由引擎执行一次架构判据自检，结果作为一条 `SystemNotice` 落转录并写引擎日志——**不回灌模型、不催轮次、不发新请求**：
+archi 会话（装配层在 `SessionInjections.before_done` 置位 `ArchiPreclose` 档位）在**自然收敛**收口前 SHALL 由引擎执行一次架构判据自检，结果作为一条 `SystemNotice` 落转录并写引擎日志——不回灌模型、不催轮次、不发新请求：
 
-- **唯一挂点**：只在 loop 的「无 tool_calls 且非 `pause_turn`」自然收敛支执行一次；空 choice / 输出截断 / 异常终局 / `stop_requested`（轮间 / 轮头 / 续跑间隙）/ `pause_turn` 续跑到顶五个出口 MUST NOT 执行（模型没给终答时读数无意义，停止是逃逸阀不能被拖慢）。
-- **装配判据**：自检的装配 SHALL 由 `SessionInjections.before_done = Some(ArchiPreclose)` 档位表达，唯一置位点是 `source = "archi"` 臂（装配单点在 `compose::assemble_injections`）；MUST NOT 以 `preamble` 在场、`turn.archi.is_some()` 或工具名清单等旁证推断（config 臂同样生产 preamble；change 相位同样下发 archi 工具，皆会误命中）。知识降级（`preamble = None`）MUST NOT 影响自检装配——两者解耦。
-- **触发两条件（析取）**：
-  - **T1** 本轮写过架构域：`write` / `edit` 的 sandboxed `path`、`bash` 经 `protect::written_paths` 得到的写目标（复用同一提取面，MUST NOT 第二份写面解析）命中 `<archi_dir>/graph/**` 或 `<archi_dir>/models/**`（前缀经 `foundation::layout` 派生，MUST NOT 行内字面量）。
-  - **T2** 资产变化：本轮起点与收口时的 `archi::drift::assets_hash(root)` 不相等。
-  - 两条件皆假 ⇒ 只在**引擎日志**留一行 skip，MUST NOT 发 notice（纯问答不产生转录噪声）。
-- **执行面**：判据 SHALL 为 `archi::drift::check(CheckInput { root, mode: Full, changed: &[], change: None, cancel })`（与命令面全量分支同源，零第二套判定）；`artifacts` 三列 SHALL 取 `archi::artifact_check(root)`（纯读零写盘、与 IPC `archi_api_check` 同源），**该调用失败与 `drift::check` 失败同走 skipped 臂**（MUST NOT `.ok()` 吞成空三列——空说明既是本批 `archi_check` 的规则，也适用于本钩子）；SHALL 以 `tokio::task::spawn_blocking` 执行；取消标志 SHALL 为 `CancelFlag::never()`（MUST NOT 为几十毫秒扩 `RunHandle` 的公开面）。
-- **载荷（本变更换面）**：`SystemNotice{subtype: "archi_preclose", payload}`，载荷 = **`check_problems` 投影**（与 `archi_check` 工具共用同一投影单点，含 `truncated` 预算标记）+ `changedAssets: bool`；`counts` / `modelHash` / `durationMs` 属工具面已退役的读数字段，MUST NOT 进载荷；整份 `Report` MUST NOT 入转录（一次几 KB 反而烧 token）。
-- **事件序**：notice SHALL **先于** `finish_success`（即 `TurnDone`）流出（见 `desktop-agent-execution`「自然收敛前的收口前钩子与收敛事件序」）。
-- **fail-open 三面**：任何 `CheckError` ⇒ `SystemNotice{subtype:"archi_preclose_skipped", payload:{reason}}` + 引擎日志，**照常收口**；MUST NOT 阻断收敛、MUST NOT 改写 `TurnDone` 的 `subtype` / `is_error`、MUST NOT 把成因回灌模型。
-- **知识文本随动**：自检纪律 SHALL 由「模型义务」降为「可提前自查」（引擎已兜底），MUST NOT 出现「不调自检工具就不算完」一类义务句。
-- **零缓存**：每次收口现算（沿 `archi_search` 纪律），MUST NOT 跨轮缓存报告或哈希以外的中间态。
+- **唯一挂点 / 装配判据 / 触发两条件 / 事件序 / fail-open 三面 / 知识文本随动 / 零缓存**：逐字沿用（T1 本轮写过架构域：`write` / `edit` 的 sandboxed path、`bash` 经 `protect::written_paths` 命中 `<archi_dir>/graph/**` 或 `<archi_dir>/models/**`；**协议文件落在源目录 ⇒ T1 不命中它；协议改动由 T2 `assets_hash` 变化（若含协议地址）与轮末 `archi_check` 覆盖**——见风险）。
+- **执行面**：判据 SHALL 为 `archi::drift::check(CheckInput { root, mode: Full, changed: &[], change: None, cancel })`（与命令面同源，零第二套判定）；**`artifacts` 两槽 SHALL 取 `archi::api::format::artifact_check(root)`**（纯读零写盘、与 IPC `archi_api_check` 同源）——`unformatted` / `orphaned` 两列，旧 `mismatched` / `missing` 不再存在；该调用失败与 `drift::check` 失败同走 skipped 臂（MUST NOT `.ok()` 吞成空两列）；`spawn_blocking` 执行；`CancelFlag::never()`。
+- **载荷（换面）**：`SystemNotice{subtype: "archi_preclose", payload}`，载荷 = **`check_problems` 投影**（与 `archi_check` 工具共用同一投影单点，含 `truncated` 预算标记）+ `changedAssets: bool`；`counts` / `modelHash` / `durationMs` MUST NOT 进载荷；整份 `Report` MUST NOT 入转录。
+- **判据读数与 `artifacts` 的关系**：`unformatted` 非空 ⇒ 载荷带提示「跑 `archi_api_format` / `archi_contract(format)`」（不阻断、不改 `passed`）；缺协议文件的元素在 `apiWarnings` 的 `apiMissing` 条目里，不在 `artifacts`。
 
 #### Scenario: 写模型的会话收口带读数
 
 - **WHEN** archi 页面会话中用 `write` 改 `<archi_dir>/graph/model/*.toml`，随后模型给出无工具调用的收口终答
-- **THEN** 事件流在该轮 `TurnDone` **之前**含一条 `SystemNotice{subtype:"archi_preclose"}`，载荷含 `status` / `passed` / `errors` / `warnings` / `modelWarnings` / `suppressed` / `changedAssets: true`（与 `archi_check` 的条目逐条同源）；请求数与本变更前相同（零额外请求）；对话历史无新增消息（不回灌）
+- **THEN** 事件流在该轮 `TurnDone` **之前**含一条 `SystemNotice{subtype:"archi_preclose"}`，载荷含 `status` / `passed` / `errors` / `warnings` / `apiWarnings` / `modelWarnings` / `suppressed` / `artifacts`（`unformatted` / `orphaned` 两槽）/ `changedAssets: true`；请求数与本变更前相同；对话历史无新增消息
 
 #### Scenario: 纯问答零 notice
 
 - **WHEN** archi 页面会话整轮零写盘、资产哈希前后相等，模型自然收敛
-- **THEN** 事件流零 `archi_preclose` notice，引擎日志含一行 skip 记录（T1 / T2 皆假）；`TurnDone` 与既有语义逐字一致
+- **THEN** 事件流零 `archi_preclose` notice，引擎日志含一行 skip 记录；`TurnDone` 与既有语义逐字一致
 
 #### Scenario: 判据失败不改收敛
 
-- **WHEN** 收口时架构域看护配置非法（`CheckError::Config`）、输入资产语法错（`CheckError::Syntax`）或模型结构坏（`CheckError::Scan`）
+- **WHEN** 收口时架构域看护配置非法（`CheckError::Config`）、输入资产语法错（`CheckError::Syntax` — 协议文件语法）或模型结构坏（`CheckError::Scan`）
 - **THEN** 流出 `SystemNotice{subtype:"archi_preclose_skipped"}`（载荷含成因），`TurnDone{subtype:"success", is_error:false}` 照常；run 不中断、模型未被催问
 
 #### Scenario: 非 archi 会话零射程
 
-- **WHEN** 以 `source = "change"`（`implement/executor`，工具面含 archi 工具）与 `source = "debug"` 发起会话并自然收敛
-- **THEN** 两者零 `archi_preclose` / `archi_preclose_skipped` notice（未装配 `before_done` 档位即不跑自检）
+- **WHEN** 以 `source = "change"` 与 `source = "debug"` 发起会话并自然收敛
+- **THEN** 两者零 `archi_preclose` / `archi_preclose_skipped` notice
 
 ### Requirement: archi 写工具面（元素 upsert / delete 与关系 upsert / delete）
 
-SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_NAMES` 封闭集内，经注入面的工具名字清单受控下发，且经 `mount::lookup` 成员校验）：`archi_element`（元素 upsert / delete，可内联出边）与 `archi_relation`（单条关系 upsert / delete）。执行体 SHALL 在 `sdk/archi_tool.rs` 的 `ArchiContext`（第六、七臂），与五只读工具（`detail` / `search` / `resolve` / `trace` / `check`）共用同一 per-turn 上下文与同一 `cap_result` 上限单点：
+SDK 引擎 SHALL 提供两个专用**写**工具：`archi_element`（元素 upsert / delete，可内联出边）与 `archi_relation`（单条关系 upsert / delete）。执行体 SHALL 在 `sdk/archi_tool.rs` 的 `ArchiContext`（第六、七臂），与只读工具共用同一 per-turn 上下文与同一 `cap_result` 上限单点：
 
 ```jsonc
 { "name": "archi_element",
   "action":   "必填，封闭二值：upsert / delete",
   "element":  "必填，元素完整 FQN",
   "kind":     "enum ← ElementKind::ALL；新建必填，已存在时省略（给了即 ElementAlreadyExists）",
-  "api": "enum ← ApiStatus::ALL",
+  "api":      "string（三态）：省略 = 由 entry 派生协议默认地址；\"none\" = 显式标记尚未定义 i 文件；repo 相对源文件路径 = 显式协议地址（须落在 path 内）；null = 清键",
   "path":     "string[]（不传 = 不动；空数组 = 清键）",
   "entry":    "string | null（null = 清键）", "doc": "string | null",
   "summary":  "string | null", "metadata": "object<string,string>（空对象 = 清键）",
@@ -1027,21 +986,11 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
   "file":     "模型声明目录一级 *.toml（新建落点覆盖；既有元素只允许同值）",
   "create":   "bool（新建文件需显式许可；缺省 false；模型声明目录缺席且 create = true 时自动建出）",
   "cascade":  "bool（仅 action = delete；缺省 false）" }
-
-{ "name": "archi_relation",
-  "action": "必填，upsert / delete", "from": "必填", "to": "必填",
-  "desc":   "string | null", "apis": "string[]", "types": "string[]", "expect": "sha256:<hex>（可选）" }
 ```
 
-- **平铺 schema、逐字段 `description`**：两工具的 `parameters` SHALL 为平铺对象（MUST NOT 用 `oneOf`，MUST NOT 把元素面与关系面合成一个工具——两面字段完全不相交，合一只能靠大量互斥可选位）；每个字段的 `description` SHALL 写明缺省与陷阱（`path` 的基数随 `kind`、`metadata` 值须为字符串、`relations[].action` 缺省 `upsert`、`cascade` 仅 delete、`doc` 仅 `api = none` 可写、`file` 缺省落父元素文件、`create = true` 且模型声明目录缺席时自动建出目录（冷启动首个元素只能单段 FQN + 显式 `file`）、`apis` / `types` 均为「省略 = 不动，`[]` = 清键」且 delete 项不得携带）。
-- **值集派生**：`action`（二值）/ `kind` / `api` / `relations[].action` 的合法值 SHALL 由封闭词表派生（`ElementKind::ALL` / `ApiStatus::ALL` / 两处二值词表），MUST NOT 手抄字面量。
-- **下发面**：两工具 SHALL 只在 `(proposal, executor)` / `(dev-design, executor)` / `(code-analyze, executor)` 与 `source = "archi"` 臂下发（矩阵见「archi 工具面注入与 (phase, role) 矩阵」）；其余相位与来源 MUST NOT 下发，调用由成员校验拒绝。
-- **档位**：两者 SHALL 归 `ToolTier::Write`（`default` 档拒绝、`acceptEdits` / `bypassPermissions` 放行）——与 `write` / `edit` 同档；MUST NOT 为两者单开档位。
-- **写面语义全在 `desktop-archi-model`**：三态（省略 = 不动 / `null` = 清空 / 值 = 设值）、内联出边的四条约束、落点四情形、`cascade` 的**单文件闭包**、`expect` 乐观锁与 `hash` 回传、**写入序不变量（子树连续 / 关系组连续 / 新边落组尾）**，SHALL 由 `archi::edit` 的写回原语族承载；本工具 MUST NOT 自拼 TOML、MUST NOT 重实现任一判据（含 `path` 形态、`kind × path` 基数、`apis` / `types` 值面与跨清单同名），MUST NOT 自行计算搬迁块。执行体 SHALL 只做「入参 → `ElementSpec` / 关系三态 → `plan_*` → 落盘 → 响应装配」。
-- **落盘单点**：执行体 SHALL 以 `write_atomic` 单点落盘（临时文件 + 重命名，与壳层命令面共用同一实现），MUST NOT 复制第二份「临时文件 + rename」逻辑，MUST NOT 在 `archi` crate 内出现写盘调用。**模型声明目录缺席且 `create = true`**：写盘前 SHALL 在目标文件父目录缺席时 `create_dir_all` 建出（只建到目标文件父目录一级，不越根），失败文案点名「目录创建失败（路径）：错误」；`write_atomic` 自身的「父目录缺失即 `Err`」纪律 MUST NOT 改动（壳层配置写面语义不变）。
-- **写保护射程**：解析出的目标文件 SHALL 过**同一** `ProtectRules`（内置 → 会话 → 用户三段序、首命中即拒、拒串沿用既有族），判定细则归 `desktop-write-protection`「会话级写入禁区（相位锁）」；MUST NOT 另立规则集或第二份文案。
-- **成员校验与上下文**：两工具 SHALL 走既有成员校验（调用名 ∉ 本轮 definitions ⇒ `tool_unavailable` + `is_error` 回灌，run 不中断）；archi 上下文铸造判据 SHALL 由「名字清单含任一 archi 工具名」表达（八名逐一在场，MUST NOT 漏掉新增两名）。
-- **工具描述面（四件事）**：两工具的描述 SHALL 说明——① 写盘是原子的且**坏文本不可产出**（自证链，零落盘）；② `expect` 的用法与 `hash` 的闭环（「上一轮响应的 `hash` 或 `archi_detail` 的 `fileHash` 可直接作 `expect`」）；③ `cascade` 只作用于**同一模型文件**内的子树与边；④ **写入会把目标文件归一到规范序**（子树连续 + 关系组连续，见 `desktop-archi-model`「写入序不变量」）——手改拆开的子树会在下一次工具写时被合回，顺带搬家的块经响应 `reordered` 报出（`moved` 真值、`blocks` 有界）。描述 MUST NOT 复述字段形态长表（形态归**各参数 `description`**——原 `archi_scaffold` 词典已删），MUST NOT 教学规范序算法。
+- **`api` 由枚举换三态字符串**：`ApiStatus::ALL` 退休；参数 `description` SHALL 以散文列出三态（省略 / `"none"` / 路径）与形态约束（repo 相对 + 源扩展名 + 须在 `path` 内），MUST NOT 再引 `declared`；值域派生（`action` / `kind` / `relations[].action`）不变、`api` 不再进派生词表（开放三态由散文承载）。
+- **写面反馈（warnings）随动**：六条 warnings 的 `apiUnexpected` 判「`api = "none"` 而协议 i 文件在盘」、`duplicatePath` 增「重复的协议地址」、`docMissing` 尾句换协议 / `format`（详见 `desktop-archi-model`「写面反馈判据」）。
+- **其余逐字沿用**：三态字段语义（省略 = 不动 / null = 清键 / 有值 = 设值）、乐观锁 `expect`、`cascade` 同文件约束、写后归一与 `reordered`、`archi_relation` 的单条边语义与 `apis` / `types` 只写名字、坏文本零落盘、`Err` 面文案。
 
 #### Scenario: 两写工具在册且档位与下发面对齐
 
@@ -1073,6 +1022,21 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 
 - **WHEN** 取两工具的 `description`
 - **THEN** 各含「坏文本不可产出」「`expect` / `hash` 闭环」「`cascade` 同一模型文件内」「写入归一到规范序 + `reordered`」四组要点；零字段形态示例（`kind = ` / `[[relation]]` / `path = [` / `metadata = {`）、零规范序算法描述（不含「DFS」「`position`」「`ArrayOfTables`」一类实现词）、零 `archi_scaffold` 指路
+
+#### Scenario: api 三态经写工具落盘
+
+- **WHEN** 依次经 `archi_element(upsert)` 写 `api = "none"`、`api = "./packages/desktop/x.i.rs"`、`api = null`（清键）
+- **THEN** 三次写回后模型分别为 `api = "none"` / 该路径 / 省略（`null` 投影）；写 `api = "declared"` ⇒ 写面 `Err`（`invalidValue` 并列三态），盘上字节零变化；`api` 的 `description` 中 `declared` 零命中
+
+#### Scenario: 写面 warnings 随三态
+
+- **WHEN** 经 `archi_element` 把某元素 `api` 设为 `"none"` 而其派生协议地址上 `x.i.rs` 在盘；另一次把两元素 `api` 写同值
+- **THEN** 前者的 warnings 含一条 `apiUnexpected`（warn）；后者含一条 `duplicatePath`（warn，message 含「重复的协议地址」并点名双方 FQN）；两次其余 warnings 语义不变
+
+#### Scenario: 参数面与值域派生
+
+- **WHEN** 审查 `mount.rs` 的 `archi_element` 参数面与 `mount_test.rs` 断言
+- **THEN** `api` 参数描述列出三态与形态约束（`"none"` / 路径 / 省略）；`ElementKind::ALL` / 两处二值词表派生不变；`ApiStatus` 在源码与测试内零命中
 
 ### Requirement: 写工具的响应体与错误面契约
 
@@ -1835,3 +1799,18 @@ SDK 引擎 SHALL 提供两个专用**写**工具（不在七通用工具 `TOOL_N
 | `archi_detail` 响应形状 | 零改动 | 字段面与 `categories` 类型（`Record<string, number>`）不变；仅键集合取值域由六形状扩为八形状 |
 | `crates/infra/agent/src/sdk/mount.rs` 工具描述 / `archi-knowledge.md` | 零改动 | `categories` 描述句泛型消费；知识文本无受影响表述（体量锚不动） |
 | 现有 agent 侧测试夹具（`six_shape_root` 六键断言） | 零改动 | 零值键可省 ⇒ 六形状夹具仍出恰好六键，断言不翻面 |
+
+### 模块增量：schema.json 退役与原生协议（retire-schema-json-for-native-protocol）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|---|---|---|
+| `crates/infra/agent/src/sdk/tools.rs` | 写闸执行体 | `validate_interface` 射程换文件名 `<主干>.i.rs` / `<主干>.i.ts`（`scan::is_generated_file_name`），判据换语法 + `api::naming::verify_protocol`（单文件、零模型）；回执「协议已校验」；`write` / `edit` 其余语义不变 |
+| `crates/infra/agent/src/sdk/mount.rs` | 工具描述面 | `archi_contract` 描述换五句（`format` 一值、缺盘不造、孤儿常态、覆盖风险、冲突处置）；`archi_check` 的 `artifacts` 句换 `unformatted` / `orphaned`；`archi_element.api` 描述换三态；`archi_contract` 的 `parameters` 去掉 `element`、`action` 封闭一值 |
+| `crates/infra/agent/src/sdk/archi_tool.rs` | 执行体 | `archi_contract` 只有 `format` 分支（`api::format::plans` → `ProtectRules` → `ArchiContext.writer`）；`archi_check` 读 `artifacts` 两槽；`api` 参数解析三态字符串 |
+| `crates/infra/agent/src/sdk/archi_drift_view.rs` | 投影单点 | `check_problems` 的 `artifacts` 两槽（`unformatted` / `orphaned`）；`apiErrors` / `apiWarnings` 分槽随 12 值词表 |
+| `crates/infra/agent/src/sdk/preclose.rs` | 收口自检 | `artifact_check` 换 `format::artifact_check`（两槽）；载荷随 `check_problems` |
+| `crates/infra/agent/src/archi-knowledge.md` + `archi_knowledge.rs` + `archi_knowledge_test.rs` | 知识文本与体量锚 | 删 schema / `x-` 五项 / reexport 语法教学；增协议写法（`trait Ops` / RPITIT / 见证 / 接线 / `export declare` / `satisfies` / 红线三句）；三资产分工、`api` 三态、工具面 `format`；体量四数（两处精确 `assert_eq!` + 两门限）按重测同批重冻；派生词表去 `ApiStatus::ALL` |
+| `crates/infra/agent/src/sdk/archi_drift_view_test.rs` / `mount_test.rs` / `archi_tool_test.rs` | 语料 | `artifacts` 两槽断言、`archi_contract` 一值动作面、`api` 三态参数面、`archi_check` 描述五组语义、知识 needle 集（协议约定逐名 + schema 词汇零命中） |
+| `desktop-archi-api` / `desktop-archi-api-check` | 上游面（同批引） | `verify_protocol`（`api/naming.rs`）、`format::artifact_check`、`ArchiApiFindingKind` 12 值与 `category` 八组 |

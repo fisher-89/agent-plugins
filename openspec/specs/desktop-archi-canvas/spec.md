@@ -71,31 +71,31 @@
 
 三条策略各管一段且 MUST NOT 互相替代：**读取**照常加载并返回结构化诊断（绝不 panic）；**渲染**停摆（绝不画畸形图）；**门禁**判结构错（归 `desktop-archi-gate`）。
 
-无结构错时 SHALL 渲染完整图。**接口面的判据**（`apiFindings` 内的 `docMissing` 等）MUST NOT 触发停摆，也 MUST NOT 触发任何降级样式。
+无结构错时 SHALL 渲染完整图。**协议面的判据**（`apiFindings` 内的 `docMissing` / `apiMissing` / `protocolUnlinked` 等）MUST NOT 触发停摆，也 MUST NOT 触发任何降级样式。
 
-- **判据词汇的呈现面 SHALL 与报告同源**：画布只消费 `apiFindings` 的**计数与标记**，不解释 `kind` 语义；本变更后该词汇收为**十值**（`apiReexportDrift` / `apiDocMissing` / `docNotFound` 三值离场）。画布 MUST NOT 残留按这三值分支的渲染逻辑或常量——旧条文把它们列为「不触发停摆的入口文档判据」，该列举随之作废（三者已不存在）。
-- **接口文件非法不是结构错**：某元素 `<叶段>.schema.json` 装载校验失败会让检查面以 `ApiError` 停摆（见 `desktop-archi-api` / `desktop-archi-api-check`），该错误走**命令面错误**（报告 `Err` + 面板行内错误），MUST NOT 被画布读成「模型结构错」而进入停摆态——停摆态的唯一成因仍是模型结构错。
+- **判据词汇的呈现面 SHALL 与报告同源**：画布只消费 `apiFindings` 的**计数与标记**，不解释 `kind` 语义；本变更后该词汇为**十二值**（`apiUnfulfilled` / 新 `apiMissing` / 三协议判据进场，`apiRefMissing` / `apiConstructorDeclared` 离场，旧 `apiMissing` → `apiUnfulfilled`）。画布 MUST NOT 残留按旧词分支的渲染逻辑或常量。
+- **协议文件语法错不是结构错**：某元素协议文件语法 / 命名不合法会让检查面以 `ApiError` 停摆（见 `desktop-archi-api` / `desktop-archi-api-check`），该错误走**命令面错误**（报告 `Err` + 面板行内错误），MUST NOT 被画布读成「模型结构错」而进入停摆态——停摆态的唯一成因仍是模型结构错。
 - **文档面零射程**：文档（`.md`）在不在盘、写了什么都不改变图渲染态。
 
 #### Scenario: 有结构错即停摆
 
-- **WHEN** 模型含一个环（或未定义引用 / 孤儿层级 / 缺必填字段等任一结构错）时请求画布数据
-- **THEN** 返回停摆态：`elements` 与 `relations` 均为空，错误面板逐条呈现诊断（含 `file:line`）；画布零节点零边，左栏树零节点（文件树与元素树均不挂载）
+- **WHEN** 模型含一个环（或未定义引用 / 孤儿层级 / 缺必填字段 / `outsidePath` / `duplicatePath` 等任一结构错）时请求画布数据
+- **THEN** 返回停摆态：`elements` 与 `relations` 均为空，错误面板逐条呈现诊断（含 `file:line`）；画布零节点零边，左栏树零节点
 
 #### Scenario: 无结构错渲染完整图
 
-- **WHEN** 模型零结构错，且报告含 38 条 `docMissing`
+- **WHEN** 模型零结构错，且报告含 23 条 `docMissing`
 - **THEN** 返回完整图数据，左栏树与画布正常渲染；`docMissing` 零标记、零降级样式
 
-#### Scenario: 接口文件坏走命令面错误而非停摆
+#### Scenario: 协议文件坏走命令面错误而非停摆
 
-- **WHEN** 某元素的 `<叶段>.schema.json` 被写坏（绕过写闸），随后请求画布数据与漂移报告
+- **WHEN** 某元素的协议文件被写成语法不合法（绕过写闸），随后请求画布数据与漂移报告
 - **THEN** 画布数据照常返回（模型无结构错 ⇒ 不停摆）；漂移 / 检查命令以 `ApiError` 返回 `Err`，面板呈行内错误——两者可分辨，MUST NOT 混为一个停摆态
 
 #### Scenario: 停摆态不给部分形状
 
 - **WHEN** 审查停摆态的渲染产物
-- **THEN** 不存在「部分节点 + 高亮」「悬空边丢弃」「缺字段节点灰化」等任意降级形态（零降级样式类、零占位节点）
+- **THEN** 不存在「部分节点 + 高亮」「悬空边丢弃」「缺字段节点灰化」等任意降级形态
 
 ### Requirement: 漂移标记呈现契约（只认标记，不认判定）
 
@@ -173,28 +173,28 @@ apis 非空          实线
 | 能力 | `full`（workspace 级） | `incremental`（change 级） |
 |---|---|---|
 | 结构校验 / 图渲染 / 警告分段 | ✅ | ✅ |
-| 生成契约生成物（写盘） | ❌ 只显示三类差异 + 呈现「生成需开 change，或让左侧会话生成」提示 | ✅ 二次确认后写 `detail.worktree` 内的生成物，随该 change 归档合回 |
+| 整理协议格式（`archi_api_format`，写盘） | ❌ 只显示两列差异（`unformatted` / `orphaned`）+ 呈现「整理格式需开 change，或让左侧会话调用工具」提示 | ✅ 二次确认后改写 `detail.worktree` 内协议文件的头注释块，随该 change 归档合回 |
 
-- `full` 模式 MUST NOT 呈现任何可提交的**生成物生成**入口，MUST NOT 发起 `archi_api_generate`；`full` 模式为只读视图，MUST NOT 提供任何可提交的元素写入口或写命令。
-- `incremental` 模式的生成 SHALL 经**一个显式写命令**（`archi_api_generate`，只增只改、从不删文件）并在二次确认后发起（交互细节归 `desktop-archi-contract-panel`）；成功后 SHALL 重跑一次检查，失败 SHALL 以行内错误如实呈现（写盘非原子）。
-- `incremental` 模式 MUST NOT 提供「新增 / 删除元素」「连边」一类结构编辑入口（本期只开放生成物写盘）。
-- **只读约束的对象 = 画布的人类可提交入口**：`full` 模式的只读裁定 MUST NOT 被解读为「workspace 级模型不可被 agent 修改」。`/architecture` 页可同时挂载通用 agent 会话（`desktop-archi-chat`），该会话在主仓根直改模型属**会话能力**，不是画布能力；两者并存：MUST NOT 以「会话能写」为理由为画布新增任何写入口或写命令，亦 MUST NOT 以「画布只读」为理由禁止该会话写。会话写盘后画布不自动更新（零 watch 零轮询的必然推论），用户点刷新即可见新图或停摆态诊断。该裁定 SHALL 同样覆盖契约视图的生成按钮——它也是「画布的人类可提交入口」，故 `full` 模式无生成入口；`full` 模式下想清理过期生成物，其合法路径是让页内会话**生成**（会话经 `archi_generate` 按当前契约渲染并写主仓；见 `desktop-archi-agent`「archi_generate 生成物工具」），或开一个 change。
-- **「页内会话能生成」不构成新入口（本变更澄清）**：上述合法路径 SHALL 由 agent 工具承载（`archi_generate` 在 archi 来源臂下发），MUST NOT 由画布或面板发起命令；画布侧零写命令调用这一断言逐字不变。
+- `full` 模式 MUST NOT 呈现任何可提交的**协议格式整理**入口，MUST NOT 发起 `archi_api_format`；`full` 模式为只读视图，MUST NOT 提供任何可提交的元素写入口或写命令。
+- `incremental` 模式的整理 SHALL 经**一个显式写命令**（`archi_api_format`，只改在盘、从不删文件、缺盘不造）并在二次确认后发起（交互细节归 `desktop-archi-contract-panel`）；成功后 SHALL 重跑一次检查，失败 SHALL 以行内错误如实呈现（写盘非原子）。
+- `incremental` 模式 MUST NOT 提供「新增 / 删除元素」「连边」一类结构编辑入口（本期只开放协议头注释块写盘）。
+- **只读约束的对象 = 画布的人类可提交入口**：`full` 模式的只读裁定 MUST NOT 被解读为「workspace 级模型不可被 agent 修改」。`/architecture` 页可同时挂载通用 agent 会话，该会话在主仓根直改模型属**会话能力**；两者并存。`full` 模式下想刷协议头注释块，其合法路径是让页内会话调用 `archi_contract(action = "format")`（写主仓；见 `desktop-archi-agent`），或开一个 change。
+- **「页内会话能整理」不构成新入口**：该路径 SHALL 由 agent 工具承载，MUST NOT 由画布或面板发起命令；画布侧零写命令调用这一断言逐字不变。
 
 #### Scenario: 全量模式零写入口
 
 - **WHEN** 在 `/architecture`（`mode = full`）审查元素信息面板与契约视图
-- **THEN** 无任何可提交的生成按钮，呈现「生成需开 change，或让左侧会话生成」提示；审查源码零写命令调用（`archi_api_generate` 不在 `full` 分支）
+- **THEN** 无任何可提交的整理按钮，呈现「整理格式需开 change，或让左侧会话调用工具」提示；审查源码零写命令调用（`archi_api_format` 不在 `full` 分支）
 
-#### Scenario: 增量模式可生成生成物
+#### Scenario: 增量模式可整理协议
 
-- **WHEN** 在 change 详情「架构」页签、契约视图存在三类差异时点生成并确认
-- **THEN** `archi_api_generate` 写该 worktree 内生成物（主仓零变化），随后检查差异清空、面板刷新；孤儿生成物仍在盘（生成不删文件）
+- **WHEN** 在 change 详情「架构」页签、契约视图存在 `unformatted` 差异时点「整理格式」并确认
+- **THEN** `archi_api_format` 改写该 worktree 内协议文件的头注释块（主仓零变化），随后检查 `unformatted` 清空、面板刷新；孤儿协议文件仍在盘（不删文件）
 
 #### Scenario: 画布只读与页内会话写权并存
 
-- **WHEN** 在 `/architecture` 页展开左栏通用 agent 会话并让 agent 改主仓模型（或调用 `archi_generate` 写主仓生成物）
-- **THEN** 元素信息面板无任何可提交写入口、契约视图无生成按钮、页面零画布写命令；模型或生成物改动由会话写入，画布与面板在用户点刷新前保持旧数据，刷新后呈现新图 / 新差异（两条能力互不代理）
+- **WHEN** 在 `/architecture` 页展开左栏通用 agent 会话并让 agent 改主仓模型（或调用工具刷协议头注释块）
+- **THEN** 元素信息面板无任何可提交写入口、契约视图无整理按钮、页面零画布写命令；模型或协议改动由会话写入，画布与面板在用户点刷新前保持旧数据，刷新后呈现新图 / 新差异
 
 ### Requirement: 元素信息面板内容与本期边界
 
@@ -202,23 +202,16 @@ apis 非空          实线
 
 **检查异常与屏蔽的异常已移入右栏「警告」分段**（`CardContent` 第四个分段，见「单一画布组件与两处挂载点」）；面板 MUST NOT 再渲染契约判据段、入口文档段或豁免段：
 
-- **检查异常（`ContractSection`）**：SHALL 从父级同一份 `apiFindings` 按 `element === fqn` 过滤后逐条列出 `Alert`（`variant="destructive"`）：标题为 `{kind} · {target}`（`target` 为 null 时只出 `kind`），正文为 `message`；零命中时不渲染任何内容（MUST NOT 出现「本元素无漂移」一类空态占位）。MUST NOT 为该分段单独 invoke 检查或报告。`docMissing` 按同一规则呈现，MUST NOT 为它另写分支。
-- **屏蔽的异常（`ExemptSection`）**：SHALL 呈现两种锚点形态——
-  - 成对锚点：从切片叶子边（`markedSlice.relations`）中筛出 `reason !== null` 且 `from` 或 `to` 命中本元素的 `exempt` 边，逐条渲染 `Alert`（`variant="default"`）：标题 `→ {to} 临时屏蔽（{kinds.join(' / ')}）`——`kinds` 由 `exemptKinds`（`Map<from->to, kind[]>`，源自 `report.suppressed` 成对条目聚合，随同一份漂移报告到场、零新 invoke）按 `(from, to)` 查出，**查不到 kinds 时省去括号**（`→ {to} 临时屏蔽`）；`reason` 为裸文本（同 `(from, to)` 多条 suppressed 以 `\n` 拼接），原样落入 `AlertDescription`。
-  - 单元素锚点：从 `report.suppressed` 中筛出 `element === fqn` 且 `from === null && to === null` 的条目，同元素多条合并为一行 `Alert`（`variant="default"`）：标题 `本元素 临时屏蔽（{kinds.join(' / ')}）`（`kind` 去重、报告出现序），`reason` 以 `\n` 拼接原样落入 `AlertDescription`。
-  - 两种形态皆无时不渲染任何内容。
-- **入口文档不再由面板承接**：`api = none` 元素的 `ArchiModuleDetail.doc` 路径行已随面板精简删除，MUST NOT 在面板或「警告」分段渲染；`api = declared` 元素的入口文档仍只归右栏「文档」分段的文档页签（`api.contractPath`），**MUST NOT 出现两条入口文档**。
+- **检查异常（`ContractSection`）**：SHALL 从父级同一份 `apiFindings` 按 `element === fqn` 过滤后逐条列出 `Alert`（`variant="destructive"`）：标题为 `{kind} · {target}`（`target` 为 null 时只出 `kind`），正文为 `message`；零命中时不渲染任何内容。MUST NOT 为该分段单独 invoke 检查或报告。`docMissing` / `apiMissing` / `protocolUnlinked` 按同一规则呈现，MUST NOT 为它们另写分支。
+- **屏蔽的异常（`ExemptSection`）**：两种锚点形态逐字沿用（成对锚点 / 单元素锚点；`exemptKinds` 按 `(from, to)` 查出、查不到省括号；`reason` 裸文本多条以 `\n` 拼接）。
+- **入口文档不再由面板承接**：`api = "none"` 元素的 `ArchiModuleDetail.doc` 路径行不呈现；其余元素的入口文档只归右栏「文档」分段的文档页签（`api.contractPath`），**MUST NOT 出现两条入口文档**；**协议页签（`api.apiPath`）同理只有一条**（`generatedPath` 页签随生成物机制退役离场）。
 
-以下内容 MUST NOT 在本能力出现（防"半成品字段"；漂移判定的消费面止于边 / 节点标记，面板不承载报告细节）：
-
-- 「相邻报告」区块（最近一次检查的 errors / warnings）——本期面板零该区块、零占位框；
-- 漂移统计 / 门禁结论 / 豁免 reason 编辑入口；
-- **`docs` 关联列表与其中的 ADR 条目**——`docs` 三源关联（含 `kind = "adr"` 的 `text` 源）已随 `desktop-archi-module-docs` 整体退役；面板 MUST NOT 保留文档列表位、MUST NOT 保留「按强度序」排序语义、MUST NOT 保留 ADR 正文按需展开的交互（ADR 改经入口文档内链接 / 左栏文件树 / 通用文件搜索抵达）。
+以下内容 MUST NOT 在本能力出现（防"半成品字段"）：逐字沿用（相邻报告区块 / 漂移统计 / 豁免 reason 编辑入口 / `docs` 关联列表与 ADR 条目）。
 
 #### Scenario: 概览呈现元素事实
 
 - **WHEN** 打开某元素信息面板
-- **THEN** 呈现 FQN、摘要（`null` 时不占文案）、`kind` 徽标与源码路径逐条；`path` 为空时呈「（未配置）」；声明位置（`modelFile:line`）MUST NOT 在概览呈现（仅经 `archi_module` 数据面供 agent 定位）
+- **THEN** 呈现 FQN、摘要（`null` 时不占文案）、`kind` 徽标与源码路径逐条；`path` 为空时呈「（未配置）」；声明位置（`modelFile:line`）MUST NOT 在概览呈现
 
 #### Scenario: 面板只呈概览与取数错误
 
@@ -232,8 +225,8 @@ apis 非空          实线
 
 #### Scenario: 警告分段豁免行带 kinds 且查不到时省括号
 
-- **WHEN** 聚焦某元素，其入边在报告 `suppressed[]` 有成对锚点条目（`kind` 含 `unfulfilledDeclaration` 与 `unusedDeclaration`，reason 在位），且 `exemptKinds` 中该 `(from, to)` 有对应 kind 清单；另造一条 `exemptKinds` 无对应项（查不到 kinds）的豁免边
-- **THEN** 前一行标题为 `→ {to} 临时屏蔽（unfulfilledDeclaration / unusedDeclaration）`（kind 去重、模型出现序）；后一行省去括号为 `→ {to} 临时屏蔽`；`reason` 内多条 suppression 以 `\n` 拼接原样渲染；`exemptKinds` 经父级 props 传入「警告」分段、零新增 invoke
+- **WHEN** 聚焦某元素，其入边在报告 `suppressed[]` 有成对锚点条目，且 `exemptKinds` 中该 `(from, to)` 有对应 kind 清单；另造一条查不到 kinds 的豁免边
+- **THEN** 前一行标题为 `→ {to} 临时屏蔽（unfulfilledDeclaration / unusedDeclaration）`；后一行省去括号；`reason` 内多条 suppression 以 `\n` 拼接原样渲染；`exemptKinds` 经父级 props 传入、零新增 invoke
 
 #### Scenario: 警告分段呈现单元素锚点豁免
 
@@ -247,46 +240,46 @@ apis 非空          实线
 
 ### Requirement: 公共面分段（接口清单的入向展开）
 
-右栏「公共面」分段 SHALL 把本元素的**接口清单**按 class → function → type → reexport 四组常显分组，并在组内按依赖数倒序排列；每条目显示名称与依赖数量，点击条目 SHALL 打开详情抽屉（三页签：属性 / 签名、类型代码、被引用）。清单数据 MUST 全部来自画布已在手的两份载荷（右栏 `useArchiModule` 的 `assets.interface` 与父级已取的 `rollup`——`rollup.incoming` 承载入向声明）；抽屉内的 schema 原文与生成物原文 SHALL 经既有通用 `read_file` 按需读取（页签激活才发一次 invoke，MUST NOT 新增专用命令、MUST NOT 引入新取数 hook）。「公共面」的语义 SHALL 与规格对 schema 资产的定位同源（**这条边跨过去时接触面长什么样**），即「本模块对外暴露的接口集合」。
+右栏「公共面」分段 SHALL 把本元素的**接口清单**按 class → function → type → reexport 四组常显分组，并在组内按依赖数倒序排列；每条目显示名称与依赖数量，点击条目 SHALL 打开详情抽屉（**本变更撤「属性 / 签名」页签**：剩「类型代码」「被引用」两页签）。清单数据 MUST 全部来自画布已在手的两份载荷（右栏 `useArchiModule` 的 `assets.interface` 与父级已取的 `rollup`）；抽屉内的协议原文 SHALL 经既有通用 `read_file` 按需读取（页签激活才发一次 invoke，MUST NOT 新增专用命令、MUST NOT 引入新取数 hook）。
 
-- **四组 = 接口键名的四类**：**class**（`classes`，带 `x-class` 的顶层内联与 `$defs` 条目）/ **function**（`ops`，`properties` 里带 `x-function` 的键 **∪ op reexport 键**——带外部 op 指针的 `properties` 键，`dto::interface_asset` 按共享 predicate `is_op_reexport` 同表收集；条目的 `kind` 列 / `KIND_LABELS` 同为 function）/ **type**（`types`，`$defs` 的非透传键剔掉 class 与透传）/ **reexport**（`reexports`，`$defs` 的透传键）。组序 SHALL 为 class → function → type → reexport；某组为空则整组不渲（MUST NOT 渲「0 个」的空组，也 MUST NOT 为某组补占位行）。
-- **第一层不折叠**：分组标题带计数并直接渲染组内全部条目行；组内按依赖数倒序（同数按名字字典序）；每行 SHALL 显示名称与「引用 N」（与被引用清单同源）。**再导出徽章（本变更）**：当 `N = 0` 且该名字在 `assets.interface.reexportedAs` 有别名时，行 MUST 改呈再导出徽章（`再导出 → <element>.<alias>`）而非裸「引用 0」——0 引用不等于无人使用，别名指到导出方（零新增取数：`reexportedAs` 随同一份 `assets.interface` 载荷到场）。
-- **依赖方向恒为入向（本变更换入参）**：依赖数 SHALL 由汇总组反查得出——取 `rollup.incoming` 的每一组（组 `target` 即声明者），**按名字同时合并组的 `apis` 与 `types` 并集**（消费侧种类决定名字落哪张清单，与目标符号在接口资产里的组别无关；同一个 op 名可能被不同关系声明进 `types`，类型名同理）。计数 SHALL 为去重后的声明者元素数（组数），MUST NOT 计关系条数。反查 MUST NOT 读 schema 里的 `$ref`：`$ref` 是接口内部的引用关系，**任何 `$ref` 都不等同于模块依赖声明**（`reexportedAs` 是展示 / 导航事实，MUST NOT 被读成依赖声明或改计入向计数）。
-- **反查 SHALL 单点**：名字 → 声明者清单的映射 SHALL 由一个零 IO 纯函数给出（`rollup.incoming` 汇总组 + 按组内 `apis` / `types` 并集摊平，零命令、确定性序 = 声明者 FQN 字典序、同名跨两张清单不串表）；组件 MUST NOT 内联第二份过滤逻辑，也 MUST NOT 让「计数」与「列清单」走两套取法。`surface-usage.ts` 不合并别名调用方、不做有效被引用不动点（`surface-items.ts` 的分组 / 排序逻辑不变）。
+- **四组 = 协议声明集的四类**：**class**（`classes`：TS `export declare class`；Rust A 形态无 class 词汇 ⇒ 空数组）/ **function**（`ops`：Rust `pub trait Ops` 方法；TS `export declare function` + `export declare const`；含协议 reexport 的 op 名）/ **type**（`types`：Rust `pub struct/enum/type`；TS `export interface/type`）/ **reexport**（`reexports`：Rust `pub use …::X;` 的 `X`；TS `export type { X } from './y.i'` 的 `X`）。组序 SHALL 为 class → function → type → reexport；某组为空则整组不渲。
+- **第一层不折叠**：分组标题带计数并直接渲染组内全部条目行；组内按依赖数倒序（同数按名字字典序）；每行 SHALL 显示名称与「引用 N」。**再导出徽章**：当 `N = 0` 且该名字在 `assets.interface.reexportedAs` 有别名时，行 MUST 改呈再导出徽章（`再导出 → <element>.<alias>`）；`reexportedAs` 无人使用时为空数组（零新增取数）。
+- **依赖方向恒为入向**：依赖数 SHALL 由 `rollup.incoming` 汇总组反查得出——按名字同时合并组的 `apis` 与 `types` 并集；计数 SHALL 为去重后的声明者元素数（组数），MUST NOT 计关系条数。反查 MUST NOT 读协议内部的 `use` 关系（那是红线 R1b 的事实侧，不等于模块依赖声明；`reexportedAs` 是展示 / 导航事实，MUST NOT 被读成依赖声明或改计入向计数）。
+- **反查 SHALL 单点**：名字 → 声明者清单的映射 SHALL 由一个零 IO 纯函数给出（`rollup.incoming` 汇总组 + 按组内 `apis` / `types` 并集摊平，零命令、确定性序 = 声明者 FQN 字典序、同名跨两张清单不串表）；组件 MUST NOT 内联第二份过滤逻辑。
 - **条目行开抽屉**：点击条目行 SHALL 打开 `StandardDrawer` 详情抽屉（标题为条目名），页签声明序固定：
-  1. **属性 / 签名**：class 显示属性（数据字段，含必填与说明）、构造器、方法、静态方法的入参 / 返回；function 显示入参（名字 / 类型 / 可选 / 说明）与返回；type 显示对象字段 / 枚举取值 / 联合分支 / 标量；reexport 显示 `$ref` 目标。schema 原文经 `read_file` 读 `api.schemaPath`。**op reexport 的 function-ref（本变更）**：`properties.<name> = { "$ref": "…<rel>…/…<叶段>.schema.json#/properties/<op>" }` 无 `x-function` ⇒ `interfaceItemDetail(schema, 'function', name)` SHALL 返回 `{ kind: 'function-ref', name, target }`（否则维持既有 `function` / `null` 三态）；面板拆 `target` 为 `filePart | '#/properties/<op>'`（op 名 = 末段），目标路径 = `dirname(schemaPath)` + `filePart` 归一，经 `useFileText` 按需读（`path = null` 零 invoke，页签激活才发一次），读到后取 `targetSchema.properties[op]['x-function']` → `functionView` 复用 `FunctionBlock` 渲签名并附一行 `透传自 <target>`；读不到 / 解析不出降级显示 `透传引用 <target>`（与 `reexport` 摘要同形，不落空白占位）；
-  2. **类型代码**：经 `read_file` 读 `api.generatedPath` 并抽出该条目对应的生成物片段；无生成物路径时提示且零读取；
-  3. **被引用**：列出声明者（短名按 `shortName` 相对本元素收窄、全 FQN 进 `title`），点击 SHALL 只触发一次聚焦切换（与左栏元素树 / 文件树的聚焦同一语义），零依赖显「无模块声明使用」。**再导出别名（本变更）**：callers 为空且 `reexportedAs` 有对应别名时 SHALL 显示 `无直接引用；经 <element>.<alias> 再导出`，导出方渲染为可点按钮（`onFocus(alias.element)` 跳元素，与依赖行同一语义、零新增 invoke）；callers 非空时别名不替换清单（只作补充）。
-- **抽屉内容按页签懒读**：schema 与生成物各自只在对应页签首次挂载时发一次 `read_file`；关闭抽屉或切换聚焦元素即卸载（聚焦元素变化以 `key` 重置抽屉状态）。
-- **四态早退，判据全部读现成字段**：① 取数中且载荷未回 → 「读取中」；② 取数失败 → 行内错误原文（失败只落本分段，MUST NOT 波及画布与左栏）；③ `present === false` → 一行 `abstract`；④ `present` 为真但四组全空 → 一行 `abstract`。③ 与 ④ MUST NOT 分支成不同渲染（「不可解析」与「留白」在载荷里**同形**：四数组皆空、`present` 皆真，唯一区分手段是 `abstract` 的文案，判别已由后端给出，本能力 MUST NOT 新增字面量判据）。
-- **不按 `api.status` 分叉**：`api = none` 而 `<叶段>.schema.json` 在盘属越界态，分段 SHALL 照渲、照报事实（与 `desktop-archi-contract-panel`「元素信息面板契约段」的「不按 `api.status` 分叉」同一口径）。
-- **范围边界（MUST NOT）**：分段面板自身 MUST NOT 呈现行内判据红字或任何漂移标记（漂移归 `apiFindings` 与元素面板 / 契约视图）；MUST NOT 出「入口」第 5 组（`resolvedEntry` 不在本分段呈现）；面板本件 MUST NOT 直接 invoke（读文件只在抽屉各页签内）；MUST NOT 引入 `useEffect` / 定时器。
-- **测试挂钩 SHALL 用 data-testid**（MUST NOT 以样式类名作查询挂钩）：根 `archi-api-panel`；摘要 `archi-api-summary` 与形状徽章 `archi-api-shape`；组 `archi-api-group`（带 `data-group` 四值 `classes` / `ops` / `types` / `reexports`）与标题 `archi-api-group-trigger`；条目行 `archi-api-name`（带 `data-name` / `data-kind`）与依赖徽章 `archi-api-deps`（再导出徽章另用 `archi-api-reexport-badge`）；抽屉 `archi-api-drawer`（页签面板 `archi-api-drawer-attributes` / `archi-api-drawer-snippet` / `archi-api-drawer-deps`）；片段代码 `archi-api-drawer-code`；依赖行 `archi-api-dependency`；早退面 `archi-api-loading` / `archi-api-error` / `archi-api-empty`（后两个空态共用一个 testid——它们渲染结构一致）。
+  1. **类型代码**：经 `read_file` 读 `api.apiPath`（协议文件）并抽出该条目对应的**类型代码 + 注释片段**——Rust op 在 `pub trait Ops { … }` 块内找 `fn <name>(` 那一行并连同其 `///` 注释块、type/class 找 `pub struct|enum|type <name>`、reexport 找 `pub use …::<name>;`；TS op 找 `export declare function <name>` / `export declare const <name>`、class 找 `export declare class <name>`、type 找 `export interface|type <name>`、reexport 找 `export type { … <name> … } from '…'`；无 `apiPath` 时提示且零读取；
+  2. **被引用**：逐字沿用（声明者清单 / 再导出别名 / 点击聚焦）。
+- **抽屉内容按页签懒读**：协议原文只在「类型代码」页签首次挂载时发一次 `read_file`；关闭抽屉或切换聚焦元素即卸载。
+- **四态早退，判据全部读现成字段**：逐字沿用（① 读取中；② 取数失败行内错误；③ `present === false` → 一行 `abstract`；④ `present` 为真但四组全空 → 一行 `abstract`；`abstract` 的措辞改协议版：「协议未写（i 文件不在盘）」「协议留白」「协议不可解析」三句结构不变）。
+- **摘要层（`SummaryLayer`）随 `categories` 退役**：`ArchiInterfaceAsset.categories` 已删（schema 形状词汇没了），摘要不再渲形状徽章（`data-testid="archi-api-shape"` 零命中）；`data-testid="archi-api-summary"` 保留并改为「四组计数摘要」。
+- **不按 `api.status` 分叉**：`api.status` 字段已随 `ApiStatus` 枚举退役——分段不再有可读的 status；越界态（`api = "none"` 而协议文件在盘）由契约判据面报 `apiUnexpected`，分段照渲四数组、不重复判定、不显示红字。
+- **范围边界（MUST NOT）**：逐字沿用（无判据红字 / 无入口组 / 面板本件零 invoke / 零 `useEffect`）。
+- **测试挂钩**：根 `archi-api-panel`；摘要 `archi-api-summary`；组 `archi-api-group` 与标题 `archi-api-group-trigger`；条目行 `archi-api-name` 与依赖徽章 `archi-api-deps`（再导出徽章 `archi-api-reexport-badge`）；抽屉 `archi-api-drawer`（页签面板 `archi-api-drawer-snippet` / `archi-api-drawer-deps`——**`archi-api-drawer-attributes` 随「属性 / 签名」页签退役**）；片段代码 `archi-api-drawer-code`；依赖行 `archi-api-dependency`；早退面 `archi-api-loading` / `archi-api-error` / `archi-api-empty`。
 
 #### Scenario: 摘要常显、四组按计数呈现
 
-- **WHEN** 聚焦一个 schema 在盘、`classes` 有 1 项、`ops` 有 3 项、`types` 有 5 项、`reexports` 有 2 项的元素并切到「公共面」
-- **THEN** 摘要呈每个 `categories` 形状一枚计数徽章；四组标题呈「class (1)」「function (3)」「type (5)」「reexport (2)」；组内条目行首屏直接可见（第一层不折叠）
+- **WHEN** 聚焦一个协议在盘、`classes` 有 1 项、`ops` 有 3 项、`types` 有 5 项、`reexports` 有 2 项的元素并切到「公共面」
+- **THEN** 摘要呈四组计数（`class 1 / function 3 / type 5 / reexport 2`）；四组标题呈「class (1)」「function (3)」「type (5)」「reexport (2)」；组内条目行首屏直接可见；`archi-api-shape` 零命中（`categories` 已删）
 
 #### Scenario: 组内按依赖数倒序、条目带依赖数
 
 - **WHEN** 操作组含 `a` / `b` / `c`，模型关系对 `c` 有两名声明者、对 `a` 与 `b` 各一名
 - **THEN** 操作组内行序为 `c` → `a` → `b`（同数按名字字典序）；每行显示「引用 N」，N = 去重后的声明者元素数；零引用显「引用 0」
 
-#### Scenario: 点击条目开抽屉三页签
+#### Scenario: 点击条目开抽屉两页签且类型代码读协议
 
 - **WHEN** 点击某个 function 条目行
-- **THEN** 打开抽屉（标题为条目名），页签依次为「属性 / 签名」「类型代码」「被引用」；属性页签显示该函数的入参（名字 / 类型 / 可选）与返回类型；切到「类型代码」才发起生成物 `read_file` 并显示该条目的生成物片段
+- **THEN** 打开抽屉（标题为条目名），页签依次为「类型代码」「被引用」（无「属性 / 签名」页签）；切到「类型代码」才发起 `read_file`（读 `api.apiPath`）并显示该条目的协议片段与注释；`desc` / `x-function` 类 schema 词汇零命中
 
 #### Scenario: 入向反查按清单分表合并
 
 - **WHEN** 模型里有一条 `App.Core → 本元素` 的关系声明 `apis = ["load"]`、一条 `App.Infra → 本元素` 的关系声明 `types = ["Session", "AgentInput"]`，而本元素的 function 含 `load`、type 含 `Session`、reexport 含 `AgentInput`
-- **THEN** `load` 的依赖数为 1 且被引用清单为 `App.Core`；`Session` 的依赖数为 1 且清单为 `App.Infra`；`AgentInput` 的依赖数为 1 且清单为 `App.Infra`（名字跨两张清单合并查找；输入为 `rollup.incoming` 的汇总组，组 `target` 即声明者）
+- **THEN** `load` 的依赖数为 1 且被引用清单为 `App.Core`；`Session` 的依赖数为 1 且清单为 `App.Infra`；`AgentInput` 的依赖数为 1 且清单为 `App.Infra`
 
 #### Scenario: 同一个名字被多个元素声明时按元素去重
 
 - **WHEN** 三个元素各自声明使用了同一个名字
-- **THEN** 该名字的依赖数为 3，抽屉被引用清单恰 3 条、互不重复；同一元素重复写同名不产生第二条
+- **THEN** 该名字的依赖数为 3，抽屉被引用清单恰 3 条、互不重复
 
 #### Scenario: 零依赖的名字行
 
@@ -296,42 +289,32 @@ apis 非空          实线
 #### Scenario: 依赖行切聚焦且零取数
 
 - **WHEN** 打开抽屉被引用页签并点击其中一个模块行
-- **THEN** 聚焦切换到该模块 FQN（右栏面板与左栏树同步换面）；模块行文本为相对本元素收窄的短名、`title` 为全 FQN；点击前后 `archi_module` / `archi_graph` 的调用计数均不变（`archi_relation` 命令已退役、零命中）
+- **THEN** 聚焦切换到该模块 FQN；点击前后 `archi_module` / `archi_graph` 的调用计数均不变
 
-#### Scenario: schema 不在盘与四组全空都只渲一行判读
+#### Scenario: 协议不在盘与四组全空都只渲一行判读
 
-- **WHEN** 分别聚焦一个 schema 不在盘的元素、与一个 schema 在盘但四组全空（留白 / 不可解析）的元素
-- **THEN** 两次都只渲 `abstract` 一行（前者「接口未写…」、后者「接口面留白…」或「接口文件不可解析…」原文），零组、零徽章、零条目行；两态的渲染结构完全一致
+- **WHEN** 分别聚焦一个协议不在盘的元素、与一个协议在盘但四组全空的元素
+- **THEN** 两次都只渲 `abstract` 一行（前者「协议未写…」、后者「协议留白…」或「协议不可解析…」原文），零组、零徽章、零条目行
 
 #### Scenario: 取数中与取数失败早退
 
 - **WHEN** 载荷尚未回数（取数中）与载荷取数失败两种情形
-- **THEN** 前者只渲「读取中」，后者只渲行内错误原文；两种情形都零组；取数失败不空白画布、不影响左栏三视图与 `CardHeader` 元素信息面板
+- **THEN** 前者只渲「读取中」，后者只渲行内错误原文；两种情形都零组；取数失败不空白画布
 
 #### Scenario: 越界态照报事实
 
-- **WHEN** 聚焦一个 `api = none` 但 `<叶段>.schema.json` 在盘的元素
-- **THEN** 分段照渲摘要与四组（不因 `api.status = none` 而渲「无接口面」也不整段隐藏）；越界本身由契约判据面报（`apiUnexpected`），分段不重复判定、不显示红字
+- **WHEN** 聚焦一个 `api = "none"` 但协议地址上 i 文件在盘的元素
+- **THEN** 分段照渲四组（不隐藏、不显示红字）；越界本身由 `apiUnexpected` 报，分段不重复判定
 
 #### Scenario: 范围边界（不渲红字 / 无入口组）
 
 - **WHEN** 审查「公共面」分段在任一元素上的渲染产物与源码
 - **THEN** 分段面板无判据红字与漂移标记（零 `apiFindings` 读取）；组恰四组、无「入口」组；面板本件零 `commands.*` 调用、零 `useEffect`、零 `setInterval`
 
-#### Scenario: op reexport 条目进 function 组且零引用时呈再导出徽章
+#### Scenario: 再导出徽章与别名跳转
 
-- **WHEN** 某元素（如 `Backend.Core.Orchestration.Ask`）的 `assets.interface.ops` 含 `ask_validate`（本地无关系声明者）且 `reexportedAs` 含 `{ name: "validate", element: "Backend.Core.Orchestration", alias: "ask_validate" }`
-- **THEN** `ask_validate` 以 function 组条目行呈现（`data-kind` 为 function）；行「被引用」列呈再导出徽章 `再导出 → Backend.Core.Orchestration.ask_validate`，MUST NOT 裸显「引用 0」；`reexportedAs` 不进入向计数（数仍 0，不因别名抬数）
-
-#### Scenario: 抽屉被引用页签的别名可点跳转
-
-- **WHEN** 打开 `validate` 条目（callers 为空、`reexportedAs` 命中）的「被引用」页签并点击导出方按钮
-- **THEN** 页签呈 `无直接引用；经 Backend.Core.Orchestration.ask_validate 再导出`；点击触发一次聚焦切换到 `Backend.Core.Orchestration`（与依赖行同一语义）；点击前后 `archi_module` / `archi_graph` 调用计数不变（`archi_relation` 命令已退役、零命中）
-
-#### Scenario: function-ref 顺 $ref 读子 schema 显签名
-
-- **WHEN** 点击一个 `properties.<name> = { "$ref": "…/Orchestration/Ask.schema.json#/properties/validate" }` 的条目，且目标 schema 在盘、`properties.validate` 带 `x-function`；再构造目标不在盘 / `x-function` 缺席的一例
-- **THEN** 第一例属性 / 签名页签呈目标 op 的入参 / 返回（`FunctionBlock`，与子 op 的 `x-function` 逐项一致）并附一行 `透传自 <target>`；第二例降级显示 `透传引用 <target>`（不空白、不崩溃）；两例的读盘都只在页签激活时经 `useFileText` 发一次，`path = null` 时零 invoke
+- **WHEN** 某元素 `assets.interface.ops` 含 `ask_validate`（无关系声明者）且 `reexportedAs` 含 `{ name: "validate", element: "Backend.Core.Orchestration", alias: "ask_validate" }`；打开其抽屉「被引用」页签并点击导出方按钮
+- **THEN** 行呈再导出徽章 `再导出 → Backend.Core.Orchestration.ask_validate`（MUST NOT 裸显「引用 0」），不进入向计数；页签呈 `无直接引用；经 Backend.Core.Orchestration.ask_validate 再导出`；点击触发一次聚焦切换；`archi_module` / `archi_graph` 调用计数不变
 
 ### Requirement: 画布数据面：子树切片与汇总组
 
@@ -667,3 +650,18 @@ apis 非空          实线
 | `src/views/architecture/components/architecture-panel.tsx`（`Desktop.Views.Architecture`） | 薄壳取数分发 | `exemptKinds` 聚合与透传零改动（仅注释随「警告」分段更新）；零新增 invoke |
 | `src/views/architecture/components/model-info.test.tsx` | 面板语料 | 删除入口文档段 / 豁免段 / 契约段三组用例与 `exemptKinds` 类型面用例；新增「只呈概览，不再渲契约判据 / 入口文档 / 豁免」否定断言与零 `read_file` 断言；零新增 invoke 源码自证保留 |
 | `src/views/architecture/components/architecture-panel.test.tsx` | 右栏/面板语料 | `apiFindings` 下传用例改点到「警告」分段断言（零判据零 Alert / `App.Auth` 只列本元素判据）；豁免行使例改点「警告」分段断言 `Alert` 标题 `→ App 临时屏蔽（undeclaredDependency）` 与 `reason`；分段名断言扩为 `['文档', '公共面', '关系图', '警告']`；`awaitModuleDetail` 由 `archi-contract-drawer-empty` 改等 `archi_module` 两次调用；源码锚增 `TabsTrigger value="warnings"` 声明序 |
+
+### 模块增量：schema.json 退役与原生协议（retire-schema-json-for-native-protocol）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|---|---|---|
+| `packages/desktop/src/views/architecture/components/dashboard/api-panel.tsx` | 公共面面板 | props `schemaPath` / `generatedPath` → 单个 `apiPath`；`SummaryLayer` 删（`categories` 已删）、摘要改四组计数；四组计数与行序不变 |
+| `packages/desktop/src/views/architecture/components/dashboard/api-item-drawer.tsx` | 条目抽屉 | 删「属性 / 签名」页签（`interface-detail` / `functionView` / `function-ref` 支全退）；「类型代码」改读 `apiPath`（协议文件）并抽类型代码 + 注释片段；「被引用」逐字沿用 |
+| `packages/desktop/src/views/architecture/lib/interface-snippet.ts` + test | 片段抽取 | `declarationPatterns` 按 native 重写（Rust op 在 `pub trait Ops` 块内；TS `export declare`；`functionAlias` / `candidateNames` 的旧伴生名退役）；`interface-detail.ts` + test 整件删除 |
+| `packages/desktop/src/views/architecture/lib/surface-items.ts` + test | 分组与排序 | 仍读四数组（来源换协议声明集）；`categories` 随删 |
+| `packages/desktop/src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏文档分段 | `docFilesOf`：`schemaPath` → `apiPath`、`generatedPath` 分支删（两路径：`contractPath` / `apiPath`）；`api.status` 零读取 |
+| `packages/desktop/src/views/architecture/components/dashboard/model-info.tsx` | 警告分段 | `apiFindings` 过滤与 `Alert` 渲染不变；`ExemptSection` 不变；判据十二值词面不改前端常量 |
+| `packages/desktop/src/views/architecture/hooks/use-archi-module.ts` | 载荷 | `ArchiModuleDetail.api` 两字段（`contractPath` / `apiPath`）；`ArchiElement.api` 三态字符串消费面零 `status` 读取 |
+| `desktop-archi-contract-panel` / `desktop-ipc-type-bindings` | 上游面（同批引） | 接口资产四数组来源换协议声明集；`categories` 删、`reexportedAs` 换源或删；`apiPath` 出线 |

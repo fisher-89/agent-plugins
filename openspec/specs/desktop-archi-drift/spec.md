@@ -296,44 +296,40 @@
 
 ```jsonc
 {
-  "version": 5,                        // suppressed 条目字段面增删 ⇒ 版本递增
+  "version": 5,
   "timestamp": "2026-12-01T08:31:12Z",
   "root": "/abs/path",
-  "change": "archi-model-path-entry",   // 无 change 上下文（命令面）时为 null
-  "modelHash": "sha256:…",             // graph/model/*.toml 聚合哈希
+  "change": "archi-model-path-entry",
+  "modelHash": "sha256:…",
 
   "model": {
-    "elements": 54, "relations": 127,
-    "structuralErrors": [ … ],        // 读存量模型遇错也照录（含 entryOutsidePath / duplicatePath）
+    "elements": 64, "relations": 182,
+    "structuralErrors": [ … ],        // 读存量模型遇错也照录（含 outsidePath / duplicatePath）
     "warnings": [ … ]                 // pathNotFound / noPath / apiWithoutPath
   },
   "scan": { "scannedFiles": 432, "excluded": [ … ], "unmatchedFiles": [ … ],
             "matched": [ … ], "unresolved": [ … ] },
-  "errors":   [ { "kind": "unfulfilledDeclaration", "from": …, "to": …,
-                  "occurrences": [ … ] } ],   // P1（结构诊断）与 P3 的 Err 档
-  "warnings": [ { "kind": "undeclaredDependency", … } ],     // P2 / P4 / 判不了 / noPath / 两条范围判据
-  "suppressed": [ { "kind": "undeclaredDependency", "element": null,
-                    "from": …, "to": …, "reason": … } ],     // 被抑制的检查项（锚点恰一种形态）
-  "apiFindings": [ { "kind": "schemaMissing", "category": "schema", "element": …,
+  "errors":   [ { "kind": "unfulfilledDeclaration", … } ],
+  "warnings": [ { "kind": "undeclaredDependency", … } ],
+  "suppressed": [ { "kind": …, "element": null, "from": …, "to": …, "reason": … } ],
+  "apiFindings": [ { "kind": "apiMissing", "category": "api", "element": …,
                      "target": null, "message": …, "occurrences": [ … ] } ],
-  "status": "warnings"                 // clean | errors | warnings | noChanges | skipped
+  "status": "warnings"
 }
 ```
 
-- **`status` 五值封闭**：`clean`（有扫描、`errors` / `warnings` / `apiFindings` 全空）、`errors`（`errors[]` 非空 **或** 结构错 **或** `apiFindings` 含 `error` 档）、`warnings`（零 `errors`，且 `warnings[]` 非空 **或** `apiFindings` 非空且无 `error` 档）、`noChanges`（无文件可判）、`skipped`（无模型）。`skipped` 与 `noChanges` MUST NOT 被呈现或消费为「通过」。
-- **推导序不变**：`skipped` → `errors` → `noChanges` → `warnings` → `clean`；按此序 `status == errors ⟺ passed == false` SHALL 恒成立。
-- **`passed` 判据**：`errors` 空 ∧ `model.structuralErrors` 空 ∧ `error` 档 `apiFindings` 空（三合取形状不变）。`warn` 档的任何条目 MUST NOT 影响 `passed`；两条范围判据（`siblingOverlap` / `ancestorContainment`）恒 `warn`、永不进 `passed`。被配置按检查项抑制的条目在 `derive_status` 之前已移出桶 ⇒ 不进 `passed` / `status`。
-- **`occurrences` 聚合**：同元素对的全部命中点聚合在一条记录内（按 `(from, to)` 聚合，逐条带 `file` / `line` / `specifier` / `typeOnly`），不按行铺开。**无元素对的条目**，其聚合粒度按判据自身的事实单位：`noPath` 按元素、`pathNotFound` 按单条 `path`、`siblingOverlap` / `ancestorContainment` 按**元素对**（每条带双方 FQN 与两条范围）——MUST NOT 退化成按文件铺开。原 `ambiguousOwner` 的「按候选集聚合」口径随该 kind 退役，MUST NOT 保留空壳。
-- **`suppressed` 必留痕**：豁免不等于不存在——保留被抑制条目（`kind` + 锚点 + 理由），豁免了哪种检查才可审计。`suppressed[]` 条目字段面 = `kind` / `element` / `from` / `to` / `reason`（五键恒在场）：锚点恰一种形态——单元素条目 `element` 有值、`from` / `to` 为 null；元素对条目 `from` / `to` 有值、`element` 为 null；`via` / `file` / `line` 与 `ArchiSuppressVia` 枚举已随内联豁免下线退役。
-- **`modelHash`**：`graph/model/*.toml` 聚合哈希（文件名 + 字节累加，不含父目录），取数面与用途**沿用基线**；本批**零模型字节改动**（零元素、零边、零 `kind` / `entry` / `path` 改动）⇒ 未改模型时两次运行的 `modelHash` 相同，MUST NOT 把「随本批必变」写成验收口径。
-- **词汇封闭且单点**：报告自带**三组**封闭词汇——`status`（五值）、漂移条目 `kind`（**十值**：`undeclaredDependency` / `undeclaredApi` / `pathNotFound` / `noPath` / `unfulfilledDeclaration` / `unusedDeclaration` / `siblingOverlap` / `ancestorContainment` / **`apiWithoutPath`** / **`globImport`**；`ALL` 十值，四类新值与既有值序逐位不变、`ambiguousOwner` 净删除）、契约判据 `kind`（`ArchiApiFindingKind` **十一值**）。报告词汇 MUST NOT 复用既有 DTO 词汇：`DiagnosticKind`（结构诊断十一类）与 `EdgeMark` / `NodeMark`（画布标记）语义面各不相同。`checks` 的 21 值词表 = 上述两组之并（由两组 `ALL` 拼出），本身不是第四组词汇。
-- **`version`**：报告结构版本号 SHALL 走显式兼容说明（`1` 无 `apiFindings`；`2` 有该字段但 `status` 不读它；`3` 纳管口径进 `status`；`4` 移除 `observations` 并将 `ArchiObservationKind` 并入漂移词汇组；**`5` `suppressed` 条目重做：+`kind` / +`element`（可选锚点）/ −`via` / −`file` / −`line`，`ArchiSuppressVia` 退役**）。消费方只读本次调用返回的报告；历史版本报告按目录自然淘汰，MUST NOT 回放、MUST NOT 补默认值。**绑定面后果**：`ArchiDriftSuppressedEntry` 派生 `specta::Type` 且经报告出线 ⇒ `bindings.ts` / `bindings.zod.ts` 的该结构与 `ArchiSuppressVia` 随动（生成物经 `bindings:export`、MUST NOT 手编）；`ArchiDriftKind` 十值与 `ArchiApiFindingKind` 十一值逐字不变，零新增 DTO 类型、零新增命令。
-- **处置层是进程内派生态，不进报告**：`FixScope`（**九值**：`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / `schema` / `doc`——枚举本身零增删，删的是映射行）类型本体 SHALL 由契约 `$defs.FixScope` 生成、`FixTarget`（二值）仍手写落 `drift/report.rs`；`drift/report.rs` 只再导出 `FixScope` 并补进程内面（`ALL` / `as_str` / `layer`）——两者**零绑定、零报告 JSON 键、不进任何报告字段**（`FixScope` 的生成枚举虽带 wire 面派生，不出现在任何 IPC 命令签名 / DTO 字段 ⇒ 绑定产物零出现）。派生 SHALL 走两张薄壳 `drift_fix_scope(ArchiDriftKind)`（**十行**：`siblingOverlap` / `ancestorContainment` / `apiWithoutPath` 归 `Path`，`globImport` 归 `Relation`）与 `api_fix_scope(ArchiApiFindingKind)`（十一行），两薄壳 SHALL 是契约 `properties` 声明的 op（关系名单的名字面）。**本枚举 MUST NOT 表达相位**。
-- **`scan` 三面按条目级账目验收**（逐字沿用）：`scan.scannedFiles` / `scan.unmatchedFiles[]` / `scan.excluded[]` 是事实面的直接投影；归属面（含 `.i` 生成物的 entry-keyed 归属）**沿用基线口径**、本批零改动 ⇒ 本批若断「判定面零变化」，仍 SHALL 按**条目级账目**（三面逐条对拍）给出，MUST NOT 用计数相等充当证据。
+- **`status` 五值封闭 / 推导序不变 / `passed` 三合取**：逐字沿用（`errors` 档成员随判据词表换面，见 `desktop-archi-api-check`）。
+- **`occurrences` 聚合**：逐字沿用。
+- **`suppressed` 必留痕**：五键与两种锚点形态逐字沿用。
+- **`modelHash`**：`graph/model/*.toml` 聚合哈希，逐字沿用（协议文件与文档不在模型收面内）。
+- **词汇封闭且单点**：报告自带**三组**封闭词汇——`status`（五值）、漂移条目 `kind`（**十值**，含 `apiWithoutPath` / `globImport`）、契约判据 `kind`（`ArchiApiFindingKind` **十二值**：`apiUnfulfilled` / `apiMissing`（新占位）等，见 `desktop-archi-api-check`）。`checks` 的 **22 值**词表 = 上述两组之并（由两组 `ALL` 拼出）。`DiagnosticKind`（结构诊断 **11 类**，含 `outsidePath`）与 `EdgeMark` / `NodeMark` 语义面各不相同。
+- **`version`**：`5`（`suppressed` 条目重做后）；本变更**不改报告字段面**（词表换代不改结构），`version` 不递增；`ArchiSuppressVia` 零命中。
+- **处置层是进程内派生态，不进报告**：`FixScope`（**九值**，本变更把 `Schema` 改名 **`Api`**——线词 `schema` → `api`，值序与层归属不变：`elementExists` / `kind` / `hierarchy` / `relation` / `relationApis` / `path` / `entry` / **`api`** / `doc`）；`FixTarget`（二值）手写；`drift_fix_scope(ArchiDriftKind)` 十行（`apiWithoutPath` → `Path`、`globImport` → `Relation`）；**`api_fix_scope(ArchiApiFindingKind)` 十二行**——`apiUnfulfilled` / `apiUndeclared` / `apiUnexpected` / `apiShadowing` / 新 `apiMissing` / `protocolUnlinked` / `protocolForeignDep` 归 `Api`；`apiRelationMismatch` 与 `protocolUndeclaredDep` 归 `RelationApis`；`docMissing` 归 `Doc`；`apiEntryMissing` / `apiNestedCrossCrate` 归 `Entry` / `Kind`（按既有分类）；**`Api` 这一名即旧 `Schema` 位**。两薄壳 SHALL 是契约 `properties` 声明的 op（关系名单的名字面）。**本枚举 MUST NOT 表达相位**。
+- **`scan` 三面按条目级账目验收**：逐字沿用（本变更后 `scan` 多读 `.i.*` 的依赖事实与归属，条目级账目随之重录）。
 
 #### Scenario: 五值可辨
 
-- **WHEN** 分别以「零模型」「有模型但零可判文件」「零读数组件」「仅 warn 档违例」「存在 P3 / P1 的 error 档违例」构造五次检查
+- **WHEN** 分别以「零模型」「有模型但零可判文件」「零读数组件」「仅 warn 档违例」「存在 P1 / P3 的 error 档违例」构造五次检查
 - **THEN** `status` 依次为 `skipped` / `noChanges` / `clean` / `warnings` / `errors`；`skipped` 与 `noChanges` 的报告 `errors` 均为空且不带任何「通过」语义字段
 
 #### Scenario: 报告词汇与 DTO 词汇互不混用
@@ -341,15 +337,15 @@
 - **WHEN** 审查报告 `kind` 词汇与 `desktop-archi-model` 的 `DiagnosticKind` / `EdgeMark` / `NodeMark`
 - **THEN** 各词汇组各自单点定义、互不复用；报告结构模块为 `status`、漂移条目与契约判据各持一份 `ALL` 常量；`ambiguousOwner` 在漂移组零命中（**十值**）
 
-#### Scenario: suppressed 新形状与 version 5
+#### Scenario: suppressed 五键与 version 5
 
 - **WHEN** 审阅一份含配置抑制条目的报告 JSON 与 `REPORT_VERSION`
-- **THEN** `version = 5`；`suppressed[]` 条目键集恰为 `kind` / `element` / `from` / `to` / `reason`（五键恒在场，另一种锚点形态字段为 null）；零 `via` / `file` / `line` 键；`ArchiSuppressVia` 在 crate / bindings / 前端三处零命中
+- **THEN** `version = 5`；`suppressed[]` 条目键集恰为 `kind` / `element` / `from` / `to` / `reason`；零 `via` / `file` / `line` 键；`ArchiSuppressVia` 零命中
 
-#### Scenario: 处置层零线面
+#### Scenario: FixScope 改名与映射随动
 
-- **WHEN** 审查 `drift/report.rs` 的 `FixScope` / `FixTarget` 与报告 JSON
-- **THEN** `FixScope` 类型本体为契约 `$defs.FixScope` 的生成枚举（`drift/report.rs` 只再导出并补 `ALL` / `as_str` / `layer`，零手写 `pub enum`）、`FixTarget` 手写且派生面恰五项；两者在 `src/types/generated/**` 与绑定注册表零命中、在任何报告 JSON 里零键；`FixTarget::ALL` 恰二值并与 `as_str` 双向对拍；`drift_fix_scope` 的十行与 `ArchiDriftKind::ALL` 十值逐值相等（新增 kind 未补映射即编译期红；`globImport` → `Relation`）
+- **WHEN** 审查 `FixScope` 的 `ALL` / `as_str` / `layer` 与 `api_fix_scope` 的十二行
+- **THEN** `FixScope` 九值含 `Api`、`Schema` 零命中（`as_str` 线词 `api`）；`layer()` 的拓扑 / 登记分组不变（`Api` 属登记层）；`api_fix_scope` 与 `ArchiApiFindingKind::ALL` 十二值逐值相等（新增 kind 未补映射即编译期红）；`protocolUnlinked` / `protocolForeignDep` → `Api`、`protocolUndeclaredDep` → `RelationApis`；`FixScope` / `FixTarget` 在两份绑定产物与报告 JSON 里零键
 
 #### Scenario: modelHash 随模型变化
 
@@ -358,7 +354,7 @@
 
 #### Scenario: apiFindings 并列而不混装
 
-- **WHEN** 报告同时含 1 条 `warnings` 与 38 条 `apiFindings`（全部 `docMissing`，且这些元素均无派生文档）
+- **WHEN** 报告同时含 1 条 `warnings` 与 38 条 `apiFindings`（全部 `docMissing`）
 - **THEN** `warnings` 仍只 1 条、`status = warnings`、`passed` 不受这 38 条影响；两类条目不互相出现
 
 #### Scenario: 依赖 API 面不新增报告字段
@@ -366,81 +362,74 @@
 - **WHEN** 审查含 `undeclaredApi` 与 `unusedDeclaration` 的报告 JSON
 - **THEN** `errors[]` / `warnings[]` 的条目键集与不含二者时逐字相同（`kind` / `from` / `to` / `message` / `occurrences`）；多出的名字只出现在 `message` 内；`version` 为 5
 
-#### Scenario: schema 在案的判据按档位抬 status
-
-- **WHEN** 报告 `errors` 为空、`warnings` 为空，`apiFindings` 含一条属于「schema 在案、元素有代码」元素的 `apiMissing`（`error` 档）
-- **THEN** `status = errors`、`passed = false`；而同元素只含一条 `apiEntryMissing`（`warn` 档）时 `status = warnings`、`passed = true`
-
 #### Scenario: 观察项字段离场
 
 - **WHEN** 审阅任一 `version = 5` 报告的键集
 - **THEN** 零 `observations` 键；`errors[]` 的 `kind` 取值面含 `unfulfilledDeclaration` / `unusedDeclaration`；`ArchiObservationKind` 在 crate、bindings、前端三处零命中；`ArchiDriftKind::ALL` 长度恰 **10**
-
-#### Scenario: 两份资产的读书与状态词的互动
-
-- **WHEN** 报告含 35 条 `docMissing` + 33 条 `schemaMissing`、零 `errors`、零结构错
-- **THEN** `status = warnings`、`passed = true`；把其中任一元素补全两份资产后两条各减一，`status` 仍 `warnings`
 
 #### Scenario: 词汇面扩一值带动绑定恰一值
 
 - **WHEN** 执行 `bindings:export` 并比对 `bindings.ts` / `bindings.zod.ts` 与前端断言
 - **THEN** `ArchiDriftKind` 的 union 与 `ArchiDriftKindSchema` 恰为十值：`"apiWithoutPath"` 与 `"globImport"` 追加在两条范围判据之后（前八值序逐字不变）；`ArchiDriftSuppressedEntry` 的绑定形态为 `kind` / `element?` / `from?` / `to?` / `reason` 且 `ArchiSuppressVia` 消失；`src/lib/ipc.test.ts` 的 `ARCHI_DRIFT_KINDS` 与「十值」断言同批随动；`bindings.zod.check.ts` 与命令清单零 diff、零新增 DTO 类型、`PairFacts` / `EdgeReport` 零绑定键（工具线面不进 IPC）；生成物 MUST NOT 手编
 
+#### Scenario: 词表换代与 checks 长度
+
+- **WHEN** 审查报告的 `kind` 词汇面与 `checks` 词表
+- **THEN** 漂移组十值、契约组**十二值**、`checks` 由两组 `ALL` 拼出为 **22 值**；`apiConstructorDeclared` / `apiRefMissing` / `schemaMissing` 三词在报告与语料内零命中；`apiUnfulfilled` / 新 `apiMissing` / 三协议判据逐名在场
+
+#### Scenario: outsidePath 无痕换代
+
+- **WHEN** 审阅一份含结构诊断的报告 JSON 与 `DiagnosticKind::ALL`
+- **THEN** 结构诊断条目 `kind = "outsidePath"`（含 `path` / `entry` / `api` 三字段越界，message 点名字段）；`entryOutsidePath` 在 crate / bindings / 前端三处零命中；`DiagnosticKind::ALL` 长度仍 11
+
+#### Scenario: 报告 version 不随词表换代
+
+- **WHEN** 对照改动前后的报告 JSON 键集
+- **THEN** 键集逐字相同（`apiFindings` 的 `kind` / `category` 取值面随 12 值词表换代）；`version` 仍为 5；`modelHash` 随模型字节变化
+
 ### Requirement: 无 `path` 的声明接口面诊断（`apiWithoutPath`）
 
-`archi::drift` 的模型诊断段 SHALL 新增一类条目 `apiWithoutPath`，与 `noPath` 并列产出于 `model.warnings[]`：
+`archi::drift` 的模型诊断段 SHALL 产出 `apiWithoutPath`，与 `noPath` 并列落于 `model.warnings[]`：
 
-- **判据恰两条**：`element.api == Declared` **且** `element.path.is_empty()`。MUST NOT 引入第三条判据（不判 `kind`、不判 schema 是否在盘作门槛——`message` 里点名 schema 路径的盘面事实即可）。
-- **对所有 `kind` 一致产出**：`package` / `module` 的该组合此前只有 `noPath`（只说「缺 `path`」，没说「接口面无人验」），`composite` 的该组合此前**零告警**——新条目 MUST NOT 被 `noPath` 的 kind 分档继承。
+- **判据恰两条（本变更换锚）**：**元素有协议地址**（`api` 显式路径 **或** `api` 省略且 `entry` 可派生出默认协议地址）**且** `element.path.is_empty()`。MUST NOT 引入第三条判据（不判 `kind`、不判 i 文件是否在盘作门槛——`message` 里点名协议地址的盘面事实即可）；`api = "none"` 与派生不出的元素（无 `entry` / `entry = "none"`）MUST NOT 触发本值。
+- **对所有 `kind` 一致产出**：`package` / `module` 的该组合此前只有 `noPath`，`composite` 的该组合此前零告警——新条目 MUST NOT 被 `noPath` 的 kind 分档继承。
 - **落点与档位**：条目 SHALL 落在 `model.warnings[]`（`drift/mod.rs` 的 `model_warnings` 构造段），档位恒 `warn`——MUST NOT 进 `errors[]`、MUST NOT 进 `apiFindings[]`、MUST NOT 影响 `passed` 与 `status`（`passed` 的三合取形状逐字不变）。
-- **`occurrences` 粒度按元素**：恰一条——`file` 为该元素的 schema 派生落点（`api::paths::schema_rel`），`line = 0`（该判据无具体行可指）。`noPath` 的 `occurrences` 为空数组（无命中点），两者的聚合粒度都停在元素级、MUST NOT 铺开到逐行。
-- **`message` 三要素**：① 点名元素 FQN 与 `kind`；② 说明「接口面不在任何判据射程」（`load_contracts` / `check` / `render` 都以 `path` 非空为前提）；③ 说明「`schema` 在盘但从未被读取」（带该元素的 schema 派生路径）。
-- **报告 `version` 零递增**：`model.warnings` 是既有字段，新增的是**条目类别**而非字段面 ⇒ `version` 仍为 `4`；消费方对未知 `kind` 沿用开放词表纪律。
+- **`occurrences` 粒度按元素**：恰一条——`file` 为该元素的**协议地址**（`api::paths::api_rel`，显式 `api` 或派生）；`line = 0`。`noPath` 的 `occurrences` 为空数组，两者都停在元素级、MUST NOT 铺开到逐行。
+- **`message` 三要素**：① 点名元素 FQN 与 `kind`；② 说明「协议面不在任何判据射程」（对账 / 收录集都以 `path` 非空为前提）；③ 说明「协议文件在盘也从未被读取」（带该元素的协议地址）。**措辞按协议口径**（旧「接口面 / `schema` / `.schema.json`」零命中）。
+- **报告 `version` 零递增**：`model.warnings` 是既有字段，新增的是**条目类别**而非字段面；消费方对未知 `kind` 沿用开放词表纪律。
 - **工具面出口**：该条目随 `archi_check` 的 `modelWarnings[]` 原样出线（含 `kind` / `from` / `message` / `occurrences`）——工具面 MUST NOT 为它单开字段或计数位。
 
 #### Scenario: composite 的无声组合被点名
 
-- **WHEN** 构造一个 `kind = composite`、`api = declared`、`path` 为空、`<叶段>.schema.json` 在盘的元素并跑一次检查
-- **THEN** `model.warnings` 含一条 `kind = "apiWithoutPath"` 条目：`from` 为该 FQN、`message` 点名「接口面不在判据射程」与「schema 在盘但从未被读取」、`occurrences` 为该元素一条；`noPath` **不**产出（`composite` 豁免）；`passed` 与 `status` 不受影响
+- **WHEN** 构造一个 `kind = composite`、`api` 省略且 `entry` 可派生、`path` 为空、协议地址上 `.i.rs` 在盘的元素并跑一次检查
+- **THEN** `model.warnings` 含一条 `kind = "apiWithoutPath"` 条目：`from` 为该 FQN、`message` 点名「协议面不在判据射程」与「协议文件在盘但从未被读取」、`occurrences` 为该元素一条（协议地址 + `line = 0`）；`noPath` **不**产出（`composite` 豁免）；`passed` 与 `status` 不受影响
 
 #### Scenario: 与 noPath 并列而不互相顶替
 
-- **WHEN** 构造一个 `kind = module`、`api = declared`、`path` 为空、schema 在盘的元素并跑一次检查
-- **THEN** `model.warnings` 同时含 `noPath` 与 `apiWithoutPath` 两条，各带自己的 `message`（前者只说缺 `path`，后者说接口面无人验）；`apiWithoutPath` 的 `occurrences` 恰一条（schema 派生落点 + `line = 0`）、`noPath` 的为空数组，两者都停在元素级；删掉任一条即测试红
+- **WHEN** 构造一个 `kind = module`、`api` 显式路径、`path` 为空、协议文件在盘的元素并跑一次检查
+- **THEN** `model.warnings` 同时含 `noPath` 与 `apiWithoutPath` 两条，各带自己的 `message`；`apiWithoutPath` 的 `occurrences` 恰一条（协议地址 + `line = 0`）、`noPath` 的为空数组
 
 #### Scenario: 不进 passed 与判据面
 
 - **WHEN** 一份报告除该条目外零 `errors`、零结构错、零 error 档 `apiFindings`
-- **THEN** `passed = true`、`status = warnings`；条目不出现在 `errors[]` 与 `apiFindings[]`；`ArchiApiFindingKind` 的十一值集逐字不变；漂移词表侧 `ArchiDriftKind` 由 master 的九值（含消费侧种类对账带入的 `globImport`）扩为**十值**（`apiWithoutPath` 插在 `globImport` 之前、`globImport` 恒末位）、`drift_fix_scope` 由九行扩为**十行**（`apiWithoutPath` → `FixScope::Path`），`FixScope` 仍九值（见「报告结构与 status 五值」）
+- **THEN** `passed = true`、`status = warnings`；条目不出现在 `errors[]` 与 `apiFindings[]`；`ArchiApiFindingKind` 十二值集逐字不变；`ArchiDriftKind` 仍十值（`apiWithoutPath` 插在 `globImport` 之前、`globImport` 恒末位）、`drift_fix_scope` 仍十行（`apiWithoutPath` → `FixScope::Path`）、`FixScope` 九值（改名见「报告结构与 status 五值」）
+
+#### Scenario: 无协议地址的元素零 apiWithoutPath
+
+- **WHEN** 构造 `api = "none"` 或 `entry = "none"` 且 `api` 省略、`path` 为空的元素
+- **THEN** `model.warnings` 无 `apiWithoutPath` 条目（无协议面可承诺）；`noPath` 按 kind 分档照常
 
 ### Requirement: 架构域看护配置（豁免与扫描排除）
 
-架构域配置 SHALL 落 `<archi_dir>/config.json`（路径经 `foundation::layout` 派生，MUST NOT 行内字面量），字段面封闭为**两项**：
+架构域配置 SHALL 落 `<archi_dir>/config.json`（路径经 `foundation::layout` 派生），字段面封闭为**两项**（`ignore` / `exclude`，形态与严格性逐字沿用）：
 
-```jsonc
-{
-  "ignore": [
-    // 元素对条目（成对检查）
-    { "from": "App.Billing", "to": "App.Auth",
-      "checks": ["unfulfilledDeclaration", "unusedDeclaration"],
-      "reason": "迁移期临时直连，见 ADR-0007" },
-    // 单元素条目（无 to 的检查）
-    { "element": "App.Billing",
-      "checks": ["pathNotFound", "noPath"],
-      "reason": "存量：path 待补" }
-  ],
-  "exclude": [ "src/legacy/**" ]
-}
-```
-
-- **归属面写死**：工作区 `.dev-team/config.json` 管**执行**（命令 / scope / 阈值 / 保护），本文件管**看护策略**（豁免 / 扫描排除）；MUST NOT 出现第三个配置文件，MUST NOT 把 `architecture` 键塞进工作区 `config.json`（其 `KNOWN_KEYS` 七项零变化）。
-- **缺失即空配置**：文件不存在 SHALL 视为 `{ ignore: [], exclude: [] }`（冷启动合法起点），MUST NOT 报错。
-- **`pathRules` 第三键已删除**：`deny_unknown_fields` 保留 ⇒ 旧配置写 `pathRules` 即显式 `Err`（未知字段）；范围判据的开关改由 `ignore` 成对条目的 `checks` 按元素对承担（见「豁免两层与留痕」）。
-- **`ignore` 条目形态（两级锚点互斥）**：每条恰是「单元素条目」（`element`）或「元素对条目」（`from` + `to`）之一；`{ element, from }` / `{ element, to }` 混写、`{ from }` 缺 `to`、`{ to }` 缺 `from` SHALL 显式 `Err`（形态不完整 / 混写）。
-- **严格性**：未知键 SHALL 被拒绝（`deny_unknown_fields`，防拼错静默失效）；`ignore[].reason` 必填且非空白；`ignore[].element` / `from` / `to` SHALL 为模型内存在的元素 FQN（不存在即显式 `Err`）；`ignore[].checks` SHALL 必填、非空（缺 `checks` 或 `[]` 即 `Err`），取值 SHALL 为封闭 21 值（漂移 `ArchiDriftKind` 十值 + 契约 `ArchiApiFindingKind` 十一值）之一，未知值 `Err` 并列全合法值；`checks` 与锚点形态 arity 不匹配 SHALL `Err` 并列「本形态可用检查项」（单元素 10 值 / 成对 11 值）；`exclude[]` SHALL 为文件级 glob（目录以 `/**` 收尾）。
-- **语法错与语义错可辨**：配置文件 JSON 语法错（含 EOF 截断）SHALL 归 `ConfigError::Syntax` → `CheckError::Syntax`（文案含 repo 相对路径与解析器行列）；未知键 / `reason` 缺失 / 非法条目 / 顶层非对象 / 读取失败 SHALL 归 `ConfigError::Invalid` → `CheckError::Config`。
-- **粒度封闭**：`ignore` MUST NOT 接受 glob 或元素 FQN 以外的形态；MUST NOT 接受空 `checks` / 空 `reason`。
-- **零读取面扩张**：本文件 MUST NOT 被工作区配置 crate 读取；`desktop-workspace-config` 的 `KNOWN_KEYS` / schema 镜像 / 前端 config 页零变化。
+- **归属面写死**：工作区 `.dev-team/config.json` 管**执行**，本文件管**看护策略**；MUST NOT 出现第三个配置文件。
+- **缺失即空配置**：文件不存在 SHALL 视为 `{ ignore: [], exclude: [] }`。
+- **`pathRules` 第三键已删除**（`deny_unknown_fields` 保留）。
+- **`ignore` 条目形态（两级锚点互斥）**：单元素条目（`element`）或元素对条目（`from` + `to`）之一。
+- **严格性**：未知键拒绝；`reason` 必填非空白；`element` / `from` / `to` SHALL 为模型内存在的元素 FQN；`ignore[].checks` SHALL 必填、非空，取值 SHALL 为**封闭 22 值**（漂移 `ArchiDriftKind` **十值** + 契约 `ArchiApiFindingKind` **十二值**）之一——**旧 `apiConstructorDeclared` / `apiRefMissing` 不再是合法值**（`Err` 并列全合法值）、**新增 `protocolForeignDep` / `protocolUndeclaredDep` / `protocolUnlinked` / 新 `apiMissing` / `apiUnfulfilled` 为合法值**；`checks` 与锚点形态 arity 不匹配 SHALL `Err` 并列「本形态可用检查项」（单元素 **12** 值 / 成对 **10** 值，以实测清单为准）；`exclude[]` SHALL 为文件级 glob。
+- **语法错与语义错可辨**：配置文件 JSON 语法错 SHALL 归 `ConfigError::Syntax` → `CheckError::Syntax`；未知键 / `reason` 缺失 / 非法条目 / 顶层非对象 / 读取失败 SHALL 归 `ConfigError::Invalid` → `CheckError::Config`。
+- **粒度封闭 / 零读取面扩张**：逐字沿用。
 
 #### Scenario: 配置文件缺失零豁免
 
@@ -450,16 +439,16 @@
 #### Scenario: checks 必填与非空
 
 - **WHEN** 配置某条 `ignore` 缺 `checks`（如旧 pair 条目 `{ from, to, reason }`），或 `checks = []`
-- **THEN** 两次均显式 `Err`（文案分别指明缺 `checks` / `checks` 不得为空），检查不执行、不落报告（**不是「全免」**）
+- **THEN** 两次均显式 `Err`（文案分别指明缺 `checks` / `checks` 不得为空），检查不执行、不落报告
 
-#### Scenario: 未知检查项与 arity 不匹配
+#### Scenario: 词表换代与未知检查项
 
-- **WHEN** 配置 `checks = ["siblingOverlapp"]`（未知值），或单元素条目写 `checks = ["undeclaredDependency"]`（成对检查），或成对条目写 `checks = ["noPath"]`（单元素检查）
-- **THEN** 三者均显式 `Err`：未知值并列 21 个合法值；后两者并列「本形态可用检查项」（单元素 10 值 / 成对 11 值）；检查不执行、不落报告
+- **WHEN** 配置 `checks = ["apiConstructorDeclared"]`、`checks = ["apiRefMissing"]`、`checks = ["siblingOverlapp"]` 各一次；另配 `checks = ["protocolForeignDep"]` 的成对条目与 `checks = ["protocolUnlinked"]` 的单元素条目
+- **THEN** 前三者均显式 `Err`（未知值并列 22 个合法值，两退役值零命中）；后两者合法（进入对应 arity 面）；arity 不匹配照旧 `Err` 并列本形态可用清单
 
 #### Scenario: 锚点形态互斥与补全
 
-- **WHEN** 配置 `{ element: "App.Billing", from: "App.Billing", to: "App.Auth", checks: ["noPath"], reason: "x" }`（混写）、`{ from: "App.Billing", checks: ["undeclaredDependency"], reason: "x" }`（缺 `to`）、或 `{ to: "App.Auth", checks: ["undeclaredDependency"], reason: "x" }`（缺 `from`）
+- **WHEN** 配置混写锚点、缺 `to`、缺 `from` 三例
 - **THEN** 三次均显式 `Err`（文案指明形态混写 / 缺 `to` / 缺 `from`），检查不执行、不落报告
 
 #### Scenario: reason 必填与元素存在性
@@ -467,45 +456,43 @@
 - **WHEN** 配置写 `{ element: "App.Billing", checks: ["noPath"] }`（缺 reason），或 `element = "App.Ghost"`（模型内不存在）
 - **THEN** 两次均显式 `Err`（文案分别指明缺 reason / 未知元素），检查不执行、不落报告
 
-#### Scenario: 未知键被拒
+#### Scenario: 未知键被拒与工作区配置零影响
 
-- **WHEN** 配置文件写 `{ ignores: [ … ] }`（拼错键），或写旧第三键 `pathRules`
-- **THEN** 解析显式 `Err`（指明未知字段），MUST NOT 静默忽略而让用户以为豁免生效
-
-#### Scenario: 工作区配置零影响
-
-- **WHEN** 审查工作区 `config.json` 的 `KNOWN_KEYS`、`config.schema.json` 镜像与前端 config 页
-- **THEN** 三者零变化（本文件不在其读取面内）
+- **WHEN** 配置文件写 `{ ignores: [ … ] }` 或旧第三键 `pathRules`；对照审查工作区 `config.json` 的 `KNOWN_KEYS` / schema 镜像 / 前端 config 页
+- **THEN** 前者显式 `Err`（未知字段）；后者三者零变化
 
 ### Requirement: 判定单源与消费面同源
 
-架构漂移的判定 SHALL 只有一处实现（`crates/core/archi` 的漂移判定纯函数：输入 = 观察根 + 模式 + 变更集 + 配置 + 模型，输出 = 报告）。消费面 SHALL 为**五处**调用点——IPC 命令面（`archi_drift(root, mode)`）、implement 相位门禁 runner（增量）、initialize 基线门禁 runner（全量）、**引擎工具面（`archi_drift` 只读工具的恒全量调用）**、**引擎收口自检（archi 会话自然收敛前的恒全量调用）**——后两者为同一入参形态（全量 + 空变更集 + 无 change 上下文），前两者为**同一 runner 的两次挂载**（见 desktop-archi-gate「门禁挂载点」），MUST NOT 各写一份归属 / 定级 / 状态推导；报告结构体 SHALL 为全部消费面共用的唯一形状（命令面出线经同一 DTO 投影，门禁面从同一结构派生 `passed` / 诊断文本，引擎面从同一结构经`drift_summary` 投影出工具响应与 notice 载荷）。
+架构漂移的判定 SHALL 只有一处实现（`crates/core/archi` 的漂移判定纯函数）。消费面 SHALL 为五处调用点——IPC 命令面（`archi_drift(root, mode)`）、implement 相位门禁 runner、initialize 基线门禁 runner、引擎工具面（`archi_check` 的恒全量调用）、引擎收口自检（archi 会话自然收敛前的恒全量调用）——MUST NOT 各写一份归属 / 定级 / 状态推导；报告结构体 SHALL 为全部消费面共用的唯一形状。
 
-- **引擎两面的入参恒定**：`mode = Full`、`changed = &[]`、`change = None`、`root = 会话执行根`；MUST NOT 传 `Incremental`（`infra/agent` 不依赖 `vcs`，取不到 `change_edit_set`；而 archi 臂与相位会话的 root 皆无 change 基准语义）、MUST NOT 由消费面自行拼报告。
-- **引擎面零写盘**：调用方 MUST NOT 落盘报告（命令面同款裁定）；落盘者恒为门禁 runner（`reports/archi/<timestamp>.json`）。
-- **取消除外**：引擎工具面与收口自检 SHALL 以 `CancelFlag::never()` 调用（不为几十毫秒扩取消通道）；`CheckError::Stopped` 对其不可达，出现即按失败面处置（`is_error` / `skipped` notice）。命令面同款：`CancelFlag::never()`，**无取消 ⇒ 无 in-flight 去重、无节流**（下文「并发扫描」条）。
-- **错误面四值封闭**：`CheckError` 为 `Stopped` / `Config` / `Scan` / `Syntax`。`Syntax` 承接输入架构资产语法错（看护配置 JSON / 契约 schema JSON / `Cargo.toml` TOML，文案含文件相对路径与解析器行列）；`Config` 仍承接语义非法（看护配置条目 / 契约语义校验）；`Scan` 仍承接扫描硬失败（排除规则 / 清单缺项 / 读取失败）。命令面与引擎两面对 `Syntax` 均按 `CheckError::message()` 透传为 `Err` / `is_error`；门禁 runner 将 `Syntax` 转为失败结论（见 desktop-archi-gate「输入资产语法错臂」）。
-- **并发扫描（已知限制，零代码护栏）**：命令面在阻塞池执行后窗口可交互，重复触发 SHALL 产生**并行的全仓扫描**——连点刷新（`refreshTick` 变 ⇒ `<ArchitecturePanel key>` 整块重挂 ⇒ 三个 hook 全重取）、反复切页、重挂载各起一条，每条各扫同一批文件并各产完整报告。本能力 MUST NOT 因此新增取消通道、MUST NOT 引入 in-flight 去重或节流、MUST NOT 为此调整 blocking 池配置；此类治理（取消 / 去重 / 增量触发）SHALL 归独立变更。并发扫描 MUST NOT 被读作回归：单次成本改造前后等同，变化只发生在「窗口挡不挡住第二次触发」。
+- **引擎两面的入参恒定**、**引擎面零写盘**、**取消除外**逐字沿用。
+- **错误面四值封闭**：`CheckError` 为 `Stopped` / `Config` / `Scan` / `Syntax`。**`Syntax` 承接输入架构资产语法错——本变更后为协议文件语法错**（`*.i.rs` / `*.i.ts` 的 parser 失败；文案含文件相对路径与解析器行列）与看护配置 JSON 语法错 / `Cargo.toml` 非法 TOML；**旧 `.schema.json` 不再是输入**。`Config` 仍承接语义非法（看护配置条目 / 协议命名 `ApiError::Contract`）；`Scan` 仍承接扫描硬失败。
+- **并发扫描（已知限制，零代码护栏）**：逐字沿用。
 
 #### Scenario: 命令面与门禁面逐字段同源
 
 - **WHEN** 以同一 root、同一模式（增量）与同一变更集分别经 `archi_drift` 命令与门禁 runner 触发检查
-- **THEN** 两份报告除 `timestamp` / `change`（命令面无 change 上下文）与落盘路径外逐字段相等（`model` / `scan` / `errors` / `warnings` / `suppressed` / `observations` / `status` 全等）
+- **THEN** 两份报告除 `timestamp` / `change` 与落盘路径外逐字段相等
 
 #### Scenario: 全量面同源
 
 - **WHEN** 以同一 root 分别经 `archi_drift(root, "full")` 与 initialize 基线门禁、引擎工具面、引擎收口自检触发全量检查
-- **THEN** 四份报告除 `timestamp` / `change` / 落盘与否外逐字段相等；`passed` 派生面（`errors.is_empty() && model.structuralErrors.is_empty()` + `error` 档判据）四处一致——MUST NOT 出现「工具面 clean 而门禁面红」的同根分歧
+- **THEN** 四份报告除 `timestamp` / `change` / 落盘与否外逐字段相等；`passed` 派生面四处一致
 
 #### Scenario: 零第二套判定
 
-- **WHEN** 审查命令面、infra runner、`sdk/archi_tool.rs` 的 `archi_drift` 分支与 `sdk/preclose.rs` 的源码
-- **THEN** 五处调用点均只做「取输入 → 调判定纯函数 → 投影 / 落盘」，无归属匹配、无定级分支、无 status 推导的第二份实现；模式差异只体现为入参，不体现为实现分支；引擎两面的投影共用 `drift_summary` 单点
+- **WHEN** 审查命令面、infra runner、`sdk/archi_tool.rs` 的判定分支与 `sdk/preclose.rs` 的源码
+- **THEN** 五处调用点均只做「取输入 → 调判定纯函数 → 项目 / 落盘」，无归属匹配、无定级分支、无 status 推导的第二份实现
 
 #### Scenario: 重复触发产生并行扫描（已知限制）
 
 - **WHEN** 在命令面一次全量检查未完成时连点刷新两次，使两次检查的扫描窗口重叠
 - **THEN** 两次检查各自完整执行并各产出一份逐字段等价（除 `timestamp`）的报告；命令面零取消（`CancelFlag::never()` 不变）、零去重、零节流；该形态在案为已知限制，MUST NOT 驱动出「为命令面加取消 / 去重」的顺带改动
+
+#### Scenario: 语法错承接对象换协议
+
+- **WHEN** 把某协议文件改成语法不合法（绕过写闸）后跑一次全量检查
+- **THEN** 判定返回 `CheckError::Syntax`（文案含协议文件相对路径与解析器行列）；盘上已不在 `.schema.json` ——把一份 `.schema.json` 改成坏 JSON **不再**产生 `CheckError::Syntax`（停读）
 
 ### Requirement: 运行期预算与语料
 
@@ -1006,3 +993,17 @@ api_buckets_by_kind(declared_apis, declared_types, used_apis, used_types) -> Kin
 | `crates/core/archi/src/drift/mod.rs`（`Backend.Core.Archi`） | 对账判定单点（语义零改动） | `api_buckets` / `api_buckets_by_kind` / `edge_used_for` 的签名与语义逐字不变；仅「两消费面」doc 措辞改「漂移对账与 `archi_trace(edge)` 的 `edge_facts`」；判据词汇（`ArchiDriftKind` 十值 / `ArchiApiFindingKind` 十一值）与 `severity` 零改动 |
 | `crates/core/archi/src/relation.rs`（`Backend.Core.Archi`） | 求差第二消费面收窄 | `relation_detail` 删除；`edge_facts` 保留（`archi_trace(edge)` 消费，仍调 `api_buckets_by_kind`，零第二份实现）；`relation.rs` 头只余 `edge_facts` |
 | `crates/core/archi/src/api/naming.rs`（`Backend.Core.Archi`） | 同措辞改口 | 「两消费面：漂移对账与 relation_detail」→ 「两消费面：漂移对账与 `archi_trace(edge)` 的 `edge_facts`」 |
+
+### 模块增量：schema.json 退役与原生协议（retire-schema-json-for-native-protocol）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|---|---|---|
+| `crates/core/archi/src/drift/mod.rs` | 判定装配 | `apiWithoutPath` 换锚（api 有地址 ∧ `path` 空；message 换协议口径）；`CheckError::Syntax` 承接协议语法错；`model_warnings` 的 occurrence 取 `paths::api_rel` |
+| `crates/core/archi/src/drift/report.rs` | 词汇与处置层 | `ArchiDriftKind::ALL` 十值不变；`ArchiApiFindingKind::ALL` 12 值（`as_str` 同序）；`FixScope` 九值（`Schema` → `Api`，线词 `api`）；`api_fix_scope` 12 行；`severity` 的 P1 / P3 / P4 成员随动；`DiagnosticKind::OutsidePath` 只经 `as_str` 借用 |
+| `crates/core/archi/src/drift/config.rs` | 看护配置 | `checks` 封闭集 21 → 22 值（删 2 增 3 + 两条改名）；arity 表（单元素 12 / 成对 10，按实测清单）；`ignore` / `exclude` 严格性逐字不变 |
+| `crates/core/archi/src/api/check.rs` | 判据单点 | `category_of` 八组（删 `constructor`、增 `protocol`、`schema` → `api`）；两协议闸落 pair 面；`protocolUnlinked` 落元素锚点层（见 `desktop-archi-api-check`） |
+| `crates/core/archi/src/scan/**` | 扫描面 | 读 `.i.*` 的依赖事实与协议地址归属（`scan` 三面条目级账目重录）；`is_generated_file_name` 仍为命名判据单点 |
+| `crates/core/archi/src/drift/mod_test.rs` / `report_test.rs` / `config_test.rs` | 语料 | 十值漂移 / 十二值判据 / `FixScope` 改名与 12 行映射 / `checks` 22 值 / `apiWithoutPath` 换锚 / `outsidePath` 三字段 / `duplicatePath` 三对象；`DRIFT_CASES` 金样按实测重录 |
+| `crates/infra/archi/src/runner.rs` | 门禁 runner | `CheckError::Syntax` 的范围换协议语法；报告落盘 / `passed` 派生逐字不变 |

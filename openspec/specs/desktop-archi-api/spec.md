@@ -8,319 +8,181 @@
 
 ### Requirement: 契约资产形态与唯一手写真相
 
-模块资产 SHALL 按**三份分工**落位，每份只回答一个问题，MUST NOT 相互兼答：
+模块资产 SHALL 仍按**三份分工**落位，每份只回答一个问题，MUST NOT 相互兼答（**本变更换的是资产②的载体**）：
 
 | # | 资产 | 载体 | 结构 | 回答的问题 |
 |---|---|---|---|---|
 | ① | 文档 | `<archi_models_dir>/<分层目录…>/<叶段>.md` | **无结构**（段落自定） | 跨 api 的模块知识：定位与功能 / 环境背景 / 模块内共识 / 关键状态、枚举与配置 / 特殊场景 |
-| ② | 接口 | `<archi_models_dir>/<分层目录…>/<叶段>.schema.json` | JSON Schema（强结构） | 这条边跨过去时接触面长什么样 |
+| ② | 协议 | **包原生语言文件**：`<入口主干>.i.rs` / `<入口主干>.i.ts`（**手写真相**，只声明不实现） | 该语言的原生声明语法（Rust `pub trait Ops` + `pub struct/enum/type`；TS `export declare function/const/class` + `export interface/type`） | 这条边跨过去时接触面长什么样 |
 | ③ | 拓扑 | `<archi_graph_model_dir>/NN-<域>.toml` | TOML（强结构，见 `repo-archi-model`） | 谁在谁的里面、谁依赖谁 |
 
-`<archi_dir>` 经 `foundation::layout::archi_dir`、资产目录取既有 `foundation::layout::archi_models_dir`（MUST NOT 行内字面量、MUST NOT 新增第二个目录派生函数）。`<分层目录…>` SHALL 是元素 FQN 的**祖先链镜像**（取 FQN 段链去掉叶段后的逐段路径：`Backend.Infra.ArchiRuntime` → `Backend/Infra/`），**文件名 SHALL 只取叶段**（`ArchiRuntime.md` / `ArchiRuntime.schema.json`——祖先链已由目录承载，再写进文件名会让同一段前缀在路径里累计两次并顶到 Windows `MAX_PATH`），元素身份仍是 FQN（目录 + 叶段拼回），目录只是布局。
+- **协议文件的地址由模型 TOML 的 `api` 字段给出**（三态，字段定义归 `desktop-archi-model`）：省略 = 由 `entry` 派生默认地址（`paths::api_rel(entry, kind)` = `<入口目录>/<入口主干>.i.<ext>`，与今天的生成物落点公式一字不差）；`"none"` = 显式标记尚未定义 i 文件（零判据）；单条 repo 相对源文件路径 = 显式地址。协议**不落 `<archi_models_dir>`**——它随入口同级（与实现同目录、同主干），文档仍是统一目录。
+- **协议是接口的唯一凭据，零 md 回落**：读面（判据 / 对账 / 投影）SHALL 只从协议文件取接口事实，MUST NOT 解析 md 的 fenced json。协议地址可派生而 i 文件不在盘 ⇒ 判一条 **`apiMissing`**（warn，新占位：旧 `schemaMissing` 腾出的词位）；`api = "none"` ⇒ 无协议面期望、零本值；协议文件在盘而声明集为空（空 `pub trait Ops {}` 等）⇒ 合法「已声明的空」、零判据。
+- **`<叶段>.schema.json` 停读停写（本变更）**：它不是任何判据 / 对账 / 生成物 / 检索语料的输入，也不再由任何代码路径读取或写出。本变更**不删盘**（D26，数据清理在 change 之外），盘上存量只是**死文件**；续存期 MUST NOT 被读成「接口真相」（新旧判据不得双读）。
+- **文档无结构**：`<叶段>.md` MUST NOT 被任何解析器赋予段语义——零 `##` 段名白名单、零段数约束、零 fence 义务、零 H1 校验。文档是**产品面**：架构页右栏「文档」段直接把路径交给 `FileViewerBlock` 渲染给用户读，故它 MUST 可读、MUST 只留语义，且以**跨 api 视角**写、不按单个接口叙事：内容要点为定位与功能 / 环境背景（`apis` / `types` 依赖之外的边界）/ 模块内共识 / 关键状态、枚举与配置 / 特殊场景（条件 → 反应）；段名与段数自定，有则写、无则省。单个 api 的语义与约束写进协议文件的文档注释（Rust `///`；TS 注释），类型与签名形状由协议声明承载。文档写业务功能与注意事项，不写协议语法（`trait Ops` / `export declare` 写法 / 写闸 / 头注释块等）。
+- **名字清单的唯一持有者是协议文件**：Rust = `pub trait Ops` 的每个方法（op）+ `pub struct` / `enum` / `type`（type）+ `pub use …::X;`（reexport）；TS = `export declare function`（op）/ `export declare class`（class）/ `export declare const`（op，函数值或类构造面认领）/ `export interface` / `export type`（type）/ `export type { X } from './y.i'`（reexport）。**内部定义**（旧 `$defs` 里未在 `properties` 出现的条目）零约定：Rust 非 `pub` / TS 不写 `export` 即内部。文档 MUST NOT 枚举导出名 / 签名 / 类型形状（只有 prompt 与知识文本承载，零机械闸）。
+- **`api` 字段只表达资产②的存在意图（三态）**：`api = "none"` 而协议 i 文件在盘 ⇒ `apiUnexpected`（P1，自相矛盾）；`api = "none"` 而 i 文件缺 ⇒ 零 `apiMissing`；`api` 省略且无可用 `entry` ⇒ 派生不出协议地址 ⇒ 静默（零 `outsidePath` / 零 `apiMissing`，D24）。
+- **`doc` 字段保留但零判据读者**：判据面 / 纳管面 / 路径派生面 / 检索语料面都不读它；保留是为了外部工作区写了 `doc` 不突然变成 `unknownField` 结构错。`api = none` 元素的入口文档仍可由它声明，`archi_module` 照原样投影——那是呈现事实，不是判据。**文档债的判据是派生路径**（`docMissing` 只看 `<archi_models_dir>/<分层目录…>/<叶段>.md` 在不在盘），与 `doc` 字段无关。
+- **接口面启用判据已退役**：判据面 MUST NOT 有「接口面是否启用」这一层，全部 `path` 非空元素恒参与判据。冷启动态不是「零判据」，而是「每个协议地址可派生而 i 文件不在盘的元素各一条 `apiMissing`」。
+- **不接入文档关联面**：资产 MUST NOT 成为任何「文档关联来源」；正文抵达路径只有三条：`api.contractPath`（doc 路径）/ `api.apiPath`（协议地址，在盘才给串）/ 通用 `read_file` 按路径自取；检索面只收路径串、零正文。
+- **与模型分目录**：`<archi_models_dir>` SHALL 只容纳**文档**一份资产（`<叶段>.md`）；模型声明在 `<archi_graph_model_dir>`；**协议随入口落在源目录**（`<入口目录>/<入口主干>.i.<ext>` 或 `api` 给出的显式路径）。三面的分离判据是**地址**而非目录级豁免清单。
+- **语言面**：文档与模型层 MUST NOT 出现 `crate` / `Cargo.toml` / `Rust` 一类语言专有概念；**协议文件是例外——它就是该包的原生语言**（`.i.rs` / `.i.ts`，扩展名 = 元素实现语言；D17：本仓无 TS 协议实例，协议扩展名唯一 `.rs`，收口关闭）。
+- **不再有契约索引**：`<archi_dir>/graph/INDEX.toml` MUST NOT 存在、MUST NOT 被生成或读取；`<archi_dir>/graph/` 只住模型声明子目录（`model/`）。
+- **不再有二级 schema 校验**：draft 2020-12 校验器与 `$id` 注册前置随 schema.json 一起退役；协议的合法性由各语言编译器（已接线 2 份）与写闸（语法 + 命名）承担。
 
-- **接口的唯一凭据是 `<叶段>.schema.json`，零 md 回落**：读面（装载 / 判据 / 生成物投影）SHALL 只从 schema 取接口事实，MUST NOT 解析 md 的 fenced json；schema 不在盘 ⇒ 该元素「接口未写」（`present = false`）；schema 在盘但装载校验失败 ⇒ `ApiError` **停摆**（与模型结构错同族，MUST NOT 产出半真报告）。**「接口未写」不再是零判据**：`api = declared` 而 schema 不在盘 ⇒ 判据面报一条 `schemaMissing`（`warn`、`category = schema`，P4「声明有、资产无」）；**「留白」的正规形态仍是空 schema（`$defs {}` + `properties {}`）**，它与「还没写（文件缺）」严格可分——前者零判据、后者一条 `schemaMissing`。
-- **文档无结构**：`<叶段>.md` MUST NOT 被任何解析器赋予段语义——零 `##` 段名白名单、零段数约束、零 fence 义务、零 H1 校验。`bootstrap` 的 doc 草稿给出 H1，但它不被任何闸校验。文档是**产品面**：架构页右栏「文档」段直接把路径交给 `FileViewerBlock` 渲染给用户读（人 + AI 共读），故它 MUST 可读、MUST 只留语义，且以**跨 api 视角**写、不按单个接口叙事：内容要点为定位与功能 / 环境背景（`apis` / `types` 依赖之外的边界）/ 模块内共识 / 关键状态、枚举与配置 / 特殊场景（条件 → 反应）；段名与段数自定，有则写、无则省。单个 api 的语义与约束写进 schema 描述位（如 `x-function.description`），类型与签名形状由 schema 承载。文档写业务功能与注意事项，不写契约语法（`x-class` / `$ref` / 写闸 / 生成物等 schema 写法与取舍）。
-- **名字清单的唯一持有者是 schema**：导出名 / 签名 / 类型形状的唯一持有者为 `properties` 与 `$defs` 的键。文档 MUST NOT 枚举导出名 / 签名 / 类型形状（含表格、列表、裸正文三种形态）——该纪律**只有 prompt 与知识文本承载，零机械闸**（闸随 md 解析器一起退役）。历史 `api-op` / `api-types` / `api-reexport` fence SHALL 被当作**普通文档内容**：读面零解析、`archi_api check` 零新增计数、MUST NOT 设 `legacyFenceFiles` 一类读数；其清理归专门一轮，MUST NOT 为「fence 是否残留」新增判据。
-- **`api` 字段只表达资产②的存在意图，二值**：`declared`（承诺有接口）/ `none`（显式无接口面）。MUST NOT 新增第三值（如 `deferred`），作用面收窄为「是否期望资产②」一条：
-  - `api = none` 而 `<叶段>.schema.json` 在盘 ⇒ `apiUnexpected`（P1，自相矛盾）。
-  - `api = none` 而 schema 缺 ⇒ **零** `schemaMissing`（无接口面期望）。
-  - `api = declared` 而模型写了 `doc` ⇒ **不检查**（`doc` 字段零判据读者，见下）。
-- **`doc` 字段保留但零判据读者**：判据面 / 纳管面 / 路径派生面 / 检索语料面都不读它（指不到盘不报、写了不报、`api = declared` 元素写了也不报）；保留是为了外部工作区写了 `doc` 不突然变成 `unknownField` 结构错。`api = none` 元素的入口文档仍可由它声明，`archi_module` 会照原样投影（画布已不再呈现入口文档段）——那是呈现事实，不是判据。**文档债的判据是派生路径**（`docMissing` 只看 `<archi_models_dir>/<分层目录…>/<叶段>.md` 在不在盘），与 `doc` 字段无关。
-- **接口面启用判据已退役**：`api::enabled` 删除——判据面 MUST NOT 有「接口面是否启用」这一层，全部 `path` 非空元素恒参与判据。三条后果必须说准：① 冷启动态（没有任何元素的 schema 在盘）不再是「零判据」，而是「每个 `api = declared` 元素各一条 `schemaMissing`」；② 散落文件（`models/notes.md`、反查不中任何元素的 `*.schema.json`）MUST NOT 构成任何启用证据——该概念已不存在；③ `archi_api check` 的出参不再有 `enabled` 字段（见 `desktop-archi-contract-panel`「检查命令契约」）。
-- **不接入文档关联面**：资产 MUST NOT 成为任何「文档关联来源」（`explicit` / `adjacent` / `text` 三源已退役，MUST NOT 复活为第四种），MUST NOT 新增 `kind = api` 一类形态标记。正文抵达路径只有三条：`api.contractPath`（doc 路径）/ `api.schemaPath` / 通用 `read_file` 按路径自取；检索面只收路径串、零正文。
-- **与模型分目录**：`<archi_models_dir>` SHALL 只容纳文档与接口两份资产；模型声明在 `<archi_graph_model_dir>`。两面的分离判据是**目录**（模型收面只扫 `graph/model/` 一级 + `.toml`），MUST NOT 引入目录级豁免清单。
-- **不依赖语言概念**：资产形态与目录布局 MUST NOT 出现 `crate` / `Cargo.toml` / `Rust` 一类语言专有概念——语言特定部分只落取数器（`api/extract/**`）与渲染器（`api/emit/**`）。
-- **不再有契约索引（本变更删除）**：`<archi_dir>/graph/INDEX.toml` MUST NOT 存在、MUST NOT 被生成或读取；`<archi_dir>/graph/` 只住模型声明子目录（`model/`）。`INDEX.toml` 的原列各有内存等价物：form status → `ArchiApiRef.status`；`types` / `ops` → `ArchiInterfaceAsset` 的键名摘要；`degraded` → 契约内的 `x-common.degraded` 标记；`schema` / `generated` → `ArchiApiRef` 两路径；`categories` → `ArchiInterfaceAsset.categories`（本变更搬位）。MUST NOT 以「冷启动要有东西可报」或「孤儿扫描需要根」为由复活索引（两者都已由 `schemaMissing` / `.i.*` 命名判据覆盖）。
-- **统一目录（不跟代码走）**：契约 MUST NOT 落元素主目录。审计型问题（「这批改动动了哪些模块的契约」）只有统一目录能答（`git diff --stat <archi>/models/<分层目录…>/` 即列出），且无替代物；伴随型问题（「我改的这行契约同步了吗」）由门禁机械回答，不需要文件相邻。代价 SHALL 显式留痕：在 crate 里读代码时看不到契约，只能经画布 / `archi_module` / 门禁失败提示 / 全局搜索四条路之一。
-- **派生前置（消费方约束）**：读 `schema.json` 的工具 SHALL 以 **draft 2020-12 校验器**配合 `strict: "log"` 或 `false`（`x-function` / `x-common` / `x-class` 是未知关键字，strict 模式必然报错），并 SHALL 先按 `$id` 逐个注册被引用 schema（跨文件 `$ref` 是结构性的，`schema.json` 不自包含）。
-
-#### Scenario: 三份资产各答一个问题且同目录落位
+#### Scenario: 三份资产各答一个问题且各得其所
 
 - **WHEN** 审查 `Backend.Infra.ArchiRuntime` 的三份资产
-- **THEN** `Backend/Infra/Backend.Infra.ArchiRuntime.md` 是散文（任意段名 / 段数均可）、`Backend/Infra/Backend.Infra.ArchiRuntime.schema.json` 是接口真相（`properties` / `$defs` 键即导出名）、`graph/model/*.toml` 只含元素与关系；MUST NOT 出现「md 内 fenced json 被当作接口真相」的读取路径
+- **THEN** `models/Backend/Infra/ArchiRuntime.md` 是散文（任意段名 / 段数均可）；协议在入口同级 `crates/infra/archi/src/lib.i.rs`（手写原生语言声明面）；`graph/model/*.toml` 只含元素与关系；MUST NOT 出现「md 内 fenced json 被当作接口真相」的读取路径
 
-#### Scenario: 文档零结构与历史 fence 惰性
+#### Scenario: 文档零结构与 doc 零判据
 
-- **WHEN** 某文档有 10 个自定 `##` 段 + 两张表格 + 两个历史 `api-op` fence，另一文档只有 H1 与一段散文
-- **THEN** 两者装载路径完全相同（零解析、零错误、零判据、零计数）；`archi_api check` 的响应不含任何「fence 残留」计数键
+- **WHEN** 某文档有 10 个自定 `##` 段 + 两张表格 + 两个历史 `api-op` fence，另一文档只有 H1 与一段散文；某元素写 `doc = "./README.md"` 且指向不存在的文件
+- **THEN** 两者装载路径完全相同（零解析、零错误、零判据、零计数）；`doc` 零判据、`archi_module` 仍原样投影该值
 
-#### Scenario: doc 字段零判据读者
+#### Scenario: 协议缺席与 none 两向可辨
 
-- **WHEN** 某 `api = declared` 元素写了 `doc = "./README.md"`，同时其 schema 在盘；另一 `api = none` 元素的 `doc` 指向不存在的文件
-- **THEN** 两者均零判据、零路径派生影响、零装载影响（`doc` 不被判据 / 派生 / 检索消费）；`archi_module` 仍原样投影该值
+- **WHEN** 三个 `path` 非空元素：一为 `api` 省略且 `entry` 可用而 i 文件不在盘；一为 `api = "none"`；一为 `api = "none"` 而协议地址上 i 文件在盘
+- **THEN** 前者恰一条 `apiMissing`（warn）；中者零 `apiMissing`；后者恰一条 `apiUnexpected`（error 档）
 
-#### Scenario: 留白与缺失两分
+#### Scenario: 存量 schema.json 是死文件
 
-- **WHEN** 某 `api = declared` 元素的 schema 为 `{"$defs": {}, "properties": {}}`，另一同类元素无 schema 文件
-- **THEN** 前者 `present = true` 且零判据（「已看过、无对外约定」：空清单是**已声明**的空）；后者 `present = false` 且恰一条 `schemaMissing`（`warn`）——两者 MUST NOT 被压成同一读数；`docMissing` 只判派生 md，与 schema 无关
-
-#### Scenario: none 元素的两向
-
-- **WHEN** 某 `api = none` 元素目录下存在 `<叶段>.schema.json`；另一 `api = none` 元素没有该文件
-- **THEN** 前者判一条 `apiUnexpected`（P1、`error` 档）；后者零 `schemaMissing`（无接口面期望）
-
-#### Scenario: 启用判据已不存在
-
-- **WHEN** 在「没有任何元素 schema 在盘」的冷启动根上跑一次全量检查；随后给任一 `api = declared` 元素补一份合法 schema 后重跑
-- **THEN** 前者的 `apiFindings` **非空**（每个 `api = declared` 元素一条 `schemaMissing`），MUST NOT 出现「接口面未启用 ⇒ 零判据」的旧形态；后者的 `schemaMissing` 条数减一，其余读数与 `status` / `passed` 语义不变；`archi_api check` 的出参无 `enabled` 键
-
-#### Scenario: 契约索引零命中
-
-- **WHEN** 审查 `<archi_dir>/graph/` 的目录树与生成物检查的应生成集
-- **THEN** 一级只有 `model/` 子目录；`INDEX.toml` 在全仓零命中（文件名 / 常量 / 生成物路径三个射程）；应生成集只含 `.i.rs` / `.i.ts`；`ArchiInterfaceAsset.categories` 六键在场（`reexport` / `class` / `enum` / `variant` / `scalar` / `object`）
+- **WHEN** 在 `<archi_models_dir>` 放一份 `<叶段>.schema.json`（内容任意合法 JSON）并跑一次全量检查
+- **THEN** 该文件不产生任何判据、不进应写集、不进 `unformatted` / `orphaned`、不进检索语料（文件在盘，但零读取路径）；协议是否在盘才是 `apiMissing` / `apiUnexpected` 的输入
 
 ### Requirement: 引用与命名规则
 
-接口定义内的类型身份与引用关系 SHALL 遵循五条硬规则（来源面由 md fence 换为 schema 本体，规则内容不变）：
+协议文件的标识符与跨元素引用的规则 SHALL 由**语言原生语义 + 三条红线**构成，MUST NOT 引入自制 IDL 的键空间 / `$ref` / `$id` 词汇：
 
-| # | 规则 | 违反后果 |
+| # | 规则 | 机械面 / 后果 |
 |---|---|---|
-| 1 | 身份 SHALL 为 `$defs` **键名**，MUST NOT 为 pointer 路径 | 同名两处定义 → `ApiError` |
-| 2 | 每个具名类型 SHALL 在顶层 `$defs` 定义恰一次；嵌套 `$defs` 一律提升且**原名保留** | 提升名碰撞 → `ApiError`，禁静默改名 |
-| 3 | 本地 `$ref` 的 target SHALL 为 `$defs` 顶层条目；`properties.<k>` 的**外部 op 指针**是唯一例外（fragment 固定 `#/properties/<op>`，见「op reexport 契约词汇与生成物投影」） | 本地 `$ref` 指向 `properties` / `items` / `allOf/0` → `ApiError` |
-| 4 | 多个 `$ref` 指向同一类型时 SHALL 只生成一个定义 | 重复定义 → `ApiError` |
-| 5 | MUST NOT 按结构去重（字段类型序列相同不等于同一类型） | 合并即语义错 |
+| R1a | 协议的 `use` / `import` 只能指向**别的元素的协议文件**（+ std / 外部类型库） | `protocolForeignDep`（error）；射程 = TOML 收录集内的协议文件 |
+| R1b | 协议 `use` / `import` 到的 `(目标元素, 名字)` MUST 在 relation 的 `apis ∪ types` 里（手写名单 = oracle，D11） | `protocolUndeclaredDep`（error）；同一射程 |
+| R2′ | 协议文件 MUST NOT `use` / `import` 实现文件；**签名见证可以写**（`super::…` 是路径引用，不是 `use`） | 写闸 + 抽取器 + 编译器 |
 
-- **唯一导出面**：第一层 `properties` 的键 SHALL 是模块的公共导出，每键为四种落点之一——class（内联 `x-class`，或 `$ref` 指向 `$defs` 里的 `x-class` 条目）/ function（`x-function`）/ pure type（`$ref` 指向非 `x-class` 的 `$defs` 条目）/ **op reexport**（`$ref` 指向同 crate 子元素 schema 的 `#/properties/<op>`，导出类别恒为 Function）。`$defs` 是可选的形状库，**不必每键都导出**：未在 `properties` 出现的 `$defs` 条目是**内部定义**（内部 class / 内部 pure type）——生成器照常产出、元素内代码公开，但不进关系面、不可作关系名、不跑公共实现检查。**「内部」只约束关系面，不是语言可见性**：元素内部一律代码公开（生成物类型恒 `pub`，入口按元素 kind `pub use` / `pub(crate) use`），判据面 MUST NOT 为此新增元素内封装。
-- **键空间互斥**：`properties` 的 function 键 MUST NOT 与 `$defs` 键重名；顶层内联 class 的同名 `$defs` 条目亦 MUST NOT 存在（同名不成两用）。导出的 pure type / `$defs` x-class 在 `properties` 有**同名** `$ref`（导出名 = 定义名；本地类型别名导出不在词汇内，op reexport 的别名键另属第四落点）。任一冲突即 `ApiError`，文案点名该名与冲突的键空间，MUST NOT 由后写者静默覆盖（JSON 对象会折叠成「后者胜」，丢一个导出而无任何报警）。op reexport 键只占 `properties` 一侧，MUST NOT 进 `$defs` 键集、MUST NOT 参与 `$defs` 伴生名冲突收集（见「op reexport 契约词汇与生成物投影」）。
-- **跨元素 `$ref` SHALL 用相对文件路径**：同目录 `./<叶段>.schema.json#/$defs/<name>`；跨目录的前缀由两侧分层目录逐段求出（先上溯到公共祖先、再逐段下行），由**单点函数 `paths::ref_relative(from_fqn, to_fqn)`** 产出，MUST NOT 手算、MUST NOT 用自定义 URI scheme（实测 ajv 对 `module://X#/$defs/Y` 报 `can't resolve reference`，只认标准 URI）。op 指针同用这一函数（文件部分 + `#/properties/<op>`）。
-- **跨元素 `$ref` 的前缀 SHALL 被逐字校验**：文件部分的 FQN 由**本元素分层目录 + 相对前缀**解出（文件名只剩叶段，单看串已不知道祖先链），再逐字比对规范形 `ref_relative(本FQN, 目标FQN) + <目标叶段>`；解不出（越界 / 带点的段）与不逐字相等都判 `ApiError`。少一个 `../` 会绕过 `apiRefMissing` 并在 `.i.ts` 里 import 一个不存在的路径、到编译期才炸。校验点 SHALL 是写闸与装载校验的**同一个** `validate_schema`（见「接口定义文件的装载校验与写闸」），文案 SHALL 给出期望串。`verify_ref_prefix` 遍历全部 `$ref` ⇒ op 指针的文件部分自动覆盖。
-- **跨元素 `$ref` 只许指向公共导出**：`$ref` 的 `$defs` 名字必须在目标元素的 `properties` 导出（同名 `$ref`）；指向目标未导出的内部定义是 `apiRefMissing`（文案点名「未导出 / 内部」）。跨元素使用 MUST 先导出。op 指针的 fragment 键（`<op>`）同样必须在目标元素 `public_surface` 导出且**类别为 Function**——缺失 / 内部 / 类别非 Function（类型或 class）同判 `apiRefMissing`。
-- **透传条目形态**：`$defs` 的透传条目 SHALL 带 `$ref`（值指向**同 crate、非引用方祖先**元素的 schema 文件 + `#/$defs/<name>`），兄弟键 SHALL ⊆ **注记集**（`description` / `$comment` / `title` / `examples` / `x-common`）——注记不携带断言，故与透传并存合法；任何结构关键字（`type` / `properties` / `enum` / `const` / `items` / `oneOf` / `default` / 数值界 / `x-class` / `x-constructor` / `x-static` …）与 `$ref` 并存即 `ApiError`（携带即沦为重复定义，文案并列注记集与出路）。透传目标 FQN 由本元素分层目录 + 相对前缀反查（落点即身份）。`$defs` 透传条目仍**只认** `#/$defs/<name>`——op 指针只在 `properties` 导出位接受。
-- **本地 `$ref` 别名判死**：`$defs` 条目的 `$ref` MUST 指向**外部契约文件**；指向本文件 `#/$defs/<名>` 即 `ApiError`，出路「同文件复用直接写 `$ref`，别名无落点」。今天这种条目既不被代码要求、也不产任何文本（两渲染器对含 `$ref` 的条目早返回，透传段又解不出目标）——纯幽灵，判死而不是给它补渲染。`properties` 位指向本文件 `#/properties/<op>` 同判死（本地别名不是 op reexport：op 指针的 `$ref` MUST 指向外部子元素 schema 文件）。
-- **透传判据单点**：「含 `$ref` ∧ 其余键 ⊆ 注记集」SHALL 只有一处实现，`Contract::from_schema`（`types` / `reexports` 二分）、`declared_types`（接口判据的类型面排除）、`local_defs`、`reexport_defs`、`def_shape`（`categories` 的 `reexport` 类目）与 `dto` 的 `assets.interface` 二分 MUST 共用，MUST NOT 各写一份；注记集 MUST 与条目层 / 值位允许集的注记子集是**同一个常量切片**（只定义一处，MUST NOT 两处各抄一份字面量）。渲染期两处「含 `$ref` 早返回」保留不删（直连渲染的测试路径仍可达），但它们不再承担判据。op reexport 的判定是**另一个** predicate（`is_op_reexport`，见「op reexport 契约词汇与生成物投影」），同属单点、MUST 共用。
-- **`$id` / `title` / 落点三者一致**：`$id` MUST 等于 `<FQN>.schema.json`、`title` MUST 等于 FQN、落点（分层目录段 + 叶段主干）反查 MUST 等于 FQN；任一漂移即 `ApiError`（三处持有同一元素身份，漂移会让反查与报告文案指向不同元素）。
+- **跨元素引用 = 经别的元素的协议文件模块路径**：Rust `crate::<entry 模块链>::api_gen::*` / `<crate>::api_gen::*`（`#[path = "<入口主干>.i.rs"] pub mod api_gen;` 提供路径）；TS `import type { X } from '<相对 .i>'` / `import type * as apiGen from './x.i'`（`paths::ts_import_specifier` 留用：specifier 由来源协议地址到目标协议地址派生）。
+- **命名约定只剩三条（Rust）**：① 协议 trait 统一名 **`Ops`**；② 见证 = **`impl Ops for ()`**；③ 接线 `#[path = "<入口主干>.i.rs"] pub mod api_gen;`（Rust 引入文件为模块的唯一原生机制；`#[path]` 是字面量，恒为同目录文件名，零 `../`）。TS 侧：`export declare` 成员显式 `public`、constructor 不写 `public`；`export` 即公共面、不写 `export` 即内部；`Promise<T>` 表 async（不可 `declare async`）。
+- **注释与文档**：`///`（Rust）/ 文档注释（TS）承载单个声明的调用语义；参数级说明用行内 `//` 或折进方法 `///`（`///` 挂参数是编译错）。
+- **名字按元素实现语言习惯写**：Rust 类型 `PascalCase` / 方法 `snake_case`；名字比较逐字相等（MUST NOT 大小写折叠或驼峰归一；协议即源码标识符）。
+- **文件内不得重名**：同名两个顶层项 / trait 方法即写闸 `ApiError`（TS 声明合并形态另按语言语义判定）。
+- **`derive` 不要求也不限制（D34）**：不新增「缺 derive 报错」判据、不写进知识；derive 里的外部 crate（`serde` / `specta` …）不是 `protocolForeignDep` 的对象（该闸只判 `use` / `import` 是否指向非协议文件）。
+- **类型循环**：Rust 不允许类型循环引用（`use` 无环才可编译）；TS 合法（结构类型）。
+- **`pub` 可见性不做判据（D35）**：`protocolVisibility` 已否决；可见性写错由编译器（已接线 2 份）或仓内自开的 `unreachable_pub` lint 兜，本能力 MUST NOT 新增可见性判据。
+- **旧 IDL 规则整批退役**：`$id` / `title` / 落点三者一致、`$ref` 相对前缀逐字校验、键空间互斥、透传条目形态、`$defs` 同结构不合并——随 schema.json 一起退役（见 REMOVED 各条）；MUST NOT 以换名方式复活为协议规则。
 
-#### Scenario: 键空间撞名即报错（不静默覆盖）
+#### Scenario: 红线两闸各一正一反
 
-- **WHEN** 某 schema 同时把 `T` 用作 `properties.T` 的 op 键与 `$defs.T` 的类型键
-- **THEN** 写闸（`write` / `edit` 落盘前）与装载校验各报 `ApiError` 并点名 `T` 与两个键空间；盘上字节零变化（写闸分支）
+- **WHEN** 收录集内的某协议文件分别写 `use crate::run::walker::walk_run;`（指向实现文件）与 `use crate::state::api_gen::ChangeRunStatus;`（指向别元素协议，而 relation 的 `apis ∪ types` 未列 `ChangeRunStatus`）
+- **THEN** 前者判一条 `protocolForeignDep`（error，点名目标文件）；后者判一条 `protocolUndeclaredDep`（error，点名 `(目标元素, 名字)`）；把 `ChangeRunStatus` 补进 `types` 后第二条消失；两条均不落写闸（跨文件事实留轮末检查）
 
-#### Scenario: 本地 `$ref` 非顶层被拒而外部 op 指针放行
+#### Scenario: 见证不是 use
 
-- **WHEN** 分别在 `$defs` 条目或值位写 `$ref: "#/properties/attr"` 或 `#/properties/x/items`（本地 `$ref`），并另在 `properties.<k>` 写外部 op 指针 `<相对前缀><叶段>.schema.json#/properties/<op>`
-- **THEN** 前者报错（文案指明本地 `$ref` 的 target 不是 `$defs` 顶层条目）；后者通过形态白名单（文件部分逐字等于 `ref_relative`、`<op>` 过 `is_identifier`）；把同一外部 op 指针串写进 `$defs` 条目或值位即 `ApiError`（op 指针只在 `properties` 导出位接受）
+- **WHEN** 某 Rust 协议文件写 `impl Ops for () { async fn walk_run(…) -> ChangeRunStatus { super::walker::walk_run(…).await } }`，实现文件写 `async fn walk_run(…) -> ChangeRunStatus`
+- **THEN** 零 `protocolForeignDep`（见证里的 `super::…` 是路径引用不是 `use`）；签名不符由编译器报 E0053 / E0308；去掉见证后判 `protocolUnlinked`（S2）
 
-#### Scenario: 跨元素 `$ref` 前缀逐字校验
+#### Scenario: 命名三约定与负向
 
-- **WHEN** 某元素对子元素的透传写成 `"../Agent/Child.schema.json#/$defs/Y"`，而正确串是 `"../../Desktop/Agent/Child.schema.json#/$defs/Y"`
-- **THEN** 写闸 `Err` 零落盘，文案并列「当前串」与「期望串」；改成正确串后落盘成功；op 指针文件部分写错前缀同样 `Err`（逐字同一判定）
+- **WHEN** 协议文件分别写 `pub trait Ops { fn a() -> String; }`、`pub trait Protocol { fn a() -> String; }`、`pub trait Ops { fn a() -> String; }` 但写闸送检时 trait 内无 `fn` 声明而顶层有 `fn a()`
+- **THEN** 第一条通过；第二条写闸 `Err`（trait 名必须 `Ops`）；第三条按「有 `fn` 声明必须有 `pub trait Ops`」`Err`；三者盘上字节按各自结论（失败零变化）
 
-#### Scenario: 注记可与 `$ref` 并存、本地别名判死
+#### Scenario: TS 协议声明面与见证形态
 
-- **WHEN** 分别写透传条目 `{"$ref": "../../Desktop/Agent/Child.schema.json#/$defs/Y", "description": "Y 的透传", "$comment": "写者注"}`、同一 `$ref` 再加 `"type": "object"`、`{"$ref": "#/$defs/A"}`
-- **THEN** 第一条写闸通过并被判为透传（`.i.ts` 出 `export { Y } from …`、`.i.rs` 出 `pub use …`，零本地定义）；第二条 `ApiError`（点名 `type` 与注记集）；第三条 `ApiError`（点名本地别名与「直接写 `$ref`」的出路）；三者盘上字节零变化（写闸分支）
-
-#### Scenario: 同结构不同类型不合并
-
-- **WHEN** schema 声明两个 `type: object` 且 `properties` 序列完全相同的类型 `TurnQuestion` 与 `ProjectConfig`
-- **THEN** 生成两个独立定义、`$ref` 各自指向自己的键；MUST NOT 合并为一条
-
-### Requirement: 关键字集、类型映射与错误面
-
-接口定义 SHALL 只用标准 JSON Schema 关键字加**五个**扩展构造（`x-` 面封闭，MUST NOT 自造新的 `x-` 前缀键）：
-
-| 关键字 | 语义 | 生成 |
-|---|---|---|
-| `object` / `const` / `default` / `oneOf` / `array` / `minimum` / `maximum` / `$ref` | 标准关键字（`enum` **已退役**，见本条末；`array` 与对象型 `additionalProperties` 在条目层与值位同为合法形态——条目层即**具名容器类型**，见「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」） | 见映射表 |
-| `x-class` | 声明为类：`properties` 可含方法（`x-function`）与数据字段（其余值形态）；MUST 带 `type: "object"`、MUST NOT 带 `additionalProperties`；`required` 只允许列数据字段。顶层内联与 `$defs` 两处同一形状；公共 / 内部只由 `properties` 导出面决定（只约束关系面；元素内部代码面全公开） | `pub struct`（`pub(crate)` 字段；**零 inherent 访问器**——对外读面由 schema 显式 `&self` 方法承担）+ `trait <C>Protocol`（构造 / 静态 / 方法；impl 手写；实例方法接收器由 `x-function.mutates` 决定）/ `export interface <C>`（数据字段**可变、零 `readonly`**：schema 属性即全公开）+ `export interface <C>Constructor`（**仅当有构造 / 静态时产出**；`x-constructor` 缺省而有 `x-static` 时补隐式零参 `new (): <C>`；**`properties` 完全为空时零实例 interface**，`new` 与指向本类型的 `$ref` 一律落 `unknown`；不产值声明） |
-| `x-function` | 函数签名：`params` / `returns` / `throw` / `async` / `owner` / `description` / `mutates`（只许 class 实例方法；§「接收者变异标记」）。模块级 `properties.<k>` 的值 = function 导出；class 条目内 = 方法 / `x-constructor` / `x-static` | 模块 function：`pub type <F> = fn(…) -> …;`（PascalCase 伴生类型别名，`pub`）+ 签名见证 `const _: <F> = super::<f>;` + 手写 `pub fn` / `.i.ts` 类型别名 `<F>`；class 成员：生成 `<C>Protocol` trait（`mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`），手写 `impl` |
-| `x-common` | 自由注记（`unit` / `note` / `since` / `owner` / `tag`）+ `degraded`（取值受封闭四值词表校验） | 不变换 |
-| `x-constructor` | **仅 `x-class` 条目**：规范构造入口，单个对象 `{ "x-function": { "params": [ … ] } }`，名字固定 `new`，`returns` / `throw` 禁止 | trait body `fn new(…) -> <C>` / `<C>Constructor` 的 `new (…)` |
-| `x-static` | **仅 `x-class` 条目**：「名字 → `{ "x-function": { … } }`」类型级静态方法表，名字非 `new` 且并入方法名族，返回本类型即工厂 | trait body `fn <名>(…) -> R` / `<C>Constructor` 的 `<名> (…)` |
-
-- **`x-function` 的落点 SHALL 封闭四处**：`properties.<k>.x-function`（模块操作）、`$defs.<T>.properties.<k>.x-function`（函数指针字段）、`$defs.<T>.x-constructor.x-function`（构造入口）与 `$defs.<T>.x-static.<名>.x-function`（静态方法，后两处只在 `x-class` 条目内可达）；其余位置（`items` / `additionalProperties` / `oneOf` / `anyOf` 及其更深层、`x-function` 自身子树）即 `ApiError` 并点名 JSON pointer。位置类错误的正确处置是**搬位置**，不是在渲染期兜底。
-- **类成员按形状二分**：`$defs.<T>.properties.<k>` 带 `x-function` 即方法，否则即数据字段；字段值形态沿用对象字段的 `value_type` 空间（标量 / 数组 / `$ref` / 可空 / union；内联 object 的既有退化不变）。内联 object 在**值位**是协议内合法形态（匿名 struct：`properties` + `required` 表达字段与可选性），产物补齐属后续变更——登记在「条目层与值位的键集封闭」的已知静默清单 L1。
-- **`properties.<k>` 的形态 SHALL 封闭三种**：`{ "x-function": { … } }`、`{ "$ref": "#/$defs/<名>" }`（且 `<名> ∈ $defs`）或 `{ "$ref": "<相对前缀><叶段>.schema.json#/properties/<op>" }`（同 crate 子元素 schema 的 **op reexport 指针**：fragment 固定 `#/properties/<op>`、`<op>` 过 `is_identifier`；别名键撞构造器名即写闸 `ApiError`，见「op reexport 契约词汇与生成物投影」）。其余形态（内联 `object` / 数组 / `oneOf` / 裸 `type`，以及 fragment 不是 `#/properties/<op>` 的 `$ref`）即 `ApiError`——内联 object 会经 `schema_type` 的 type 分派静默退化为 `Record<string, unknown>`（编译通过、类型全丢），这是本闸存在的唯一理由。「想复用类型就放进 `$defs`，想声明操作就用 `x-function`，想以别名再导出子元素 op 就用 op 指针」。
-- **`x-function` 内层是自由形状**：闸只判外层形态，MUST NOT 对 `x-function` 内层（`async` / `description` / `mutates` / `throw` / 将来可能有的 `deprecated`）做未知键校验（`x-constructor` 的 `returns` / `async` / `throw` 例外已由「类型的构造入口与静态方法」定形，`mutates` 的落点 / 值位由「接收者变异标记」定形，`throw` 的值位根由「错误通道 `throw`（函数级键）与 `outcome` 信封退役」定形，均属**语义**约束而非未知键闸）。值位封闭的遍历器 MUST 按此分流：签名内层不是 schema，只有 `params[].schema`、`returns` 与 `throw` 是值位根。
-- **op 的散文说明 SHALL 落在 `x-function.description`**：写**调用方要知道的语义**（它做什么 / 边界在哪 / 为什么），MUST NOT 写实现细节、MUST NOT 复述签名（签名就在同一处，复述是第二事实源）。`Contract::from_schema` 装配 `ContractOp.signature` 时 SHALL **解包** `x-function` 并**丢弃** `description`（`emit` 只读 `params` / `returns` / `owner` / `throw`，渲染无关字段不进 emit 输入）。op reexport 键没有 `x-function`——其 `ContractOp.signature` 恒为 `{}`、`reexport` 位记目标（见「op reexport 契约词汇与生成物投影」）。
-- **`$defs.<T>.description` 承载类型语义**，并 SHALL 进 `.i.rs` 的类型级注释（字段位与 `oneOf` 分支位同款；语义规则见「类型出生与生成属性策略」）；`$comment` 只承载**写者纪律**（人读、不生成），MUST NOT 被任何判据读取。
-- **注解载体三选封闭**：`description`（进 `.i.*` 文档注释的语义：类型 / 字段 / 变体三处；TS 侧的逐值注释本变更留白）/ `$comment`（只在源文件）/ `x-*`（只在本表**五项**内）。JSONC 行注释 MUST NOT 采纳（解析器多一份真相）。`title` / `examples` 是**标准注记键**（不携带断言、可有零消费者）：它们进两张允许集的注记子集、可与透传的 `$ref` 并存，但 MUST NOT 被当作文档注释的第四类载体。
-- **封闭词表 MUST 用 `oneOf: [{const, description}]` 表达**：`$defs` 条目顶层的 `enum` 数组已退役（装载期 `ApiError`，见「接口定义文件的装载校验与写闸」⑨）；`const` 只在 `oneOf` / `anyOf` 分支内合法且 MUST 是标量。退役理由：同一语义两种写法就是第二份真相，且两条路今天各缺一半（`enum` 数组没有逐值语义落点、`oneOf` + `const` 在 Rust 侧落 `Variant0` 兜底）。`oneOf` 与 `anyOf` MUST NOT 并存（两层同判，见「条目层与值位的键集封闭」G4）：两键并存时条目层优先 `oneOf`、值位优先 `anyOf`，同一份 schema 在两处含义不同。
-- 映射表（`object` → `struct` / `interface`；`oneOf` / `anyOf` 的**全 `const` 分支** → Rust `enum`（unit variant + 逐变体 `///`）/ TS 字面量联合、**带负载分支** → 带负载 `enum` / union；`x-class` → `pub struct`（`pub(crate)` 字段，零 inherent 访问器）+ `pub trait <C>Protocol`（实例方法 `mutates: true` ⇒ `&mut self`，缺省 / `false` ⇒ `&self`）/ `export interface <C>` + `<C>Constructor`（仅当有构造 / 静态时；数据字段为**可变**属性，零 `readonly`）；`x-constructor` / `x-static` → trait body 的 `fn new(…) -> <C>` / `fn <名>(…) -> R` 与 `<C>Constructor` 的同名成员（无值声明；语义定义归「类型的构造入口与静态方法」，写法属生成器决策）；标量 → newtype / 别名；**具名容器（条目层 `array` / `map`）→ Rust newtype 元组结构体（`Vec<T>` / `BTreeMap<String, T>`）/ TS 类型别名（`T[]` / `Record<string, T>`）**；非 `required` 字段 → `Option<T>` / `{field}?: T`；显式 null 三分支 → `Option<T>` / `T | null`；`x-function` → `pub type <F>` + 见证 + `pub fn` / `export type <F>` + `(…) => R`；`throw` 值位（函数级错误通道）→ Rust `Result<T, E>` / TS `{ ok: T } | { err: E }`——两槽模板由渲染器原生硬编码，不经 `common.json`，`T` 缺省 → `Result<(), E>` / `{ ok: void } | { err: E }`）与两条位置分派纪律 SHALL 逐条不变（`enum` 行的退役见上一条）。
-- **可选与可空两轴、纯 null 档**、**数组元素位可空加括号**、**标量必 newtype 不 trait**、**构造器名 MUST NOT 作模块 op**（模块级 `properties` 键出现 `new` / `default` / `from_*` / `build` / `with_*` / `empty` / `never` / `open` 即 `apiConstructorDeclared`；**类型级构造改走 `$defs.<T>.x-constructor`**，`$defs` 条目的 `properties.new` 同样被拒但与模块面判据分立；op reexport 的**别名键**同受此禁——`is_constructor(别名)` ⇒ 写闸 `ApiError` 专用文案、点名叫法与出路，不落 `apiConstructorDeclared`；目标 op 自身是构造器名不新增规则，由子侧 `apiConstructorDeclared` 兜住）、**枚举列举由函数承担**、**泛型不支持**、**TS 侧不做品牌类型**、**`common.json` 只承载映射规则** —— 除「构造器」一条按上述改写外，其余各条逐字沿用。
-- **两道人字闸（改写落点，判据内容不变）**：① **装载期**（`validate_schema` 同一实现）**七族名字**——`properties` 键 / `$defs` 键 / 透传键 / `x-function.params[].name` / `$defs` 条目的第一层 `properties` 键 / `x-function.owner` / `$ref` 末段名——MUST 是 ASCII 标识符 `[A-Za-z_][A-Za-z0-9_]*`，不成立即 `ApiError` 并点名族别与 pointer（`x-constructor` 的名字固定 `new`、不设槽位；`x-static` 的键并入「方法名」族，族别数仍七）；同趟遍历另判 `x-function` 落点、`required ⊆ properties` 与 `x-class` 的骨架判据（`type` / 无 `additionalProperties` / `required` 只列数据字段；见「类型的构造入口与静态方法」）。② **渲染期**一切来自契约的字符串字面量与注释 MUST 经该语言单点转义；`emit` 内零标识符判据、两侧 `value_type` 零 `x-function` 分支是它的机械判据。
-- **四条明确不做**逐字沿用（`x-interface` / `x-nominal` / `x-singleSource` 独立构造、自造协议记法、L/S 双层锁、Zod 作通用载体）。
-
-#### Scenario: 内联 object 在写闸即被拒
-
-- **WHEN** `write` 落一份把 `properties.send` 写成 `{"type": "object", "properties": {...}}` 的 schema
-- **THEN** `Err` 零落盘，文案给出二选一形态与「想复用类型就放进 `$defs`」的出路；该内联形态 MUST NOT 抵达 `emit`（否则 TS 侧静默退化为 `Record<string, unknown>`）
-
-#### Scenario: 函数指针字段与模块操作可辨
-
-- **WHEN** schema 同时含 `properties.parse` 的 `x-function` 与 `$defs.Widget.properties.parse` 的 `x-function`
-- **THEN** 两处落点均合法（封闭四处中的前两处）；前者生成为模块级 `pub fn`，后者生成为 `pub parse: fn(&str) -> …` 字段，互不吞并
-
-#### Scenario: `x-function.description` 进契约但不进 emit
-
-- **WHEN** 某 op 的 `x-function` 带 `description` 与 `returns`，装载后取 `ContractOp.signature`
-- **THEN** `signature` 恰为解包后的 `{params, returns, owner?}`（`description` 已丢弃）；`.i.rs` 的签名见证与不带 `description` 时逐字节相同
-
-#### Scenario: `x-class` 的字段与方法并存
-
-- **WHEN** 写 `{"$defs":{"Store":{"type":"object","x-class":true,"properties":{"count":{"type":"integer"},"open":{"x-function":{"returns":{"type":"boolean"}}}},"required":["count"]}}}`
-- **THEN** `verify_defs` 通过；`.i.ts` 出 `count: number;` 与 `open: () => boolean;`；`.i.rs` 出 struct 字段 `pub(crate) count: i64` 与 trait 方法 `fn open(&self) -> bool;`（零 inherent 访问器）；去掉 `required` 后字段两侧变可选（`count?: number;` / `Option<i64>`）
-
-#### Scenario: `required` 列方法即错
-
-- **WHEN** `x-class` 条目的 `required` 列出 `properties.open`（`open` 带 `x-function`）
-- **THEN** `ApiError`，文案点名 `$defs.Store.required[0]` 与 `open`，并给出「`required` 只列数据字段」的出路
-
-#### Scenario: 自造 `x-` 键被拒
-
-- **WHEN** schema 顶层出现 `x-note` / `x-owner` 一类新前缀键，或 `properties.<k>` 出现 `x-deprecated`
-- **THEN** 前者触发「零未知顶层键」`ApiError`（文案列封闭六项与 `x-` 面五项）；后者触发形态白名单 `ApiError`（`properties.<k>` 只允许 `x-function` 或 `$ref`）；`$defs` 条目层出现表外前缀键另由键集封闭拒收（点名条目与键）
-
-#### Scenario: 构造器声明即契约自身矛盾
-
-- **WHEN** schema 的**模块级** `properties` 出现键 `new`（带 `x-function`）
-- **THEN** 报 `apiConstructorDeclared` 并点名该 op；删掉该键后模块级不再出现 `new()`，构造入口改由 `$defs.<T>.x-constructor` 声明（零字段 object 条目仍自动产 `new()`）
-
-#### Scenario: op reexport 别名撞构造器名由写闸拒收
-
-- **WHEN** 分别把 `properties.open` / `properties.with_validate` 写成外部 op 指针（目标 op 合法），再把 `properties.ask_validate` 写成同样形态
-- **THEN** 前两者写闸 `ApiError` 且零落盘，文案点名别名与出路（「模块级 op 别名 MUST NOT 用构造器名；构造入口写 `$defs.<T>.x-constructor` / `x-static`；别名改叫 `ask_validate` 一类」），**不**落 `apiConstructorDeclared`（装载期结构上收不到）；后者 `Ok` 落盘并在响应追加「接口已校验」
-
-#### Scenario: 封闭词表的两种写法只有一种合法
-
-- **WHEN** 分别写 `{"$defs": {"Mode": {"enum": ["a", "b"]}}}` 与 `{"$defs": {"Mode": {"oneOf": [{"const": "a", "description": "甲"}, {"const": "b"}]}, "properties": {"Mode": {"$ref": "#/$defs/Mode"}}}}`
-- **THEN** 前者 `ApiError`（文案点名 `$defs.Mode.enum` 与 `oneOf` + `const` 的出路）；后者写闸通过，`.i.rs` 出两个 unit variant（首个带 `/// 甲`）、`.i.ts` 出 `export type Mode = 'a' | 'b';`
+- **WHEN** 写 `.i.ts`：`export declare function walkRun(r: RunRequest): Promise<ChangeRunStatus>;` + `export declare class Widget { constructor(name: string); public run(): void; public static refresh(): void; }` + `export interface RunRequest { root: string }`；实现文件写 `import type * as apiGen from './ops.i';` + `walkRun satisfies typeof apiGen.walkRun;`
+- **THEN** 写闸通过（成员 `public`、constructor 不写 `public`、async 靠 `Promise<T>`）；协议声明集读出 op `walkRun` / class `Widget` / type `RunRequest`；实现侧 `satisfies` 记为 S2 见证；`declare async function` 与缺 `public` 各被写闸 `Err`
 
 ### Requirement: 生成物落点与入口查找
 
-生成物 SHALL 落**实现入口文件同级**（`<入口主干>.i.rs` / `<入口主干>.i.ts`），其中 `<入口主干>` SHALL 为入口文件名的**去扩展名形态**（`crates/infra/archi/src/lib.rs` → `lib`、`views/welcome-view.tsx` → `welcome-view`、`packages/desktop/src-tauri/src/lib.rs` → `lib`）。入口 SHALL **只由模型显式 `entry` 给出**——MUST NOT 有语言约定候选、MUST NOT 有生成面兜底；生成物路径因此是**入口的单值函数**，元素根路径（`path`）MUST NOT 参与落点派生（`path` 只回答「覆盖哪些代码」）。
+**(本变更为「协议地址与入口查找」：落点公式不变，载体从生成物换协议、地址多一态 `api`。)**
 
-- **`entry` 三态（字段定义见 `desktop-archi-model`「架构模型文件格式与字段封闭」）**：
+协议与入口的落点 SHALL 沿用「入口同级、同主干」公式，入口 SHALL 只由模型显式 `entry` 给出——MUST NOT 有语言约定候选、MUST NOT 有生成面兜底；协议地址是 `api` 字段（显式 / 省略由 `entry` 派生）的单值函数，`path` MUST NOT 参与落点派生（`path` 只回答「覆盖哪些代码」与「地址是否越界」）。
+
+- **协议地址三态（`api` 字段，定义归 `desktop-archi-model`）**：
 
   ```
-  entry 未声明        → EntryState::Absent(EntryAbsence::Undeclared)   // apiEntryMissing（warn），零实体
-  entry = "none"      → EntryState::Absent(EntryAbsence::Disabled)     // 零判据、零实体（合法终态）
+  api = "none"                 → 无协议地址（零判据、零收录）
+  api = 显式 repo 相对源文件路径 → 该路径（须落在元素 path 覆盖范围内，否则装载期 outsidePath）
+  api 省略                     → 由 entry 派生：paths::api_rel(entry, kind) = <入口目录>/<入口主干>.i.<ext>
+                                   （= 旧 generated_rel 公式，一字不差；entry 缺失 / "none" ⇒ 派生不出 ⇒ 静默）
+  ```
+
+  显式路径与派生地址**同一套**形态判据（`invalidValue` / `outsidePath` / `duplicatePath`）；两元素共用同一协议地址 ⇒ `duplicatePath`（`message` 点名 `api` 槽）。
+- **`entry` 三态与解析链逐字沿用**（`entry_state` 检查面 / `generation_entry` 生成面 → 本变更后后者换为「协议地址判定面」）：
+
+  ```
+  entry 未声明        → EntryState::Absent(EntryAbsence::Undeclared)   // apiEntryMissing（warn）
+  entry = "none"      → EntryState::Absent(EntryAbsence::Disabled)     // 零判据（无入口 ⇒ 无协议）
   entry 有值 + 形态非法 → EntryState::Invalid(EntryProblem::Malformed)   // warn
   entry 有值 + 不在盘   → EntryState::Invalid(EntryProblem::NotOnDisk)   // warn（契约先行合法）
-  entry 有值 + 越界/重复 → 装载期停摆（不做 EntryState——图根本装不进来）
+  entry 有值 + 越界/重复 → 装载期停摆（不做 EntryState）
   entry 有值 + 全通过   → EntryState::Resolved { form, entry }
   ```
 
-  `EntryProblem` SHALL 恰两值（`Malformed` / `NotOnDisk`）——`OutsidePath` / `Duplicated` 已搬装载期（`DiagnosticKind::entryOutsidePath` / `duplicatePath`），检查期不可达，MUST NOT 以任何理由复活为第三值。
-- **入口派生只有一条链、两消费面**：`entry_state`（**检查面**，含在盘判据）与 `generation_entry`（**生成面**，声明即信任）；两者共用同一「只读显式 `entry` + 归一 + 形态派生」，唯一差别是存在判据。生成面的消费者 SHALL 恰为**一处**——生成物渲染（`render_all`）；原第二处（`INDEX.toml` 的 `generated` 列派生）随索引删除。判据面（`apiMissing` 等十判据的门控）、投影面与 `bootstrap` MUST NOT 换用生成面（契约先行中间态会误报 `apiMissing`）。
-- **入口推导的四个负断言（MUST NOT，逐条可 grep）**：① MUST NOT 由 `path` 类型推入口（文件型根 = 根文件自身、目录型根 = `<root>/src/lib.rs` / `mod.rs` / `index.ts(x)` 四候选、空 `path` = 无入口）——`entry_candidates` 函数删除；② MUST NOT 由「首个落盘者」定序；③ MUST NOT 有生成面兜底（原「文件型根未声明 `entry` 也产出」整支删除）；④ MUST NOT 由 `Language` 猜测后缀（`generated_kind(Language::Unknown) → Rust` 分支不可达即删除；`language_of` 本体保留，`$ref` 目标过滤仍在用）。
-- **`<root>` 的残留语义（正名）**：`path.first()` 经 `normalize_root` 归一后的形态**只服务透传命名与 crate 归属**：`module_name` 取末段（TS import 名）；`rust_module_path` 取相对 crate `src/` 的**逐段**路径（`.../src` → `crate`、`.../src/a/b` → `crate::a::b`；`lib.rs` / `main.rs` / `mod.rs` 收尾按 crate 根 / 父目录处理，单文件 `.rs` 取主干；任一段非合法模块段即 `None`）；`crate_root` 取 `src` 段的父目录，无 `src` 时按 `crates/<组>/<名>` 识别 crate 目录，两者皆无（前端目录 / 相对 `src`）⇒ `None`。MUST NOT 参与入口派生、MUST NOT 参与生成物落点、MUST NOT 参与 `.i` 归属。`path` 条目仍以源扩展名结尾判文件型（型态判据），但该型态**不再影响入口**。
-- **`.i` 归属 = entry-keyed（恒等映射）**：`.i.<ext>` 生成物（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰为 `i` 且模块名非空）的归属 SHALL 由 `OwnerIndex` 的**入口索引**直接命中——生成物路径恒为「某元素 `entry` 的同目录、同主干、后缀 `.i.<ext>`」，故 `entry → generated_path` 是纯字符串函数，归属与生成是同一映射的两个方向。MUST NOT 保留「整组剥离 ∪ 替换扩展名 ∪ 主干对齐」三候选并集（`strip_candidates` / `OwnerEntry.stem` 删除）；MUST NOT 有 `Owner::Ambiguous` 分支（I7 停摆后不可达）。
-- **`Owner` 两值**：`Owner::Element { fqn }` / `Owner::None`。同名入口 / 同名根在装载期已停摆，归属面不再需要「不任选」的第三态；`scan.unmatchedFiles[]` 因此只承载真正无主的文件。
-- **「无入口」是合法终态，两种成因可辨**：`Absent(Undeclared)`（设计阶段，warn）与 `Absent(Disabled)`（明说无入口，零判据）在实体产出上相同（零 `.i`、零入口级测试、跳过架构-代码检查），在判据上相反。MUST NOT 用 `api = none` 冒充 `entry = "none"`——`api = none` 不再豁免入口判据（见 `desktop-archi-api-check`）。
-- **`apiEntryMissing` 的语义**：`Absent(Undeclared)` 或 `Invalid(_)` ⇒ 该元素不是可用模块 ⇒ 报一条 `apiEntryMissing`（warn，定义见 `desktop-archi-api-check`）。`Absent(Disabled)` 零 finding。`.i` 生成物在盘 MUST NOT 当作入口的替代证据（生成物是入口的函数，且生成面信任声明）。
-- **生成物与入口同目录**：`#[path]` 的值 SHALL 为字面量且恒为入口同级的生成物文件名（零 `../`、零目录段）：
-
-  | 入口 | `#[path]` 值 |
-  |---|---|
-  | `<dir>/src/lib.rs` | `"lib.i.rs"` |
-  | `<dir>/index.ts` | `"index.i.rs"` / `"index.i.ts"` |
-  | `<root>.tsx`（文件型根） | `"<主干>.i.ts"` |
-
-  等值判据 SHALL 由测试直接断言「入口行的字面量 == `generated_path(entry).file_name()` == `<入口主干>.i.<后缀>`」；MUST NOT 手写与入口主干不等值的形态。
-- **`#[path]` 的读盘面 SHALL 与写盘面同一条限根纪律**：取数器定位 `#[path = "…"] mod` 时 MUST 满足三条——① **反斜杠归一在折叠之前**；② 分段折叠（`""` / `.` 跳过、`..` 弹栈、栈空即拒）；③ **`join` 后复核**目标仍在观察根之下（`starts_with(root)`）。任一条不成立即**不命中该子树**（MUST NOT 新增错误变体、MUST NOT panic）。
-- **TS 侧 `import type` 路径 SHALL 由入口到入口派生**：specifier = 从来源入口所在目录到目标生成物主干（`<目标入口主干>.i`，无 `.ts` 扩展）的相对路径——同目录 `./<主干>.i`、跨目录先上溯公共祖先再逐段下行。单点 SHALL 是 `paths::ts_import_specifier(from_entry, to_entry) -> Option<String>`：两侧都须是 TS 源入口，非法形态或目标无可用入口 ⇒ `None`，渲染器只出 `// 透传自 <FQN>` 注释。MUST NOT 在渲染器手算 `../` 层数；`EntryForm` 三值保留为入口形态投影（`EmitTarget.form`），MUST NOT 参与 specifier 派生。`.i.ts` 生成物落点仍与入口同级；透传语料按语言拆两份（`nested-ref` 钉 Rust 模块路径、`nested-ref-ts` 钉深度 2 的 `./drift/mod.i`，契约与模型其余内容逐字相同）。
-- **MUST NOT 生成 `_ext.rs`**：生成物只含类型定义与自动构造器；`impl` 块写在模块内任意手写文件。生成 / 手写分离靠**文件命名**（`.i.rs` / `.i.ts`）而非目录分离。
-- **不强制模块成目录，也不禁止目录成模块**：单文件根元素 MUST 声明 `entry = <根文件自身>`；目录型根 MUST 显式声明入口（约定默认已不存在）。MUST NOT 因「目录型根没有入口」要求新增字段或解析分支——`entry` 就是那个字段。
-- **入口编排 SHALL 固定为**：入口文件顶部 `#[path = "<文件名>"] mod api_gen;` + 重导出——`package` 元素用 `pub use api_gen::*;`（公共边界），`module` / `composite` 元素用 `pub(crate) use api_gen::*;`（crate 内部）；既有 `pub mod` 声明原样不动；同名类型冲突由编译器报 E0255，不会静默覆盖。
-- **生成物可见性分档**：`.i.rs` / `.i.ts` 的**类型声明恒 `pub` / `export`**（不随元素 kind 变化）；crate 外可达性由**实现文件的重导出**与模块声明共同决定。`package` = 公共边界（`pub use`）；`module` = crate 内部（`pub(crate) use`）。透传条目的可见性**跟随目标元素**：目标为 `module` 时生成 `pub(crate) use`，MUST NOT 因引用方是 `package` 而把内部类型对外提升。TS 侧无 `pub(crate)` 对应物：内部 `.i.ts` 仍 `export`，外泄边界由包入口 barrel（不重导出）承担。
-- **父子路径重叠不缩窄父契约**：最长前缀匹配已正确处理（`.../src/scan/x.rs` 归 `Scan`、`.../src/dto.rs` 归 `Archi`）；该条属归属面，与入口无关。
+  `EntryProblem` SHALL 恰两值（`Malformed` / `NotOnDisk`）——`OutsidePath` / `Duplicated` 在装载期（`DiagnosticKind::OutsidePath` / `duplicatePath`），检查期不可达。
+- **`paths::schema_*` → `paths::api_*` 改名**：`schema_path` / `schema_rel` / `schema_fqn` 改 `api_path` / `api_rel` / `api_fqn`（30 处引用）；`generated_rel(entry, kind)` 升格为「协议默认地址派生」；`api` 显式路径归一后与 `entry` 同口径（剥 `./`、POSIX、形态非法即 `invalidValue`）。
+- **协议地址的收录集 = `api::format::protocol_addresses(root)`**（单点）：遍历模型元素 → 跳过 `path` 空 / `api = "none"` / 派生不出的 → 取显式 `api` 或 `entry` 派生 → 去重排序 → 只刷在盘文件（缺 = `apiMissing` 判据的事，**不造**）。红线段两闸与 `archi_api_format` MUST 共用这一个遍历，MUST NOT 各算一份。
+- **`.i` 归属 = 地址键（恒等映射）**：`.i.<ext>` 文件（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰 `i` 且模块名非空）的归属 SHALL 由 `OwnerIndex` 的**协议地址索引**直接命中（地址 → 元素，双射）；`Owner` 两值（`Element` / `None`）；MUST NOT 保留 strip-candidates 三候选并集或 `Owner::Ambiguous` 分支。
+- **协议与入口同目录（默认地址）**：`#[path]` 的值 SHALL 为字面量且恒为入口同级的协议文件名（零 `../`、零目录段）；等值判据由测试直接断言「入口行的字面量 == 协议地址的 basename == `<入口主干>.i.<后缀>`」。
+- **`#[path]` 读盘面限根纪律**：取数器定位 `#[path = "…"] mod` 时 MUST 满足三条——反斜杠归一再折叠 / 分段折叠 / `join` 后复核仍在观察根之下；任一不成立即不命中（MUST NOT 新增错误变体、MUST NOT panic）。
+- **TS 侧 `import type` 路径由协议地址到协议地址派生**：specifier 单点为 `paths::ts_import_specifier(from, to) -> Option<String>`（同目录 `./<主干>.i`、跨目录先上溯公共祖先再逐段下行）；渲染器 MUST NOT 手算 `../` 层数。
+- **路径形态非法即拒收（安全边界）**：元素入口或 `api` 取绝对路径 / 含盘符 / 含 `..` 段 / 含空段 / 为空串 ⇒ 协议地址 / `entry_state` 一律返回空或 `Absent`；写盘单点（`infra/archi` 的 `write_artifacts`）SHALL 另以目标须落在观察根之下（`starts_with(root)`）复核，越界即拒绝并零副作用。
 
 #### Scenario: 入口三态各一条
 
 - **WHEN** 分别对「未声明 `entry` 的 `path` 非空元素」「`entry = "none"` 的元素」「显式 `entry = "packages/desktop/src-tauri/src/lib.rs"` 的元素」取 `entry_state`
 - **THEN** 依次为 `Absent(Undeclared)` / `Absent(Disabled)` / `Resolved { form: …, entry: … }`；第一例产一条 `apiEntryMissing`（warn）、第二例零 finding；三例的生成集分别为「零」「零」「含 `<入口主干>.i.rs`」；五例均不 panic，MUST NOT 出现任何约定候选
 
-#### Scenario: 形态非法与不在盘各一条
-
-- **WHEN** 分别构造 `entry` 形态非法（无扩展名 / 绝对路径）与 `entry` 指向不存在文件；再补一例 `entry` 指向另一个元素 `path` 内的文件
-- **THEN** 前两者依次为 `Invalid(Malformed)` / `Invalid(NotOnDisk)`（各一条 `apiEntryMissing` warn，文案点名具体理由）；第三例由**装载期**报 `entryOutsidePath`（整图停摆，`entry_state` 根本不被调用）；MUST NOT 有第四种 `EntryProblem`
-
-#### Scenario: 双解析面只差存在判据
-
-- **WHEN** 对同一元素（同一进程、同一模型集）分别取检查面与生成面：① 显式 `entry` 而文件**不在盘**；② `entry = "none"`；③ 显式 `entry` 且文件在盘
-- **THEN** ① `entry_state = Invalid(NotOnDisk)` 而 `generation_entry = Resolved`（前者产一条 `apiEntryMissing`，后者使渲染产出 `<入口主干>.i.rs`）；② 两面皆 `Absent(Disabled)`、零生成物、零判据；③ 两面皆 `Resolved`。三例均不 panic、不读源码抽符号、不新增解析分支
-
-#### Scenario: 生成物落入口同级且 #[path] 无目录段
-
-- **WHEN** 对 crate 形态（入口 `crates/infra/archi/src/lib.rs`）、子目录模块形态（入口 `crates/core/archi/src/scan/mod.rs`）、文件型根（入口 `views/welcome-view.tsx`）分别取 `paths::generated_path` 与入口行字面量
-- **THEN** 三者落点为 `crates/infra/archi/src/lib.i.rs`、`crates/core/archi/src/scan/mod.i.rs`、`views/welcome-view.i.ts`（= 各自 `<入口主干>.i.<后缀>`，与入口同目录）；`#[path]` 字面量逐字等于 `generated_path(...).file_name()`；含 `../` 或目录段的形态即判红
-
-#### Scenario: .i 归属由入口直接命中
-
-- **WHEN** 分别求归属：① `crates/infra/archi/src/lib.i.rs`（元素 `entry = crates/infra/archi/src/lib.rs`）；② `views/welcome-view.i.ts`（元素 `entry = views/welcome-view.tsx`）；③ `components/agent/index.i.ts`（元素 `entry = components/agent/index.tsx`）
-- **THEN** 三者各归其元素（入口索引恒等命中，不经 `path`、不经三候选）；`strip_candidates` / `OwnerEntry.stem` / `Owner::Ambiguous` 三符号在产品源码内零命中；非 `.i` 路径归属与改造前逐字相同
-
 #### Scenario: 入口推导零约定候选
 
 - **WHEN** 对「目录型根 `crates/infra/archi/` 且盘上有 `src/lib.rs` 但未声明 `entry`」的元素取检查面与生成面
 - **THEN** 两面皆 `Absent(Undeclared)`、零生成物、一条 `apiEntryMissing` warn；`entry_candidates` 在源码内零命中；MUST NOT 因盘上有 `src/lib.rs` / `index.ts` 而自行推出入口
-
-#### Scenario: 本仓入口面读数（本变更后）
-
-- **WHEN** 对本仓 48 个 `path` 非空元素跑 `entry_state`
-- **THEN** 显式 `entry` **6 处**（`Backend.Shell` / `Backend.Tools.ExportBindings` / `Backend.Core.Archi` / `Backend.Core.Foundation` / `Backend.Core.Notification` / `Backend.Infra.ArchiRuntime`）+ `"none"` **1 处**（`Desktop.GeneratedBindings`）；其余 **41** 条 `Absent(Undeclared)` 各一条 `apiEntryMissing`（warn，不阻断）；`Invalid` **0** 条；MUST NOT 为目录模块补 `entry`（约定默认已不存在，补 `entry` 是数据治理，不在本 change）
 
 #### Scenario: 生成物中继元素的 none 不是债
 
 - **WHEN** 对生成物中继元素（`kind = module` / `api = none` / `entry = "none"` / `path = ./packages/desktop/src/types/generated/`）跑一次全量检查
 - **THEN** 它零 `apiEntryMissing`、零 `.i`、恰一条 `docMissing`（派生 md 不在盘）；把它改成未声明会立刻多一条 `apiEntryMissing`（warn）——两态可辨即三态第二态的存在理由
 
-#### Scenario: 生成物与手写 impl 共存编译
-
-- **WHEN** 入口文件 `crates/infra/archi/src/lib.rs` 写 `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::LocalArchiCheck;`，同级生成物 `crates/infra/archi/src/lib.i.rs` 含 `pub struct LocalArchiCheck;` + `impl` 内 `new()`，手写文件另有 `impl Default for LocalArchiCheck`
-- **THEN** 编译通过，外部可经入口路径引用 `LocalArchiCheck::new()` 且签名受生成物约束
-
-#### Scenario: 同名冲突不静默覆盖
-
-- **WHEN** 生成物定义了元素内已手写的同名类型且入口 `pub use api_gen::*;`
-- **THEN** 编译器报 E0255（重复定义），MUST NOT 静默采用其一
-
 #### Scenario: 路径形态非法即拒收（安全边界）
 
 - **WHEN** 元素入口或契约 FQN 取绝对路径 / 含盘符 / 含 `..` 段 / 含空段 / 为空串（如 `entry = "../x.rs"`、`fqn = "App..X"`）
 - **THEN** `contract_path` / `schema_path` / `generated_path` / `entry_state` 一律返回空或 `Absent`（`Malformed` 归 `Invalid`），不 panic、不落到仓外；`root.join(绝对路径)` 的「替换 base」与 `..` 的「上溯」因此结构上不可达。**第二层**：写盘单点（`infra/archi` 的 `write_artifacts`）SHALL 另以目标须落在观察根之下（`starts_with(root)`）复核，越界即拒绝并零副作用
 
+#### Scenario: 默认地址由 entry 派生
+
+- **WHEN** 对 `entry = crates/infra/archi/src/lib.rs` 且 `api` 省略的元素取协议地址；对 `entry = views/welcome-view.tsx` 的另一元素取同一公式
+- **THEN** 两地址依次为 `crates/infra/archi/src/lib.i.rs` 与 `views/welcome-view.i.ts`（= 各自 `<入口主干>.i.<后缀>`，与入口同目录）；公式与旧 `generated_rel` 逐字相同
+
+#### Scenario: `api` 三态各一条
+
+- **WHEN** 三个元素分别写 `api = "none"`、`api = "./packages/desktop/x.i.rs"`（在 `path` 内）、省略 `api` 且 `entry = "none"`
+- **THEN** 三者依次：无协议地址（零收录、零判据）；协议地址 = 显式路径；派生不出 ⇒ 静默（零 `apiMissing`）；`api = "none"` 而该地址上 i 文件在盘另判 `apiUnexpected`
+
+#### Scenario: 地址越界与重复在三字段同词
+
+- **WHEN** 分别构造 `api` 落在 `path` 之外、`path` 自身落在观察根外、两元素 `api` 指向同一文件的三份模型
+- **THEN** 都判装载期 `DiagnosticKind::OutsidePath`（前两例，`message` 分别点名 `api` / `path` 字段）或 `duplicatePath`（第三例，`message` 点名 `api` 槽），模型停摆、`elements` / `relations` 清空
+
+#### Scenario: 收录集单点
+
+- **WHEN** 审查 `protocolForeignDep` / `protocolUndeclaredDep` 两闸与 `archi_api_format` 的取数来源
+- **THEN** 三处均调 `api::format::protocol_addresses(root)`，源码内零第二份「遍历模型求协议地址」的实现；不满足条件（`path` 空 / `api = "none"` / 派生不出）的元素零出现
+
 ### Requirement: 生成物入仓与零 diff 门挂载
 
-**两类**生成物 SHALL 全部入仓并进零 diff 门，形态沿既有 `bindings.ts` 先例（MUST NOT 另造第二套守卫机制）：
+**(本变更为「协议 ↔ 代码对账门」：生成物机制整体退役，零 diff 门换对账门。)**
 
-| 生成物 | 落点 | 入库 | 门禁 |
-|---|---|---|---|
-| `<入口主干>.i.rs` | **元素实现入口同级**（`crates/infra/archi/src/lib.i.rs`） | 是 | 生成物检查零差异 + `cargo check` |
-| `<入口主干>.i.ts` | **元素实现入口同级**（`views/welcome-view.i.ts`） | 是 | 生成物检查零差异 + `tsc --noEmit` |
+**不再有生成物**：`.i.*` 是手写真相（协议），MUST NOT 由任何生成器渲染 / 覆盖 / 从磁盘删除。本仓的双产物绑定 `bindings.ts` / `bindings.zod.ts` 不受影响（沿其既有生成物机制）。协议文件 SHALL 入仓（git 基线是人工 review 与审计的入口）。
 
-- **`INDEX.toml` 已删除（本变更）**：三类 → **两类**。原索引的每一列都有内存等价物且已出线（见「契约资产形态与唯一手写真相」末段）；MUST NOT 以「跨元素聚合快照」为由复活它。
-- **「索引是生成物」的陈述零命中（本轮回溯补）**：索引删除后，产品源码与知识文本 MUST NOT 再有把它当作生成物的措辞——三处注释属登记面的机械随动：`crates/infra/agent/src/compose.rs`（`model_write_lock` 的「生成物（索引 `INDEX.toml` / `.i.rs` / `.i.ts`）」）、`crates/infra/agent/src/sdk/tools.rs`（`validate_interface` 的射程清单）、`src-tauri/src/commands/archi/mod.rs`（`archi_api_check_inner` 的冷启动说明——改动前是**假陈述**：应生成集已不含索引）。改的只是措辞与事实：锁面两条 glob、写闸射程与命令行为（`Ok` / `Err` 面、出参四键）MUST NOT 随动。同批澄清：`三类差异` 一词指 `mismatched` / `orphaned` / `missing` **三列**，与本变更「三类生成物 → 两类」不是同一件事，MUST NOT 被一并改写。
-- **`<叶段>.schema.json` 不是生成物**：它是手写真相（第二份资产），MUST NOT 进生成物检查的应生成集、MUST NOT 进 `orphaned` 列、MUST NOT 由任何生成器写出。它同样入库（git 基线是人工 review 与审计的入口）。
-- **孤儿扫描 = 「`.i.rs` / `.i.ts` 命名判据 + 全仓源文件遍历」**：应删未删的判定面 SHALL 是「盘上文件名的 `.i.<ext>` 判据（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰为 `i` 且模块名非空）」×「全仓源文件遍历（沿用 `scan::walk_source_files` 的 gitignore 感知与既有剪枝）」；MUST NOT 有「索引根」这一枚举根（原 `api_dir_artifacts` 删除）。深度上限防环、符号链接不跟随、`read_dir` 只出现在有界枚举里、repo 相对路径串由同一 `display` 单点产出，四条纪律逐字沿用。**时序纪律**：索引文件与「枚举索引」的代码 MUST 同批删除——删掉枚举面后，遗留的旧索引文件既不在应生成集也不在枚举集，再没有判据能发现它。
-- **驱动入口（脚本入口已下线）**：本仓 MUST NOT 提供该能力的 CLI / pnpm 脚本入口——生成与检查经下述三条驱动面按需调用。`check` 链 SHALL 为三段：`server:check && bindings:export && client:check`。
-- **单一实现、多驱动面**：渲染与两类差异比对各有唯一实现（`core/archi` 纯函数），写盘有唯一实现（`infra/archi` 的 `write_artifacts`）；消费路径 SHALL 恰为**三条**——两 IPC（检查 / 生成）与 **agent 工具 `archi_generate`**。三者 MUST NOT 各写一份渲染、比对或写盘；agent 工具 SHALL 经 `core/archi` 的 `ArtifactWriter` 端口把写盘委托给同一 `write_artifacts`。
+- **零 diff 门 → 对账门**：
+  - `archi_api_check` 出参 SHALL 为 `{ meta, unformatted, orphaned }`（`mismatched` / `missing` 零命中；旧 `missing` 归 `apiMissing` 判据）；
+  - `unformatted = format_source(原文) != 原文`（头注释块未刷 / 过旧）；`orphaned` = 盘上 `.i.*` 不在 TOML 收录集（**不删只报**）；
+  - 门禁（`archi_check` / 门禁 runner）：`apiFindings` 的 `error` 档非空 ⇒ `passed = false`（既有三合取形状不变）；`unformatted` 非空 ⇒ 只提示跑 `archi_api_format`（不写盘、不动 `passed`）。
+- **对账（名字面 + 软性继承）**：`apiUnfulfilled` / `apiUndeclared` / `apiShadowing` 沿用既有名字面语义（「协议声明集 vs 实现导出集」）；新增 `protocolUnlinked`（warn，见 `desktop-archi-api-check`）。
+- **`orphaned` 扫描 = 「`.i.<ext>` 命名判据 + 全仓源文件遍历」**：沿用 `scan::walk_source_files` 的 gitignore 感知与既有剪枝；MUST NOT 有「索引根」这一枚举根；深度上限防环、符号链接不跟随、repo 相对路径串由同一 `display` 单点产出，四条纪律逐字沿用。
+- **驱动入口（三条，同源）**：IPC `archi_api_check` / IPC `archi_api_format` / agent 工具 `archi_contract(action = "format")`（+ `archi_check` 的 `artifacts` 三槽同源）；渲染 / 比对在 `core/archi` 纯函数、写盘在 `infra/archi::api_artifacts::write_artifacts` 单点；MUST NOT 各写一份。
+- **脚本入口已下线**：本仓 MUST NOT 为该能力提供 CLI / pnpm 脚本入口；`check` 链 SHALL 为三段：`server:check && bindings:export && client:check`。
 - **`knip` 边界**：`knip.json` 的 `ignore` SHALL 含 `src/**/*.i.ts`；MUST NOT 新增 `ignoreExportsUsedInFile` 或 `ignoreDependencies`。
-- **类型绑定再生成**：`ArchiApiFindingKind`（十一值）/ `ArchiApiFinding` / 报告字段 `apiFindings` / `ArchiModuleDetail` 的新字段 SHALL 经 `bindings:export` 进 `bindings.ts` 与 `bindings.zod.ts`；本能力 MUST NOT 手写前端类型镜像。**工具响应层的字段不走该面**：`archi_generate` 的 `{ written, unchanged, conflicts }` 与 `archi_api(check)` 的 `remedy` 是字符串响应，MUST NOT 进 DTO 或 bindings。
-- **TS 侧形状校验的机制前提**：实现侧 SHALL 用**命名空间** type 导入（`import type * as apiGen from '<本模块>'`）引用生成的 `.i.ts` 并标注返回类型；类型面一并对外时写 `export type <T> = apiGen.<T>;`（与同名 `export const` 各自占据类型面 / 值面）。**具名 type 导入（`import type { <C> }` / `import type { <C>Constructor }`）MUST NOT 成为实现引导**：实现模块导出与契约同名的值，二者在同一模块构成声明合并，`tsc` 报 TS2395（`Individual declarations in merged declaration … must be all exported or all local`）；`export class <C>` 走具名导入同样报 TS2395 + TS2440。`.i.ts` 头注释的 `USAGE_LINES`、`check` 的 TS 出路文案与本节 SHALL 同一口径，且头注释 MUST NOT 出现 `import type {` 形态。`isolatedModules` 下重导出须写 `export type { … }`；`verbatimModuleSyntax` 开启时 `const <C> … ; export { <C> };` 的延迟导出会因「该名仅解析为类型」被拒（TS1448），故推荐形态是命名空间导入 + 直接 `export const`。
-- **版本纪律**：本变更改 `packages/desktop` 源码 ⇒ `package.json` 的 `version` SHALL 相对**落地时 `HEAD` 的现值 +1 patch**；`tauri.conf.json` 经 `"version": "../package.json"` 跟随，`src-tauri/Cargo.toml` 的 crate 版本行 MUST NOT 随动。
-
-#### Scenario: 两类生成物齐入仓且零 diff
-
-- **WHEN** 调 `archi_api_generate` 后再调生成物检查（`archi_api` 的 `check` 或 IPC `archi_api_check`）
-- **THEN** 两类生成物均在盘且已在 git 内，第二次检查零差异；`git status` 干净；`INDEX.toml` 零命中——文件不在盘、符号零命中、且三处登记注释（`compose.rs` / `sdk/tools.rs` / `commands/archi/mod.rs`）零「索引是生成物」措辞；`mismatched` / `orphaned` / `missing` 三列名与语义逐字不变
-
-#### Scenario: 手改 `.schema.json` 不被生成物检查判红
-
-- **WHEN** 手改一份已提交的 `<叶段>.schema.json`（合法改动）后调生成物检查
-- **THEN** 差异面只报 `.i.rs` / `.i.ts` 的应随动项（若有），**不报该 schema 为 `orphaned` / `mismatched`**——它不是生成物；回退 `.i.*` 后检查恢复通过
-
-#### Scenario: 手改真生成物即被拦
-
-- **WHEN** 手改已提交的 `.i.rs` 或 `.i.ts` 任一后调生成物检查
-- **THEN** 检查列出被改文件（`archi_api` 的 `check` 与 IPC `archi_api_check` 均零写盘）；回退后恢复通过
-
-#### Scenario: 孤儿生成物在任意深度均被检出
-
-- **WHEN** 删除元素或改其入口后，在任意深度留下 `*.i.rs` / `*.i.ts` 残留，随后调生成物检查
-- **THEN** 「应删未删」逐条列出这些文件；`target` / `node_modules` / `dist` / `build` / `.git` 里的同名文件不参与；普通源文件（`*.ts` / `*.rs` / `*.md` / `*.schema.json`）零误伤
+- **类型绑定再生成**：`ArchiApiFindingKind`（**十二值**）/ `ArchiApiFinding` / `ArchiInterfaceAsset` / `ArchiApiRef` / `archi_api_format` 命令 SHALL 经 `bindings:export` 进 `bindings.ts` 与 `bindings.zod.ts`；本能力 MUST NOT 手写前端类型镜像。
+- **版本纪律**：本变更加 `packages/desktop` 源码 ⇒ `package.json` 的 `version` SHALL 相对落地时 `HEAD` 的现值 +1 patch；`tauri.conf.json` 跟随，`src-tauri/Cargo.toml` 的 crate 版本行 MUST NOT 随动。
 
 #### Scenario: check 链三段且 fmt 段为校验模式
 
@@ -329,220 +191,78 @@
 
 #### Scenario: 三条驱动面同源可对拍
 
-- **WHEN** 在同一临时根上分别经 IPC `archi_api_generate` 与 agent 工具 `archi_generate` 各生成一次，再分别经 IPC `archi_api_check` 与 agent 工具 `archi_api(check)` 各检查一次
-- **THEN** 两个生成面写出的文件集与字节内容逐字相同、`written` / `unchanged` 的划分相同；两个检查面报出的两类差异逐条相等；`grep` 对「第二份 `write_artifacts` 等价实现」零命中；`core/archi` 仍零 `fs::write`
+- **WHEN** 在同一临时根上分别经 IPC `archi_api_check` 与 agent 工具 `archi_check` 的 `artifacts` 各取一次
+- **THEN** `unformatted` / `orphaned` 两列逐条相等（同一 `format::artifact_check` 单点）；`archi_check` 的响应内零 `mismatched` / `missing` 键
+
+#### Scenario: 两类差异换面且 `missing` 归判据
+
+- **WHEN** 手改一份协议文件的正文使其与头注释块来源不一致（未跑 format），并另删一份协议文件，再调 `archi_api_check`
+- **THEN** 前者进 `unformatted`、后者**不**进任何列（由判据轴 `apiMissing` 报）；`orphaned` 只列盘上不在收录集的 `.i.*`；命令零写盘；出参无 `mismatched` / `missing` 键
+
+#### Scenario: 孤儿协议文件不删只报
+
+- **WHEN** 盘上留一份不在 TOML 收录集的 `foo.i.rs`（历史手写 / 已删元素），调 `archi_api_check` 与 `archi_api_format`
+- **THEN** `orphaned` 列出该文件；`archi_api_format` 不改写 / 不删除它（`written` 不含它）；下一次检查 `orphaned` 仍在
+
+#### Scenario: 写盘单点仍在 infra
+
+- **WHEN** 审查 `crates/core/archi/src/**`、`crates/infra/archi/src/**`、`src-tauri/src/commands/archi/**` 的文件系统调用
+- **THEN** `fs::write` 与 `create_dir_all` 仅在 `crates/infra/archi/src/api_artifacts.rs` 出现；`core/archi` 侧零写盘调用（`api/format.rs` 纯读盘零写盘、零 `std::process`）；命令层零写盘
 
 ### Requirement: 语言无关纪律与语言特定落点
 
-契约资产层 SHALL 与语言无关，语言特定能力 SHALL 只落取数器与渲染器：
+模型、文档、拓扑与判据面 SHALL 与语言无关；**协议文件是包原生语言**——语言特定能力落协议命名规则与取数器：
 
 ```
-语言无关    models · api 契约 · docs · graph · 漂移与契约判据 · FQN
-────────────────────────────────────────────────────────────────
-语言特定    api/extract/{rust,ts}.rs（取数器，仅 bootstrap）· api/emit/{rust,ts}.rs（生成物投影）
+语言无关    模型 TOML · 文档 md · 拓扑与判据 · FQN · relation apis/types
+──────────────────────────────────────────────────────────────────────
+语言特定    协议文件（.i.rs / .i.ts，包原生语言）
+             api/extract/{rust,ts}.rs（取数器：实现导出集 + 协议声明集）
+             api/naming.rs（协议命名规则 + 语法闸）
 ```
 
-- `crate` 是 Rust 工具链概念，架构层 MUST NOT 依赖：`dto::ElementKind` 无语言字段的原则已被遵守，契约格式 MUST NOT 重复 models 注释里的历史错误（`02-backend-core.toml:2` 写「Cargo `[dependencies]`」、`06-frontend.toml:3` 写「import 证据」）。
-- `<叶段>.md` / `<叶段>.schema.json` 内 MUST NOT 出现 `crate` / `Cargo.toml` / `Rust` / `TypeScript` 一类语言专有词（`x-common.note` 里说明具体语言的实现细节除外，且须显式标注为注记）。
-- **生成物按模块落盘，MUST NOT 按 crate 聚合**：按 crate 聚合会让架构层依赖语言概念，且 diff 粒度串味。
-- **跨语言语义标注**：语言能力缺失 SHALL 经 `x-common.degraded` 显式留痕，取值 MUST 来自**封闭四值词表**（`foreignElement` / `noElement` / `unrepresentable` / `crossLanguage`，见「降级词表与取值校验（债表随索引退役）」）；旧口径的两类（错误通道走 `Promise` reject、TS 结构化类型无法强制实现）分别是该词表里的 `unrepresentable` 与 `crossLanguage` 两值，MUST NOT 作为并列的第二套分类并存。降级是机制属性，MUST NOT 靠散文掩盖。
+- **协议扩展名 = 元素实现语言（D17）**：本仓无 TS 协议实例 ⇒ 协议扩展名唯一 `.i.rs`，判据面 MUST NOT 因语言分档（TS 半边保留并同批改造，语料自证）。`language_of` / 生成物种类判定收口为「协议扩展名 = 元素实现语言」。
+- `crate` 是 Rust 工具链概念，架构层（模型 / 文档 / 判据）MUST NOT 依赖：`dto::ElementKind` 无语言字段；协议文件不受此限（它就是语言文件）。
+- **协议按元素落位，MUST NOT 按 crate 聚合**：一个元素一份协议（`api` 地址），diff 粒度与元素对齐。
+- **指令只给语言原生语义**：TD 中「降级词表（`x-common.degraded`）」随 schema 词汇退役；跨语言语义差异（async、结构化类型）不再有机器位，写进协议注释或知识文本。
 
-#### Scenario: 资产面零语言词
+#### Scenario: 语言特定面只在协议与取数器
 
-- **WHEN** 审查两份资产（`.md` / `.schema.json`）的全部文本
-- **THEN** 零 `crate` / `Cargo.toml` / `Rust` / `TypeScript` 词（注记内标注为注记的语言说明除外）；语言词只出现在 `api/extract/**` 与 `api/emit/**` 的源码注释里
+- **WHEN** 审查 `api/**` 目录结构与 `crates/core/archi` 的公开面
+- **THEN** 语言特定逻辑只在 `api/extract/{rust,ts}.rs`、`api/naming.rs` 与协议文件本身；模型 / 文档投影与判据面零语言分支（TS 半边经同一 `check` 同一 `ApiSymbol` 形状）
 
-#### Scenario: 降级词表封闭且可枚举
+#### Scenario: 协议扩展名唯一
 
-- **WHEN** 取各契约内全部 `x-common.degraded` 出现点
-- **THEN** 取值只来自四值词表（逐值可枚举）；词表外值与非字符串值在装载期即契约错误（文案并列四值）；新增第五值 MUST 改本 requirement 与「降级词表与取值校验（债表随索引退役）」，MUST NOT 自由发挥
+- **WHEN** 对 `api` 省略且 `entry = crates/x/src/lib.rs` 的元素取协议地址；对 `entry` 为 `.ts` 的元素（若存在）取同一公式
+- **THEN** 前者 `.i.rs`；后者按元素实现语言给 `.i.ts`（本仓现无实例，规则可判）；判据面 MUST NOT 因扩展名分支出第二套判定
 
-### Requirement: 生成器、verify 闭环与 bootstrap 剪枝
-
-`verify` SHALL 定义为机械判定而非独立模式：**生成 + 生成物检查（零写入，比对在单一实现内完成）+ 语言编译器**，另加**写闸**（接口文件上盘即合法）。MUST NOT 引入归一函数、双层锁或语义 diff 比对器。
-
-- **判定在 core，写盘在 infra/archi**：接口文件的装载校验、生成物渲染、判据求值 SHALL 全部落 `crates/core/archi/src/api/**`（纯读、零写盘、零 spawn）；唯一写盘面 SHALL 为 `crates/infra/archi` 的 `write_artifacts` 单点。
-- **生成 / 检查 / 草稿三出口封闭**：生成（写**两类**生成物：`<入口主干>.i.rs` / `<入口主干>.i.ts`）、检查（生成到内存后与磁盘比对，零写入）、草稿（`bootstrap` 输出**双草稿**，不写盘）。生成 SHALL 幂等。MUST NOT 让生成写 `.schema.json`（它是手写真相），MUST NOT 写 `INDEX.toml`（已删除）。
-- **`bootstrap` 的出口形状**：`api::bootstrap(root, element)` SHALL 返回两段文本（schema 骨架 + doc 骨架）；agent 工具 `archi_api(bootstrap)` 回 `{ "schema": "…", "doc": "…" }` 两键，内容与该函数逐字相同。
-- **`verify` 覆盖不到的三件事 SHALL 显式列出**：bootstrap 方向（代码 → 接口草稿，一次性迁移工具，非常态门禁）、跨模块语义不变量（散文 + 专项测试）、生成器自身正确性（生成器自己的单测）。
-- **bootstrap SHALL 走 AST，MUST NOT 正则抽签名**（Rust 多行签名占 30–62%，`grep` 单行抽取会截半）；TS 侧同样只认 AST 形态——`export function`、`export const` 的箭头 / 函数表达式、`export class` 的公共成员（声明与 class 表达式），MUST NOT 用源码文本匹配或正则推断导出形态。
-- **`visibility` 封闭四值**（`external` / `crateOnly` / `unused` / `testOnly`）与其本期值域留白逐字沿用；MUST NOT 为 TS 造第二套死代码扫描。
-- **试点先行**：bootstrap 的首次落地 SHALL 只做**一个**元素（`Backend.Infra.ArchiRuntime`），由人工或 agent 删除伪公共面形成初版接口定义。
-- **bootstrap 的近似误差 SHALL 如实留痕**：glob 导入（`use a::*`）、同名符号、宏生成引用都会让「有引用者」判定偏宽——这些是 bootstrap 的已知近似，MUST NOT 被伪装成精确判定。
-
-#### Scenario: verify 三件套闭环
-
-- **WHEN** 改动代码签名但不重生成生成物
-- **THEN** 生成物检查报差异（点名文件）；重生成后零差异；若改动与接口定义不符则编译器报错
-
-#### Scenario: 检查零写盘
-
-- **WHEN** 对有过期生成物的仓库调用生成物检查（`archi_api` 的 `check` 或 IPC `archi_api_check`）
-- **THEN** 磁盘字节零变化（含两类的全部生成物），差异逐文件列出
-
-#### Scenario: generate 不产接口文件
-
-- **WHEN** 删除一份 `<叶段>.schema.json` 后执行生成（`archi_api_generate`）
-- **THEN** 该文件**不被重建**（生成器无该产物）；该元素在 `ArchiApiRef.status` 转为 `none`（schema 不在盘），且不产 `.i.*`
-
-#### Scenario: bootstrap 双草稿单出口
-
-- **WHEN** 调 `archi_api(action = "bootstrap", element = <FQN>)`
-- **THEN** 响应为 `{ schema, doc }` 两键，与 `api::bootstrap` 返回逐字相同；零写盘
-
-#### Scenario: visibility 四值判定
-
-- **WHEN** 对同一 crate 的 `pub fn` / `pub(crate) fn` / 私有 `mod` 内的 `pub fn` / `#[cfg(test)]` 树内被引用的 `pub fn` 跑 bootstrap
-- **THEN** 依次判为 `external` / `crateOnly` / `crateOnly` / `testOnly`；TS 侧本期只产 `external` 一档
-
-### Requirement: 模块嵌套与选择性透传
-
-父子元素的接口关系 SHALL 遵循「父 → 子」单向：父元素的 `$defs` SHALL **逐项**列出它透传的子元素导出，MUST NOT 由「子元素面的并集」自动推导。
-
-透传 SHALL 同时表达于两处且互相一致：
-
-| 载体 | 内容 | 用途 |
-|---|---|---|
-| 父 `<叶段>.schema.json` 的 `$defs` | 本地定义 **+ 透传项（带 `$ref`，目标 = 同 crate 非祖先元素 schema + `#/$defs/<name>`；兄弟键只许注记集）** | 机器检查 + 生成物（悬空引用编译期即报） |
-| 父 `<叶段>.md` 散文 | 透传意图（人读，MUST NOT 枚举名字清单） | 人读 |
-
-六条结构规则：
-
-1. 透传条目 SHALL 带 `$ref`（指向同 crate、非引用方祖先元素的 schema `$defs` 条目），兄弟键 SHALL ⊆ 注记集（`description` / `$comment` / `title` / `examples` / `x-common`），MUST NOT 携带结构关键字；`$ref` 指向本文件 `#/$defs/<名>` 的本地别名一律判死（见「引用与命名规则」）；`api-reexport` fence 与「散文透传列表 ≡ fence 键集」的旧规则（及其 `apiReexportDrift` 判据）**随之退役**——散文面无结构、fence 面不再被读取。
-2. 父 `$defs` 与任一子元素 `$defs` 的**类型名交集必须为空**（`apiShadowing`）；MUST NOT 依赖编译器兜住（实测 `pub use drift::*` + 同名 `struct` 只给 warning）。
-3. 透传目标与跨模块 `$ref` SHALL 与引用方**同属一个 crate** 且目标**不是引用方的祖先**（兄弟 / 更深 / 同 crate 旁支均可）；目标 schema 必须在盘且该元素 `api = declared`。跨 crate 引用或指向祖先报 `apiRefMissing`。
-4. 嵌套元素的父子 MUST 同属**一个 crate**（Rust 侧跨 crate 父子即 `cyclic package dependency`）⇒ `apiNestedCrossCrate`；TS 侧无此约束。
-5. 子元素 MUST NOT 依赖父元素（含类型）；共享类型 SHALL 下沉到兄弟元素或消解依赖——该规则由既有 `UndeclaredDependency` 判据报，本能力 MUST NOT 新增第二条判据。
-6. 透传**可递归但不展开**：A ⊃ B ⊃ C 时 A 只声明透传 B，B 内部已透传 C 则自动带出。
-
-两条推论（逐字沿用）：**透传是选择性的**（父契约逐项手写，MUST NOT 自动推导）；**环依赖从此不可能**（跨元素 `$ref` 只剩父→子、兄弟与更深，不回指祖先）。另两条明确否决逐字沿用：MUST NOT 新增契约层依赖判据；契约记录「提供什么」不记录「实现了什么」。
-
-#### Scenario: 父契约逐项声明而不自动推导
-
-- **WHEN** 为 `Desktop.Components.Agent` 写接口：`$defs` 只声明 barrel 实际重导出的 7 个名字中的 2 个（`AgentInput` / `AgentSessionView`），其余重导出项后续逐条追加，`AgentBlocks` / `AgentError` / `ToolCards` 三个子元素不出现
-- **THEN** `$defs` 恰 2 条透传条目（带 `$ref`）、零本地定义；三个未导出子元素零出现；生成的 `.i.ts` 为 `export { AgentInput } from …` / `export { AgentSessionView } from …`；代码侧闭包可达 7 名**不构成**「应自动含 7 条」的判据
-
-#### Scenario: 透传条目带结构关键字即错
-
-- **WHEN** 父 `$defs` 的透传条目同时写 `$ref` 与 `type: object` / `properties`
-- **THEN** 写闸与装载校验各报 `ApiError`（透传条目只许注记与 `$ref` 并存）；`apiShadowing` 亦报（与子元素类型名交集非空）
-
-#### Scenario: 透传条目可带注记
-
-- **WHEN** 父 `$defs` 的透传条目写 `{"$ref": "<子元素>.schema.json#/$defs/Y", "description": "透传 Y"}`（无结构关键字）
-- **THEN** 写闸通过、`.i.ts` 仍出 `export { Y } from …`、`ArchiInterfaceAsset.categories.reexport` 仍计 1（注记不改变透传归类）
-
-#### Scenario: 散文不再承担透传键集
-
-- **WHEN** 父元素文档的散文列了 5 条透传导出名而 `$defs` 只声明 2 条
-- **THEN** 零判据、零错误、零计数（散文无结构、名字清单唯一持有者是 schema）；该不一致属 prompt 纪律面，MUST NOT 被任何闸或判据抓取
-
-#### Scenario: 跨 crate 与祖先引用各报其判据
-
-- **WHEN** 分别构造「同 crate 父接口 `$ref` 孙辈元素」「同 crate 父接口 `$ref` 兄弟元素」「跨 crate 的 `$ref`」「子接口 `$ref` 祖先元素」与「父子元素分属两个 crate」
-- **THEN** 前两者零 `apiRefMissing`（同 crate 兄弟 / 更深可表达）；跨 crate 引用与指向祖先各一条 `apiRefMissing`；父子分属两个 crate 另报 `apiNestedCrossCrate`；各判据都点名涉事 FQN
-
-### Requirement: 属性键与 required 的自洽闸
-
-装载期（`api::contract::verify`）SHALL 在既有一趟遍历内续判一条**契约自洽**规则：`$defs.<name>.required` 的每个元素 MUST 是同条目 `$defs.<name>.properties` 的键；悬垂即 `ApiError::Contract`，文案 SHALL 带 JSON pointer `$defs.<name>.required[<i>]` 并列该元素。
-
-- **不新增族别数**：属性键（首层 `properties` 键）已由闸一 ⑤ 族判 ASCII 标识符；闭合性成立即 `required` 元素的标识符性**自动传递**，故本规则 MUST NOT 引入第二个族别词、MUST NOT 拆分第二个公开入口、MUST NOT 落 `schema::verify_defs` 或 `emit`（`emit` 侧零 `is_identifier` 调用是既有 D45 纪律的机械判据）。
-- **理由**：`required: ["nmae"]`（笔误）今天会静默把 `name` 渲染为**可选**——又一条「判据绿而产物错」。`required` 与 `properties` 两键集不闭合，产物就与作者意图分离，且两侧产物（`Option<T>` / `T?`）会一致地错，编译器兜不住。
-- **出路文案 SHALL 族别化**：属性键族与 `required` 族的错误 MUST 带 pointer（`$defs.<name>.properties.<key>` / `$defs.<name>.required[<i>]`）并给出一条可执行出路——「属性键必须是标识符；`data-testid` 一类键不进契约（前端契约须避开 DOM 测试属性）；人类可读的措辞写散文区」。通用句（「MUST NOT 含空格 / 连字符 / 点」）只说「非法」不说「怎么办」，不足以让作者一次改对。
-- **`x-class` 的 `required` 只列数据字段**：`x-class` 条目的 `required` 元素 MUST 是同条目 `properties` 中不带 `x-function` 的键；列方法即 `ApiError`，文案点名 `$defs.<name>.required[<i>]` 与方法名。该判据落在 `schema::verify_defs` 的 x-class 骨架分支（与悬垂检查分工：悬垂看键是否存在，本条看成员类别）。
-- **两条明确否决**（MUST NOT 实现，MUST NOT 由后续变更顺手加回而不改本 requirement）：
-
-  | 否决项 | 理由 |
-  |---|---|
-  | TS 侧加引号形态（`'data-testid': string`） | 会让同一 schema 两侧产物形态不同（Rust 无「带引号字段名」形态，`r#` 只接受标识符）——正是 D47 纪律要消灭的不对称 |
-  | 契约加 `x-key` 重命名映射 | 引入第二套命名体系（契约名 ≠ 源码名），判据面的名字闸与渲染期的插值点会各读一套名字，族别词随之失真 |
-
-#### Scenario: `data-testid` 属性键在装载期被拦且文案给出路
-
-- **WHEN** 契约的 `$defs.Widget.properties` 出现键 `data-testid`
-- **THEN** 装载期返回 `ApiError::Contract`，文案含 pointer `$defs.Widget.properties.data-testid` 与「`data-testid` 一类键不进契约」的出路句；四类生成物零产出（`emit` 侧不产 `data-testid: string;` 一类不可编译文本）
-
-#### Scenario: required 悬垂即契约错误
-
-- **WHEN** 契约写 `properties: { "name": { "type": "string" } }` 而 `required: ["nmae"]`
-- **THEN** 装载期报错并点名 `$defs.<name>.required[0]` 与 `nmae`；改为 `required: ["name"]` 后通过，且 `name` 两侧都渲染为必填（`pub name: String` / `name: string`）
-
-#### Scenario: 自洽契约零误伤
-
-- **WHEN** 对现网唯一契约（`Backend.Infra.ArchiRuntime`，`properties` 为空对象且零 `required`）与任意 `required ⊆ properties` 的契约执行装载
-- **THEN** 两者均通过；装载产物与改动前逐字相同
-
-### Requirement: 降级词表与取值校验（债表随索引退役）
-
-`x-common.degraded` 的取值 SHALL 封闭为**四值词表**：
-
-| 值 | 语义 |
-|---|---|
-| `foreignElement` | 跨 crate / 指向祖先的不可达引用（同 crate 兄弟 / 更深已可表达） |
-| `noElement` | 目标无模型元素（如 hooks / 纯工具库 / 裸类型模块） |
-| `unrepresentable` | 目标语言类型系统表达不了（如 JSX 形态、错误通道走 `Promise` reject） |
-| `crossLanguage` | 规则表降级（`common.json` 的换算在目标语言侧的表达损失） |
-
-- **词表封闭**：新增第五值 MUST 改本 requirement；`x-common.degraded` 的值 MUST 是上表四值之一的**字符串**——非字符串（如 `true`）与词表外值一律 `ApiError::Contract`，文案并列四值并点名 JSON pointer。`true` 不携带原因信息，故不收。
-- **词表落点**：词表 SHALL 为 `api::schema` 内的单个常量（与校验判据同处），MUST NOT 进 `common.json`——该资产的语义封闭为**映射规则**。
-- **与 IPC 面的降级哨兵不是一套东西**：本词表只管**契约资产**内的 `x-common.degraded`；`bindings.zod.ts` 里的 `degraded("原因")` 是**生成物 schema 面**的另一机制，两者的取值词表 MUST NOT 合并、MUST NOT 互相校验。
-- **必须写的纪律（零机械闸）**：凡「引用不可达 / 不可表达」的类型位置 MUST 写 `x-common.degraded = <词>`；`x-common.note` 只作**自由注记**（人读），MUST NOT 承担判据。把「必须写」机械强制（判「不可达却未写标记」）不在本期——它需要跨元素可达性知识，属 `check` 面。
-- **计数面已退役（本变更）**：MUST NOT 存在「每元素降级计数」的聚合读数（`INDEX.toml` 的 `degraded` 列已删除，`degraded_marks` 删除）；标记本身仍留在契约正文内、仍被装载期校验。MUST NOT 以「债不可见」为由复活索引；需要计数时按 `ArchiInterfaceAsset.categories` 的同一路径补进接口资产。
-- **零影响**：现网唯一契约（`Backend.Infra.ArchiRuntime`）零 `degraded` 标记 ⇒ 本变更前后读数同为 0。
-
-#### Scenario: 词表外值与非字符串值在装载期被拒
-
-- **WHEN** 分别构造 `x-common.degraded = "typo"` 与 `x-common.degraded = true`
-- **THEN** 两次均 `ApiError::Contract`，文案点名该标记的 JSON pointer 并列出四值；改为 `"noElement"` 后装载通过
-
-#### Scenario: 计数列随索引退役
-
-- **WHEN** 对一份含三处 `x-common.degraded` 的契约执行生成与检查
-- **THEN** 生成物只有 `.i.rs` / `.i.ts` 两类；`INDEX.toml` 与 `degraded_marks` 在产品源码内零命中；`bindings` 与 `archi_module` 响应内不出现「每元素 degraded 计数」字段
-
-#### Scenario: bootstrap 草稿零计入
-
-- **WHEN** 对一个含 `x-common.note = "待剪枝：…"` 草稿条目的契约执行生成
-- **THEN** 装载通过（`note` 是自由注记，不加校验）；任何「degraded 计数」读数零出现
 ### Requirement: TS 导出闭包的取数面
 
-`api::extract::extract_element` SHALL 对 TypeScript / JavaScript 元素产出**入口导出闭包**：从实现入口出发，沿 `export … from` 一跳或多跳并入目标文件的导出；入口自身的 `export { A, B }`（无 `from`）SHALL 按名字取回本文件声明（含未导出声明）或转成指向 import 来源的具名透传。闭包 SHALL 是该元素「代码导出集」的唯一来源（判据的导出集一侧与 `bootstrap` 草稿同源），MUST NOT 存在第二份 TS 导出集口径。
+**(本变更为「TS 半边保留并同批改造」：实现导出集沿用旧的闭包取数（排除协议文件），并新增「TS 协议声明集」面。)**
 
-- **入口唯一全量起点**：只有从入口可达的导出进公共面——入口自身声明的导出，加上入口 re-export 可达链上的导出。MUST NOT 把元素目录下**未被入口聚合**的文件导出并入：那是「入口 = 公共面」之外的第二套定义。入口读不到 ⇒ 空集（既有语义逐字不变，缺口由 `apiEntryMissing` 报）。
-- **具名名单精确**：`export { A } from './x'` / `export type { A } from './x'` SHALL 只把 `A` 入集，MUST NOT 把 `./x` 的全部导出并入（虚增面）。`export { A as B } from './x'` SHALL 在 `./x` 取 `A`、以 **`B`** 入集（改名如实反映，MUST NOT 以 `A` 入集）。
-- **本文件具名导出按名字取回**：`export { A, B as C }`（无 `from`）SHALL 按名字取回本文件顶层声明（含未导出声明）：class / interface 的成员随 `owner` 同步改名，`export type { … }` / `{ type A }` 把面收窄为类型（own 成员与继承成员同批）。名字指向 `import` 绑定时 SHALL 转成指向该 import 来源的具名透传（与 `export { A } from './x'` 同口径，specifier 解析仍归闭包）；本文件声明与 import 绑定都找不到的名字 SHALL 静默跳过（不猜、零 finding）。对外名 `default`（`export { A as default }`）MUST NOT 产出——与 `export default` 同一留白口径。
-- **通配取全量面**：`export * from './x'` SHALL 取 `./x` 的导出面（`./x` 自身再含 re-export 时递归同理）；`export *` 与逐名 re-export 在闭包内 SHALL 等价——同一簇文件的两种写法产出同名同 kind 同 face 的集合。`components/ui/index.ts` 的 **39 条 `export *`** 即本仓该形态的唯一批量实例（`Components.Ui` 的导出集 = 39 个模块的导出面）。
-- **导出类型轴（value / type）**：`ApiSymbol` SHALL 带 `face`（`Type` / `Value` / `Both`）与 `type_only` 来源位，由 AST 导出形态判定：`export function`、`export const` 的箭头 / 函数表达式为 `Value`，`export type` / `interface` 为 `Type`，`export class` / `enum` 为 `Both`，调用初始化式的 `export const` 为 `Value`。**存在性判据按 `kind + name`，不按 `face` 分叉**：type-only 路径把面收窄为 `Type` 后符号仍存在（函数 op / class 成员 / `$defs` 类型各自按 kind 认领）；`apiUndeclared` 用 `type_only` 来源位排除面收窄噪声。
-- **type-only 透传**：`export type {…}`、`{ type A }` 与 `export type *` SHALL 标 type-only；闭包递归时对声明面做 `face.type_only()` **面收窄**（`Value` / `Both` → `Type`，符号不丢弃），并把 `type_only` 置真；class 的成员与继承链同批随行（实例形状是类型承诺）。visited 键 MUST 含该模式位——同一文件以 value / type-only 两种含义到达时应各展开一次；去重时来源位取**与**（任一路径是值路径即假）。
-- **函数值三形态**：`export function`（`body` 非空且非 `declare`）、`export const` 的箭头函数与函数表达式 SHALL 产出 `Function`；名字恒取绑定名（`const f = function inner() {}` 的 `inner` 不外露）；无 body 的 ambient / overload 签名不算实现。
-- **class 公共成员**：`export class`（声明与 class 表达式）SHALL 同时产出类型符号（`Both`）与成员函数符号（`owner` = 类名）：实例 / 静态方法、构造器（映射为 `new`）、字段的函数初始化式，以及**声明成员**——`abstract` 方法、可选方法（`foo?(): T`）、`abstract` 函数类型属性与可选的函数类型属性（`foo?: () => T`；签名取方法 / `TSFunctionType` 类型注解）。`private` / `protected` / `#name` / getter / setter / computed key / `declare` 字段 / 非 `abstract` 的非可选无 body 签名（重载与 ambient）MUST NOT 进公共面。判定 SHALL 基于 AST 节点与枚举，MUST NOT 做源码文本匹配。
-- **interface 公共成员**：`export interface` SHALL 同时产出类型符号（`Type`）与成员函数符号（`owner` = interface 名）：方法签名与内联函数类型的属性签名；getter / setter / computed key / 数据属性 / 索引签名 MUST NOT 进成员面（与 class 的公共面口径一致）。
-- **继承链物化（class / interface）**：`extends` 链上的公共成员 SHALL 克隆为派生类型的成员（`owner` = 派生名），使判据的 `owner == class` 精确匹配对继承成员成立：class 的 `extends` 与 interface 的 `extends` 都参与；`implements` MUST NOT 参与——它只断言兼容性，不提供实现（把 interface 成员当 class 成员会把「声明了但没实现」判绿）。祖先解析 SHALL 覆盖同文件声明、具名 import、具名 / 通配 re-export（barrel）与 default import；继承成员保留定义处的 `file` / `line`；own / 近祖先同名优先，环与菱形由 visited 收敛。解析不到的祖先（仓外 / mixin 一类复杂表达式）SHALL 跳过，MUST NOT 猜。**继承解析不受 re-export 同元素约束**：成员属于派生类型的真实表面，跨元素父类在观察根内仍可解析。**隐式默认构造器**：class 自身未声明构造器（任意可见性，含 `private` / `protected`）且可解析继承链没有公共构造器时，语言自动提供默认构造器——取数面 SHALL 为该 class 补一条无参 `new` 成员（`owner` = 类名），使契约的 `x-constructor` 不被误报为缺失；链上已有公共构造器时由继承物化承担（保留其参数面），MUST NOT 再补一条；interface MUST NOT 补。参数面归编译器，判据只判存在性。
-- **具名透传带出 class 成员**：请求 `A` 时类本身与 owner 为 `A` 的成员一起入集（成员名不是导出名，不得按名字单独匹配）；`A as B` 改名 SHALL 同时改类名与成员 owner，成员名不变（继承成员同一规则）。
-- **环防键 =（目标文件, type-only 模式, 名字集）**：visited SHALL 以「目标文件 + type-only 模式 + 本次请求的名字集」为键，键命中即返回空集。MUST NOT 只用文件作键——同一目标文件的两条具名语句（本仓 `components/agent/index.tsx` 的 `export { AgentSessionView } from './agent-session-view'` 与 `export type { AgentSessionActions, AgentSessionViewProps } from './agent-session-view'`）会被互相吞掉，静默丢名字且无任何报警；模式位缺失会让先到的类型面吞掉后到的值面。
-- **终止性与确定性**：`a → b → a` 环与菱形（同一类型经两条路径到达）SHALL 由 visited 收敛，MUST NOT panic、MUST NOT 重复、MUST NOT 无限递归；终止性 MUST 由 visited 保证，MUST NOT 依赖深度上限（若实现另设上限作第二道保险，触顶 MUST NOT panic、MUST NOT 把部分面冒充完整面）。同一输入两次调用 SHALL 产出逐字相等的结果（稳定序 = 入口语句序 + 目标文件声明序，MUST NOT 依赖哈希序）。
-- **去重键 =（name, kind, owner）**：同一符号经多条路径到达 SHALL 只保留首次出现、**`face` 取并集、`type_only` 取与**；`owner` 进键保证两个 class 的同名方法并存；face 并集保证 type-only 与 value 两条路径到达同一名字时，值面不被先到的类型面遮住，来源位取与使任一路径是值路径时不再算 type-only。去重 MUST NOT 按结构（两个同名字不同类型不得合并，与「禁按结构去重」同一条纪律）。
-- **同元素约束 = owner 子树**：re-export 目标文件 SHALL 经 `scan::OwnerIndex::owner_of` 归属，仅当结果为 `Owner::Element { fqn }` 且 `fqn == element.fqn` 或以 `"{element.fqn}."` 为前缀时并入；`Owner::None` SHALL 一律跳过（MUST NOT 放行）。FQN SHALL 按 `.` 分段比较，MUST NOT 裸 `starts_with(element.fqn)`（否则 `…Components.Agent` 会误认 `…Components.AgentFoo` 为子树）。**理由**：父元素的公共面 ⊇ 可达子元素面正是 barrel 的语义，与目录型 `path` 前缀在结论上一致（不产生第二条规则分叉），MUST NOT 被读成虚增——虚增由具名名单纪律守、完备性由 `apiUndeclared` 守。故**目录型 `path` 的 barrel 元素**（本仓 12 个目录模块入口，例如 `Views.Changes` 的 `views/changes/index.ts` 聚合两个直属文件）不需要任何例外分支：入口在 `path` 之内、目标在本元素子树内，`within_path` 与 owner 子树同时成立。
-- **specifier 解析单点复用**：目标文件解析 SHALL 复用 `scan::ts::TsResolver::resolve`（就近 tsconfig 的 `baseUrl` / `paths` / 别名 / 扩展名 / index 折叠），MUST NOT 造第二份 specifier 解析。解析失败（目标在仓外 / 不在盘 / 不可解析）SHALL 静默跳过该条 re-export：MUST NOT panic、MUST NOT 记 `unresolved`（`unresolved` 只属依赖边抽取的账）。`api::extract → scan::{ts, owner}` 的内部依赖为本能力新增，与 `api/diff.rs` / `api/paths.rs` 已有的 `scan` 依赖同族——理由是「specifier 解析与文件归属各只有一个实现」。
-- **visibility 一律 `External`**：闭包内符号 SHALL 全部为 `External`（可达即公开），与 Rust 侧 `pub use` 升格的语义对齐；本能力 MUST NOT 新增 `crateOnly` / `testOnly` / `unused` 的产出路径（三值留白逐字不变）。
-- **签名带元素与元素表**：`extract_element(root: &Path, elements: &[ArchiElement], element: &ArchiElement, entry: &str) -> Vec<ApiSymbol>`——同元素约束的唯一依据；与 `paths::entry_state(root, elements, element)` 同形。Rust 分支 SHALL 从入口沿 `mod` 树取数，并在**后代元素边界**截断：候选 = FQN 严格后代，边界 = 其 `path` 根或 `entry`（命中即跳过该模块子树，平铺 `<根>.rs` 与目录 `<根>/mod.rs` 同判）；父元素导出集 MUST NOT 含子元素声明，`elements` 入参因此参与 Rust 分支。边界比较 SHALL 走单一分段实现（`is_descendant_fqn`），MUST NOT 在 `rust::extract_crate` 另写 FQN 前缀判定。
-- **导出形态单一分派点**：`api/extract/ts.rs` 内 `match statement` SHALL 恰 1 处，一次分派产出四态（`Declaration` / `Local{local, exported, type_only}` / `Named{local, exported, specifier, type_only}` / `Star{specifier, type_only}`），其余形态归 `None`。元数据遍是**只读**的：另有一遍顶层语句扫描登记 `import` 绑定、class / interface 声明（含未导出、`export default` 与 `const X = class …`）与**全量顶层声明符号索引**（无 `from` 具名导出的取数面），不产出导出符号，`Statement::` 字面量因此为 13 条（分派四臂 4 + 元数据遍 9）。`ts::extract_file(file, source)` 签名不变，声明面覆盖 `export function` / 箭头 / 函数表达式 / class（含公共成员）/ interface（含方法成员）与无 `from` 具名导出取回的声明；`export … from` / `export *` 仍零符号（只交 `named` / `star` 两面）。声明抽取只读源文本 + AST（零读盘、零写盘、零 spawn）；闭包（递归 + 读盘 + 解析 + 环防 + 继承解析）SHALL 落在 `extract_element` 那一层，MUST NOT 下沉进 `ts.rs`。
-- **定义位置带文件**：`ApiSymbol` SHALL 新增 `file`（定义所在文件，repo 相对 POSIX 路径）。`bootstrap` 的注记 SHALL 为 `<!-- <visibility> @ <file>:<line> -->` 且 `file` 取该符号的定义文件——MUST NOT 用入口串冒充（闭包一跳后行号属于另一个文件，注释指错文件比没有注释更坏）。Rust 侧 `file` SHALL 为该符号所在模块文件（内联 `mod` 与父同文件）。
+`api::extract` 的 TS 半边 SHALL 拆两读：**实现导出集**（今天的入口导出闭包，规则逐字沿用、**排除协议文件**）与**协议声明集**（只读 `.i.ts` 协议文件）。
 
-**显式留白（MUST NOT 被伪装成已实现）**：
+**协议声明集（新）**：
 
-| 形态 | 处置 |
-|---|---|
-| `export * as ns from './x'` | 跳过：产出命名空间对象而非符号，不猜 |
-| 跨元素 / 仓外 re-export | 静默跳过，**零 finding**：取数器非权威，缺口由契约面判据显示；MUST NOT 为它新增判据（避免与 `apiRefMissing` 语义重复）。`desktop-frontend-module-entry` 的同名纪律（入口只导本元素直属文件）是**代码侧**要求，两者不是同一件事：取数器放行子元素目标，代码纪律不许写出这种目标 |
-| `export default` / `export { X as default }` | 不抽为 API 符号（既有纪律：对外名字由导入方决定）；具名 `export default class|function|interface` 只登记为元数据（继承解析与后续 `export { Name }` 取回用），不产 `Face` / 不产成员 |
+- **只读 `export declare`**：`export declare function <名>(…): T;` 与 `export declare const <名>: (…) => T;`（函数值导出）= **op**；`export declare class <名> { … }` = **class**（一个声明同时给实例面与构造面）；`export interface <名>` / `export type <名> = …` = **type**；`export type { X } from './y.i'` = **reexport**。
+- **反向取数**：旧 `extract/ts.rs` 跳过 `declare` 与无体函数（`ts.rs:978/1012`）——协议声明集**反过来只认它们**；有体实现函数 MUST NOT 进协议声明集。
+- **见证与链接**：`<名> satisfies typeof apiGen.<名>`（函数 / 值 / class）与 `export const X: typeof apiGen.X = class {…}` = **见证**（S2 / S3，供 `protocolUnlinked`）；`import type * as apiGen from './x.i'` = **链接**（S1）。
+- **命名与形态**：成员必须显式 `public`、constructor 不写 `public`；`declare async function` 语法非法（TS1040，async 写 `Promise<T>`）；`typeof import('./x.i').x` 被 lint 禁，只许命名空间 `import type * as apiGen`；未用导入报 TS6192 / TS6196。
+- **同构产物**：协议声明集与实现导出集产出同构 `ApiSymbol`（`kind` / `name` / `owner` / `face` / `file` / `line`），供同一 `check` 比较（零第二套比较器）。
 
-**预期边界（写进能力，不许口头约定）**：前端元素的真实导出面以**类型面与名面**为主——组件函数的入参是解构 props + 内联类型字面量，抽出的参数类型恒为 `Unknown`。`export function` / 箭头 / 函数表达式与 class 成员的**存在性**已可机械取数（`kind + name`），但签名形状仍不可直接落纸：本能力 MUST NOT 被读成「前端行为契约可写」，`api-op` 面在前端继续留白，`bootstrap` 对前端的价值是「名、类型面与成员名的起点」。12 个目录模块入口落地后这一边界**不变**：它们把「名面」变得可机械取数（`flow` 的 11 名、`renderers` 的 2 名一类），不使 `api-op` 面变得可写。
+**实现导出集（沿用）**：
 
-#### Scenario: 精确名单与通配等价
+- **入口唯一全量起点**：只有从实现入口可达的导出进公共面（入口声明 + re-export 链）；MUST NOT 把元素目录下未被入口聚合的文件导出并入；入口读不到 ⇒ 空集（`apiEntryMissing` 报）。
+- **具名名单精确**：`export { A } from './x'` / `export type { A }` 只把具名项入集；`A as B` 以 `B` 入集；通配 `export * from './x'` 取全量面（`Components.Ui` 的 39 条 `export *` 仍是唯一批量实例）。
+- **导出类型轴（value / type）**：`ApiSymbol` 带 `face`（`Type` / `Value` / `Both`）与 `type_only` 来源位；**存在性判据按 `kind + name`，不按 `face` 分叉**；`apiUndeclared` 用 `type_only` 排除面收窄噪声。
+- **class / interface 公共成员与继承链物化**、**环防键、去重键、同元素约束（owner 子树）、specifier 解析单点复用（`scan::ts::TsResolver::resolve`）、visibility 一律 `External`、`file` 带定义位置** —— 逐字沿用。
+- **`export * as ns` / 跨元素或仓外 re-export / `export default`** 的留白逐字沿用（静默跳过、零 finding）。
+- **排除协议文件**：实现导出集 MUST NOT 把 `.i.ts` 协议文件里的 `export declare` 计入实现导出（否则协议自证 `apiUndeclared` / `apiUnfulfilled` 喂满）。
 
-- **WHEN** 对同一簇夹具（`./x` 导出 `A` / `B` / `C`）分别构造「逐名 re-export 三条语句」与「一条 `export * from './x'`」两个入口，各跑一次 `extract_element`
-- **THEN** 两次产出逐字段相等（名字集与顺序均同，同为 3 个符号）；再构造「入口只 `export { A } from './x'`」⇒ 产出恰 1 个符号，`B` / `C` 零命中（精确名单，MUST NOT 虚增）
+#### Scenario: 旧闭包语义不回退
+
+- **WHEN** 对同一簇夹具（`./x` 导出 `A` / `B` / `C`）分别构造逐名 re-export 与一条 `export *` 两个入口跑实现导出集抽取
+- **THEN** 两次产出逐字段相等（同为 3 个符号）；`export { A } from './x'` ⇒ 恰 1 个符号；`export * as ns` / `export default` 零符号
 
 #### Scenario: 本文件具名导出按名字取回
 
@@ -599,557 +319,67 @@
 - **WHEN** 分别对 `export * as ns from './x'`、`export default function f() {}`、`export default class App {}`、`export { f as default }` 四种源文取数
 - **THEN** API 符号均零产出；`extract_file` 对 `export … from` / `export *` 的透传仍零符号；具名 `export default class|function` 只进元数据（继承解析与后续 `export { Name }` 取回用），`export { X as default }` 的对外名不是稳定标识符，同归留白
 
-#### Scenario: 注记行指向真实定义文件
-
-- **WHEN** 对本仓 `Desktop.Components.Agent` 起草（`bootstrap`）
-- **THEN** 每个符号的注记指向其真实定义文件与行（`AgentInput` → `packages/desktop/src/components/agent/agent-input.tsx:152`、`SessionPanel` → `…/session-panel.tsx:230`、`AskAnswerActions` → `…/agent-messages.tsx:33`），MUST NOT 出现把入口 `index.tsx` 与目标文件行号拼在一起的形态；Rust 侧同一条纪律（子模块 `pub fn` 的注记指向子模块文件）
-
 #### Scenario: 解析失败静默跳过
 
 - **WHEN** 入口 `export { usePanelRef } from 'react-resizable-panels'`（仓外包）、`export { X } from './not-on-disk'`（不在盘）两种形态
 - **THEN** 两者都被静默跳过：`extract_element` 正常返回（零 panic、零符号、零 finding），`unresolved` 留痕为零（该账只属依赖边抽取）
 
-### Requirement: bootstrap 双草稿（schema 骨架 + doc 骨架）
+#### Scenario: 协议声明集只认 declare
 
-`api::bootstrap` SHALL 一次产出**两段**草稿文本（`{ schema, doc }`），两段都是「可直接落盘」的骨架，且都**不含任何段模板**：
+- **WHEN** 某元素写 `ops.i.ts`：`export declare function walkRun(r: RunRequest): Promise<ChangeRunStatus>;`、`export declare const useThing: (x: number) => boolean;`、`export declare class Widget { constructor(name: string); public run(): void; }`、`export interface RunRequest { root: string }`、`export type ChangeRunStatus = 'running' | 'completed';`
+- **THEN** 协议声明集恰为 op `walkRun` / `useThing`、class `Widget`、type `RunRequest` / `ChangeRunStatus`；实现文件另有 `export async function walkRun(…)` 时该函数只进实现导出集、不进协议声明集
 
-- **schema 骨架** SHALL 含正确的 `$schema` / `$id`（= `<FQN>.schema.json`）/ `title`（= FQN），`properties` 由代码符号生成的占位项（每个 op 一项 `{ "x-function": { "description": "", "params": [...], "returns": … } }`——`throw` 仅在该符号有 `throw` 时写出，与 `"async": true` 同款可选键；每个类型一项 `{ "$ref": "#/$defs/<名>" }`），`$defs` 由代码符号生成；`description` 占位为空串 `""` 而 MUST NOT 写「（待补）」一类提示语（空串与缺省语义等价，提示语会被 `description` 的读者当正文渲染）。写闸 MUST NOT 校验 `description` 是否非空（留空是合法中间态）。
-- **schema 骨架 SHALL 可直接落盘并通过写闸**：它 MUST 满足 identity / 键空间 / 形态白名单 / 镜像 / `$ref` 前缀 / 零未知顶层键 / 复用三闸（含 `required ⊆ properties`）/ **条目层与值位的键集封闭（含两层 `type` 值域）**。骨架形态按下列三则分派，产物全落允许集内：
-  - **类型别名条目按 RHS 投影（条目层小投影）**：`kind == Type ∧ face == Type ∧ returns` 非缺省（`Unknown("")` / `Unknown("()")` 算缺省 → 原模板）的符号 SHALL 按 RHS 投影为条目层合法形状——`Str` / `OwnedString` → `{"type": "string"}`；`Int` → `{"type": "integer"}`；`Float` → `{"type": "number"}`；`Bool` → `{"type": "boolean"}`；`List(inner)` → `{"type": "array", "items": json_type(inner)}`；`Map(inner)` → `{"type": "object", "additionalProperties": json_type(inner)}`；`Optional(inner)` → 折平取内层；`Named(name)` → `{"x-common": {"note": "待剪枝：类型别名 → <name>"}}`（不写 `type`）；`Unknown(raw)` → 既有 `json_type` 的「待剪枝：raw」注记。其余类型条目（struct / enum / trait、TS interface / type alias 的 `returns = Unknown("")`）仍 `{"type": "object", "description": ""}`。`items` / `additionalProperties` 内照旧 `$ref`（内层复用 `json_type`）。
-  - **签名位**只带标量 / 数组 / map / `$ref`（⊆ 值位允许集）；`throw` 有值时写 `"throw": <json_type(throw)>`（值位根）。`common.json` 规则表已置空 ⇒ 草稿不再产任何协议键（`outcome` 信封不再出现）。
-  - **伴生名过滤（丢类型保 op）**：非 Function 符号若其名等于任一已起草 Function 的伴生类型别名（`naming::function_alias`，与写闸同源；构造器除外），SHALL 静默丢弃（草稿无注释位）——否则 `$defs.<F>` 与写闸 `verify_companions` 相撞，破坏「草稿可直接过写闸」。MUST NOT 按文件后缀（`.i.rs`）或名字后缀（`Protocol`）猜——`.i.rs` 里有正牌 `$defs` 的 struct / enum，草稿要收；`CatalogProtocol` / `AgentProviderProtocol` 一类是正牌声明。`<C>Protocol` / `<C>Constructor` 不参与本过滤（草稿从不产 `x-class`，`verify_companions` 不会对这两族报错）。`schema_draft` 的签名 MUST NOT 变化（`fn schema_draft(fqn: &str, symbols: &[ApiSymbol]) -> String` 字面恰 1 处）——伴生名名单在函数体内现算。
-  - MUST NOT 产 `api-reexport` 形态的占位（透传键值是设计判断，MUST NOT 以空条目冒充已声明）。
-- **模块级只收自由符号**：schema 骨架的模块级 `properties` / `$defs` SHALL 只收 `owner` 为空的符号；`owner` 非空的符号（class 成员 / impl 方法）属于其声明容器，MUST NOT 被起草成模块级 op 或 `$defs` 类型——成员完整性归生成的 trait / interface 与编译器。
-- **doc 骨架 SHALL 只有 H1 与一句指引**：正文恰为 `# <FQN>` + 一句「段落按内容自定，先例见同目录同类元素」；MUST NOT 给任何 `##` 段名、MUST NOT 给 fence、MUST NOT 给作者注块。
-- **零写盘、零新出口**：两段只经既有出口流出（agent 工具 `{ schema, doc }`），MUST NOT 创建 / 覆盖 / 删除任何文件。
-- **零参数与错误面不变**：`bootstrap` 的入参（`element`）、元素不存在 / 无实现入口 / 符号抽取失败的 `Err` 面逐字不变。
+#### Scenario: 见证与链接各归其位
 
-#### Scenario: schema 骨架可直接落盘并过写闸
+- **WHEN** 实现文件写 `import type * as apiGen from './ops.i';` + `walkRun satisfies typeof apiGen.walkRun;` + `useThing satisfies typeof apiGen.useThing;` + `Widget satisfies typeof apiGen.Widget;`
+- **THEN** 三条见证被识别为 S2 / S3 证据（`protocolUnlinked` 不发）；缺 `satisfies` 则相应链接缺失；`const _: T = x` 形态不算见证（TS6133 不可用）
 
-- **WHEN** 对某有符号元素调 `bootstrap`，把返回的 `schema` 原样经 `write` 落到 `<models>/…/<叶段>.schema.json`
-- **THEN** 写闸通过、落盘成功、响应含「接口已校验」；随后装载零错误、`present = true`
+#### Scenario: 实现导出集排除协议文件
 
-#### Scenario: doc 骨架零段名
-
-- **WHEN** 取同一响应的 `doc` 段
-- **THEN** 正文只有两行（`# <FQN>` 与一句指引）；`grep '^## '` 零命中；`grep '```'` 零命中
-
-#### Scenario: 无符号元素仍出两份骨架
-
-- **WHEN** 对入口存在但抽不到任何函数与类型的元素调 `bootstrap`
-- **THEN** schema 骨架的 `properties` 与 `$defs` 均为空对象且可直接落盘（等价于留白形态）；doc 骨架仍只有 H1 + 一句指引
-
-#### Scenario: 伴生名别名不进草稿且草稿仍过写闸
-
-- **WHEN** 临时元素的入口写 `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;` 与 `pub fn is_identifier(token: &str) -> bool`，同级 `lib.i.rs` 写 `pub type IsIdentifier = fn(&str) -> bool;`，调 `bootstrap` 后把 schema 草稿原样送 `validate_schema`
-- **THEN** 草稿的 `$defs` 与 `properties` 均无 `IsIdentifier`；`validate_schema` 通过（写闸零 `ApiError`）；若草稿仍出 `IsIdentifier`，`verify_companions` 会因伴生名与声明名重名报 `ApiError`
-
-#### Scenario: 真类型不被伴生名过滤误伤、冲突时丢类型保 op
-
-- **WHEN** 同一元素再写一个正牌 `pub struct Config;` 调 `bootstrap`；另一夹具写 `pub fn walk_run` + `pub struct WalkRun`
-- **THEN** 前者 `Config` 仍在草稿的 `$defs`（`{"type":"object","description":""}`）与 `properties`（`$ref` 镜像）；后者草稿只留 op `walk_run`（`WalkRun` 被丢），照样过写闸
-
-#### Scenario: 类型别名条目按 RHS 投影
-
-- **WHEN** 对含 `pub type Count = u32;`、`pub type Names = Vec<String>;`、`pub type Labels = BTreeMap<String, u8>;`、`pub type Wrap = Vec<Mode>;`（`Mode` 为同元素 enum）与 `pub type NodeKey = (String, u32, ChangeStepKind, u32);` 的元素调 `bootstrap`
-- **THEN** 草稿的 `$defs.Count` = `{"type":"integer"}`、`$defs.Names` = `{"type":"array","items":{"type":"string"}}`、`$defs.Labels` = `{"type":"object","additionalProperties":{"type":"integer"}}`、`$defs.Wrap` = `{"type":"array","items":{"$ref":"#/$defs/Mode"}}`、`$defs.NodeKey` = `{"x-common":{"note":"待剪枝：(String, u32, …)"}}`；`properties` 各带同名 `$ref` 镜像；整份草稿过写闸
+- **WHEN** 某元素实现入口经 `export * from './ops.i'` 或实现代码直接 re-export 协议文件
+- **THEN** 实现导出集 MUST NOT 收进协议文件的 `export declare` 符号（协议声明集是唯一来源）；`apiUndeclared` 不把协议声明当未声明导出
 
 ### Requirement: 接口定义文件的装载校验与写闸（零第二份校验）
 
-接口定义文件的合法性与「接口已校验」SHALL 由**同一个函数**（`validate_schema(fqn, text) -> Result<Contract, ApiError>`）判定，两处消费只差错误映射：
+**(本变更为「协议文件的语法 + 命名写闸」：射程从 schema 路径换协议文件名，判据从九道 schema 闸换语法 + 命名，单文件、零模型。)**
 
-```text
-① 文本层：重复键扫描（serde_json 会把重复键折叠成「后者胜」，手写「同名两处定义」会静默）
-② JSON 可解析
-③ identity：$id == "<FQN>.schema.json" / title == <FQN> / 落点（分层目录段 + 叶段主干）反查 == <FQN>
-④ 键空间：properties 的 function 键 ∩ $defs 键 = ∅；顶层内联 class 与 $defs 同名拒收
-⑤ 形态白名单：properties.<k> 只允许 {x-function: …}、{x-class: true, …}、{$ref: "#/$defs/<名>"}（<名> ∈ $defs）
-   或外部 op 指针 {$ref: "<相对前缀><叶段>.schema.json#/properties/<op>"}
-   （<op> 过 is_identifier；别名键撞构造器名即 ApiError，专用文案）
-⑥ 导出一致：properties.<k> 的本地 $ref 必须指向 $defs.<k>（同名导出；$defs 键不必全部导出）；
-   外部 op 指针不适用本条（目标类别判归 apiRefMissing）
-⑦ $ref 前缀：跨元素串逐字等于 ref_relative(本FQN, 目标FQN)（op 指针的文件部分同判）
-⑧ 零未知顶层键：$schema / $id / title / $comment / $defs / properties 之外一律拒；
-   $id / title / properties 三键 MUST 在场（$defs 可省略）
-⑨ 复用三闸：七族名字 ASCII（含 x-static 名）/ x-function 落点封闭四处 / required ⊆ properties
-   + $defs 的 x-class 骨架判据（type: "object" / 无 additionalProperties /
-     required 只列数据字段 / 预留名不撞），判序即错误面
-   + $defs 条目顶层的封闭词表形态（enum 数组拒收 / 裸 const 拒收 / 不可 raw 的键名拒收）
-   + 条目层与值位的键集封闭（G1 条目层键集 / E 条目层 type 值域 / G2 值位键集与 type 值域 /
-     G3 $ref 条目谓词与本地 alias 判死 / G4 oneOf 与 anyOf 不并存）
-   + 结构键适用性（items / additionalProperties / properties / required 与 type 匹配、
-     条目层 properties ∧ additionalProperties 互斥、oneOf / anyOf 独占形状位；两层同判，
-     判据定义归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」）
-```
+协议文件落盘前后的合法性与「协议已校验」SHALL 由**同一判据**判定，两处消费只差错误映射（`write` / `edit` 写闸 → `Err` 零落盘；抽取 / 装载 → 读面错误）：
 
-- **装载消费**：`load_contracts` 读盘后调本函数，失败 ⇒ `ApiError` **停摆**（MUST NOT 产半真报告、MUST NOT 跳过该元素继续）。
-- **语法错与语义错可辨**：`validate_schema` 的 ② JSON 可解析失败 SHALL 归 `ApiError::Syntax`（文案形态「`{file}: 不是合法 JSON：{error}——按上文行列修掉该处语法错误后重新写入`」）；① 重复键与 ③–⑨ 其余闸的失败 SHALL 归 `ApiError::Contract`。`ApiError` 封闭四值（`Io` / `Contract` / `Element` / `Syntax`）。写闸与 `api_check` / `workspace_render` 仍把 `Syntax` 当 `Err` 返回（写闸零落盘）；`drift::check` 将 `Syntax` 映射为 `CheckError::Syntax`（门禁面转失败结论，见 desktop-archi-gate），其余映射 `CheckError::Config`。
-- **写闸消费**：`write` / `edit` 落 `<archi_models_dir>/**/<叶段>.schema.json` 时先调本函数，失败 ⇒ `Err` 且**零落盘**；成功 ⇒ 落盘并在响应追加「接口已校验」一行。路径判定以 sandbox 后的绝对路径落在 `<root>/<archi_models_rel_dir>/` 之下为准（目录前缀经 `foundation::layout` 派生，MUST NOT 行内字面量）；非该路径原样落盘、零校验。
-- **文件级自洽，零跨元素**：本函数 MUST 只吃「本文件 + 本 FQN」。跨元素的一切（`$ref` 目标是否在模型内 / 是否与引用方同 crate 且非祖先 / 目标是否 `api = none` / 目标文件在不在盘 / **`x-class` 是否真有构造通路**）仍归 `apiRefMissing` 既有判据面或后续 change——写闸做它就变成第二份判据。唯一例外是 ⑦ 的**前缀**：它只需两个 FQN 做纯计算，故留在写闸。op 指针的 `$ref` 同理：写闸只判 fragment 形态（`#/properties/<op>` + `<op>` 过 `is_identifier`）与构造器名别名，目标是否存在 / 类别是否 Function 归判据面。
-- **`x-class` 分支的判序固定**：`type: "object"` → 无 `additionalProperties` → `required` 只列数据字段 → `properties` 成员（方法 / 数据字段）→ 预留名（`new` 与 `x-static` 重名）——「你不是 object」比「required 列了方法」更根本、「你是字典」比「required 列了方法」更根本；判序即错误面，MUST NOT 调换，也 MUST NOT 让新判据遮蔽既有五条 `$defs` 规则（嵌套 `$defs` / `$ref` 形态 / 重复键等仍在外层先命中）。
-- **封闭词表形态三判**：① `$defs` **条目顶层**带 `enum` ⇒ `ApiError`，文案点名 `$defs.<T>.enum` 并给可执行出路（`"oneOf": [{"const": "<值>", "description": "<语义>"}, …]`）；② 条目顶层带裸 `const` ⇒ `ApiError`（`const` 只允许在 `oneOf` / `anyOf` 分支内，且 MUST 是标量）；③ 条目第一层 `properties` 的键 ∈ `{self, Self, super, crate}` ⇒ `ApiError`（目标语言无法为这些词提供 raw identifier，机械派生不成立），出路「改名」。三判都排在既有五条 `$defs` 规则与 `x-class` 分支**之后**、降级词表之前——外层规则与骨架规则优先，MUST NOT 让新判据遮蔽它们。
-- **键集封闭四子闸（本变更新增，同落 ⑨）**：G1（条目层键集）/ E（条目层 `type` 值域）/ G2（值位键集与 `type` 值域）/ G3（`$ref` 条目谓词与本地 alias 判死）与 G4（`oneOf` 与 `anyOf` 不并存）的判据内容、两张允许集与两张 `type` 值域、值位根枚举与四个下行口，定义归「条目层与值位的键集封闭」；本条只钉两件事——**它们是 ⑨ 的一部分（闸数仍九道）**，且**判序落在封闭词表三判之后、`verify_class_key_positions` 与降级词表之前**。四子闸的错误文案 SHALL 点名 pointer + 族别 + 一条可执行出路，MUST NOT 只写「非法」。结构键适用性同属 ⑨（判据内容归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」），紧随 G1 / E / G4 之后、G2 值位根之前，闸数仍九道。
-- **两处拒同一键的分工**：`x-class` 条目带 `additionalProperties` 命中上条 `x-class` 分支（文案「与类语义互斥」）；非 `x-class` 的**对象型** `additionalProperties` 在本变更后合法（具名 map 条目），**布尔** `false` 由适用性表拒（文案「值须是 JSON 对象」）——两族文案 MUST NOT 合并。
-- **已知静默清单（债表）**：四子闸落地后仍静默的形态登记在「条目层与值位的键集封闭」的清单里（L1 允许但无产物 / L2 键-形态组合），新增静默 MUST 先登记再放行；本闸 MUST NOT 用「渲染期兜底」代替登记。
-- **闸数不变**：上一版九道闸的**条数**逐字不变（新规则落 ⑨ 的 `$defs` / 值位校验内），MUST NOT 为封闭词表形态或键集封闭新增第十道闸。
-- **错误面**：`Err` 的第一行自足（含文件 + 期望值 + 一条出路），MUST NOT 只写「非法」。`edit` 校验的是**替换后的正文**（不是替换前的旧文）。
-- **零第二份实现**：MUST NOT 在 `write` / `edit` 侧另写一份 JSON 校验、MUST NOT 在装载侧再写一份；两处 MUST 调同一函数。渲染期 MUST NOT 重复判 `enum` / `const` / 键集 / `type` 值域的合法性（渲染器结构上收不到——写闸已拒），也 MUST NOT 为被拒形态补分支。
+| 面 | 判什么 | 复用单点 |
+|---|---|---|
+| **射程识别** | 文件名 `<主干>.i.rs` / `<主干>.i.ts`（**命名判据**，不读模型、不按 TOML 收录集判） | `scan::is_generated_file_name`（命名判据单点；MUST NOT 按 TOML 收录集判） |
+| **语法** | Rust：`syn::parse_file` 通过；TS：oxc `Parser` 通过 | `api/extract/rust.rs` / `api/extract/ts.rs` 的两个 parser（**同一份**） |
+| **命名** | ① trait 名必须 `Ops`；② 有 `fn` 声明就必须有 `pub trait Ops`；③ Rust 类型 `PascalCase` / 方法 `snake_case`，TS 成员写 `public`、constructor 不写 `public`；④ 文件内不得重名 | `api/naming.rs` 的 `verify_protocol` |
+| **不查** | 跨元素 `use` 在不在 relation（`protocolUndeclaredDep`）· 是否指向非协议文件（`protocolForeignDep`）· 有没有接线（`protocolUnlinked`）· 与代码对账（`apiUnfulfilled` / `apiUndeclared`）· 头块是否最新（`unformatted`） | — |
+
+- **失败形态照旧**：候选正文不合格 ⇒ `Err`（带 `file:line`）+ **零落盘**；`Err` 第一行自足（文件 + 期望 + 一条出路）；`edit` 校验**替换后的正文**。
+- **回执改口**：写闸成功的响应行 SHALL 为「协议已校验」（旧「接口已校验」零命中）。
+- **语法错与语义错可辨**：语法失败 SHALL 归 `ApiError::Syntax`（`drift::check` 映射 `CheckError::Syntax`）；命名 / 重名失败归 `ApiError::Contract`；`ApiError` 四值封闭（`Io` / `Contract` / `Element` / `Syntax`）逐字沿用。
+- **文件级自洽，零跨元素**：写闸 MUST 只吃「本文件」。跨元素一切（use 指向非协议 / 未在 relation 声明 / 未接线 / 对账）留到轮末 `archi_check`（`desktop-archi-agent`）与 IPC `archi_api_check`——写闸是逐文件、同步、即时的面，读不了第二份文件。
+- **装载消费**：抽取协议声明集时遇语法错 ⇒ `ApiError` **停摆**（MUST NOT 产半真报告、MUST NOT 跳过该元素继续）。
+- **零第二份实现**：MUST NOT 在 `write` / `edit` 侧另写一份语法或命名判据，MUST NOT 在抽取侧再写一份；两处 MUST 调同一 parser 与同一 `verify_protocol`。
+- **旧九道闸 / `$id` / `$ref` 前缀 / 键空间 / 封闭词表 / 适用性表** 随 schema 退役（见 REMOVED）；MUST NOT 以换名的形式留下任何一道。
+- **写闸射程 = 文件名判据，不是 TOML 收录集**：盘上其他 `*.i.*`（历史手写、实验性）落盘同样过语法 + 命名闸；这与红线段两闸的「射程 = TOML 收录集」是两个独立射程（前者文件级、后者判据级），MUST NOT 混用。
 
 #### Scenario: 三类坏输入各一条 Err 且零落盘
 
-- **WHEN** 分别以「截断的 JSON」「`$id` 与文件名不符」「`T` 同时作 op 键与 `$defs` 键」调 `write` 落 schema
-- **THEN** 三次均 `Err`（文案分别点名解析位置、期望 `$id`、冲突键与两个键空间），盘上字节零变化（新建文件不产生、既有文件不被截断）
+- **WHEN** 分别以「语法错的 `.i.rs`（缺分号 / 未闭合花括号）」「trait 名写 `Protocol`」「文件内两个同名 `pub struct`」经 `write` 落 `<主干>.i.rs`
+- **THEN** 三次均 `Err` 且零落盘（新建文件不产生、既有文件逐字节不变），文案分别点名解析位置 / 期望 trait 名 `Ops` / 重名位置；修正后落盘成功，响应含「协议已校验」
 
-#### Scenario: 键集封闭在写闸零落盘
+#### Scenario: 射程按文件名不读模型
 
-- **WHEN** 分别以「条目层带 `allOf`」「值位 `params[].schema` 带 `pattern`」「条目层 `type: "array"` 缺 `items`」「本地别名 `$ref: "#/$defs/A"`」调 `write` 落 schema
-- **THEN** 四次均 `Err` 且零落盘（新建文件不产生、既有文件逐字节不变），文案分别点名 `$defs.<T>.allOf` / 值位 pointer / `$defs.<T>.items`（适用性表：`type: "array"` 必带 `items`）/ 本地 `$ref` 并各给一条出路；把第三例补成 `{"type":"array","items":{"type":"string"}}` 即落盘成功（条目层具名 array 条目）
+- **WHEN** 在任意目录（不在任何元素 `api` 地址上）写一份 `.i.rs`（内容合法）与一份内容坏掉的 `foo.rs`
+- **THEN** 前者过语法 + 命名闸并落盘（响应含「协议已校验」）；后者原样落盘、零校验、零回执行（射程 = 文件名判据）
 
-#### Scenario: 同源保证坏 schema 上不了盘
+#### Scenario: edit 校验候选正文
 
-- **WHEN** 把写闸放行的合法 schema 手工改成坏 schema（绕过 `write`，例如给条目加 `patternProperties`）后跑 `archi_drift`
-- **THEN** 检查以 `ApiError` 停摆（文案与写闸共用同一判据、同一措辞族）；MUST NOT 产出「该元素跳过」的半真报告
+- **WHEN** 以 `edit` 把一份合法协议里的 `pub trait Ops` 改成 `pub trait Ops2`
+- **THEN** `Err`（命名闸），盘上字节零变化；改回 `Ops` 后落盘成功并回执
 
-#### Scenario: 非 schema 路径零校验
+#### Scenario: 写闸不越权判跨文件
 
-- **WHEN** 以 `write` 落一份普通 `*.ts` 或 `*.md`，内容含坏 JSON
-- **THEN** 原样落盘、零校验、零「接口已校验」行（写闸射程只有 `<archi_models_dir>/**/<叶段>.schema.json`）
-
-#### Scenario: edit 校验替换后正文
-
-- **WHEN** 以 `edit` 把一份合法 schema 的 `title` 改成另一名字
-- **THEN** `Err`（identity 闸），盘上字节零变化；改成正确 `title` 后落盘成功
-
-#### Scenario: 新判据不遮蔽既有 `$defs` 规则
-
-- **WHEN** 一份 schema 同时含「嵌套 `$defs`」违例与「`x-class` 缺 `type`」违例，分别单独去掉其中一条后再校验
-- **THEN** 两条各自独立可判（单独保留任一条仍 `Err`）、文案互不相等；并存时按固定判序报先命中者（嵌套 `$defs` 在外层，先于 `x-class` 分支）
-
-#### Scenario: 封闭词表与不可 raw 键名各自可判
-
-- **WHEN** 分别写「条目顶层 `enum`」「条目顶层裸 `const`」「`$defs.T.properties.self`」三种 schema 落盘，再各单独修成 `oneOf` + `const` / 分支内 `const` / 改名为 `own`
-- **THEN** 三次首次均 `Err` 且零落盘，文案分别点名 `$defs.T.enum`（含 `oneOf` + `const` 的出路）/ `$defs.T.const` / `$defs.T.properties.self`（出路「改名」）；修正后各落盘成功并在响应追加「接口已校验」；同一份 schema 里 `oneOf` 分支内的 `const` 不被误伤
-
-#### Scenario: op 指针过写闸与构造器名别名拒收
-
-- **WHEN** 写 `{"properties": {"ask_validate": {"$ref": "./Orchestration/Ask.schema.json#/properties/validate"}}}`、`{"properties": {"ask_validate": {"$ref": "#/properties/validate"}}}`、`{"properties": {"open": {"$ref": "./Orchestration/Ask.schema.json#/properties/validate"}}}` 三份 schema
-- **THEN** 第一份写闸通过（⑥ 导出一致不适用外部 op 指针；⑦ 文件部分逐字等于 `ref_relative`）、落盘并追加「接口已校验」；第二份 `Err`（本地 `#/properties/...` 不是 op 指针，出路「指向子元素 schema 文件」）；第三份 `Err` 且文案点名 `open` 与构造器名出路（§「op reexport 契约词汇与生成物投影」的专用文案）；三者的盘上字节按各自结论（后两份零变化）
-
-### Requirement: 类型的构造入口与静态方法（`x-constructor` / `x-static`）
-
-`x-` 关键字面 SHALL 由三项扩为**五项**（`x-function` / `x-class` / `x-common` / `x-constructor` / `x-static`），两个新键 SHALL 遵循同一落点纪律：**只允许出现在 `x-class: true` 的条目内部**（`$defs.<T>` 或顶层内联 class 条目；两处同一套闸与渲染器）。
-
-- **落点封闭**：`object` / `enum` / `oneOf` / `anyOf` / 标量 / 纯 `$ref` alias 上出现任一新键即 `ApiError` 并点名条目与该键；顶层键封闭六项、`properties.<k>` 的形态白名单逐字不变。理由：`object` 是 JSON Schema 原有的类型，代表**纯数据、无行为、非测试主体**，其实例由 `properties` + `required` 的字面量构造——再声明构造入口只会制造第二份真相。类与数据的分界是 `x-class` 位：带 `x-class` 的 object 是类（可有方法 / 数据字段 / 构造 / 静态），不带的是纯数据对象；有方法仍是行为面的典型信号，但不再是分界判据。
-- **`x-function` 落点由二处扩为四处**：`properties.<k>.x-function`（模块操作）/ `$defs.<T>.properties.<k>.x-function`（方法 / 函数指针字段）/ `$defs.<T>.x-constructor.x-function`（构造入口）/ `$defs.<T>.x-static.<名>.x-function`（静态方法）；后两处只在 `x-class: true` 的条目内可达。`x-function` 自身的子树仍不合法（函数值内部不得再有函数作为值），其余位置（`items` / `additionalProperties` / `oneOf` / `anyOf` 及其更深层）仍 `ApiError` 并点名 JSON pointer。
-- **`x-constructor` 的形态**：**单个对象**（不是「名字 → 签名」表）`{ "x-function": { "params": [ … ] } }`。`params` 可省（= 零参）；`returns` MUST NOT 出现（构造器的返回面由语义固定为本类型）；内层 `async` MUST NOT 为 `true`（构造器是个值而非 future，两语言都没有异步构造——放行只能静默丢该标志）；`throw` MUST NOT 出现（构造没有错误通道——与 `returns` / `async: true` 同款语义约束）。名字**固定 `new`**：构造是类型的唯一入口，名字不携带信息，故不设名字槽位、不入名字族；需要别名构造（`open` / `from_path`）的类型写进 `x-static` 并返回本类型。内层其余键沿用「`x-function` 内层自由形状」，MUST NOT 增设未知键闸。
-- **`x-static` 的形态**：「名字 → `{ "x-function": { … } }`」对象。名字 MUST 是 ASCII 标识符、MUST NOT 为 `new`（保留给构造器），并入既有「**方法名**」标识符族（族别数仍七）；值的内层自由形状（`params` / `returns` / `throw` / `async` / `description`）。返回本类型 `$ref` 的条目即**工厂**。
-
-`x-class` 的骨架规则与判序 SHALL 固定如下（判序即错误面，MUST NOT 调换）：
-
-```text
-if x-class == true:
-    type != "object"                   → ApiError（缺骨架；出路：补 "type": "object"）
-    contains additionalProperties      → ApiError（语义互斥；见下）
-    required 列了 x-function 成员       → ApiError（required 只列数据字段）
-    预留名冲突                          → ApiError（见下两条）
-```
-
-- **`properties` 成员按形状二分**：带 `x-function` 即方法，其余即数据字段；字段值形态沿用对象字段的 `value_type` 空间。方法恒为必选，`required` 只列数据字段。
-
-- **`x-class` MUST 带 `type: "object"`**：骨架（标准 JSON Schema 能看见的形状）与类语义（只有本仓 `x-` 面能看见的 `x-class` + 成员（方法 / 字段））分两处声明，缺骨架即 `ApiError`。不写 `type` 的条目在标准校验器里是「任意值」；更实际的是 `type_block` **先判 `x-class`**（`emit/rust.rs` / `emit/ts.rs`），故 `{"type": "string", "x-class": true}` 会被静默吞成 trait / interface、`type: "string"` 无声消失。强制 `object` 后该组合在写闸即死，类 / 数据的分界也随之变成机械判据（两者共享同一骨架，差别只在 `x-class` 这一位）。
-- **`x-class` MUST NOT 带 `additionalProperties`**（对象形态与布尔形态同拒）：`additionalProperties` 断言「键任意、值同型、无行为」，与「类」语义互斥；条目层对它是零消费者（`trait_block` / `interface_block` 只读 `properties`），放行即静默丢；且 `is_zero_field_object`（只判 `type == "object"` ∧ `properties` 空）会对它反噬出 `impl <trait> { pub fn new() … }`（E0404）。错误文案的出路 MUST 可执行且 MUST NOT 把人引到第二个静默：① 去掉 `x-class` 变**具名 map 类型**（条目层已有 map 落点：`type: "object"` + 对象型 `additionalProperties` ⇒ newtype `BTreeMap<String, T>`，见「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」）；② 若本意是「类成员」，去掉 `additionalProperties`——类成员写在 `properties`（方法 / 数据字段），没有实例字典面。**两族文案分立**：无 `x-class` 的 `object` 条目带**布尔** `additionalProperties: false` 由适用性表拒（文案「值须是 JSON 对象」，与本条的「与类语义互斥」分立）；对象型 `additionalProperties` 无 `x-class` 时合法（map 条目）。
-- **两条预留名判据**（新增，同属「写闸消灭静默」，均为文件级自洽事实）：① `x-class` 条目的 `properties` 键 MUST NOT 为 `new`（保留给 `x-constructor`）——与构造器同名即在同一 trait body 产两处 `fn new`（`E0428`）；② `x-static` 的名字 MUST NOT 与该条目 `properties` 的键重名——两表在 Rust 合成同一命名空间，重名即 `E0428`。两条的出路句分别指向 `x-constructor` 与「改名或合并」。
-- **生成面（生成器决策，不是协议判据）**：Rust 侧 `x-class` 条目的 `properties` 成员按迭代序渲染：带 `x-function` 的出 trait 方法 `fn <名>(&self | &mut self, …) -> R;`（接收器由 `mutates` 决定）；数据字段进 struct 的 `pub(crate)` 字段（非 `required` 包 `Option<T>`；名字经 `field_ident` 派生，关键字出 `r#`），**零 inherent 访问器**——对外读面由 schema 显式 `&self` 方法承担。构造器与静态写进 trait body（`fn new(params) -> <C>;` / `fn <名>(params) -> R;`，复用既有 `method_signature`）；trait 不可实例化 ⇒ 不产 `T::new` 见证行，绑定发生在 **impl 处**（实现该 trait 的具体类型必须补齐 `fn new` 且签名逐项相符，编译器强制）。TS 侧保留 `export interface T { … }`（数据字段**可变、零 `readonly`**；方法为 `(…) => R`，**不编码 `mutates`**），并在 `x-constructor` / `x-static` 至少一项在场时追加 `export interface TConstructor { new (params): T; <名>(…): R }`；`x-constructor` 缺省而 `x-static` 在场时，构造器 interface 的 `new` 位补**隐式零参** `new (): T`（TS class 未声明构造器时语言自动提供零参构造，不写进 interface 就约束不到手写值），成员序仍是 `new` 在前。**`properties` 完全为空且只有构造 / 静态的类不产实例 interface**——没有实例形状可定型，产出空 `interface T {}` 只会假装实例存在；此时构造器 interface 内 `new` 与 `x-static` 的返回位若指向本类型（`#/$defs/T`），一并落 `unknown`（`T` 在产物里不存在，留着即 `tsc` TS2304），非自引用成员照常渲染。两者皆无时零构造器 interface，不产值声明。协议文本 MUST NOT 出现任何目标语言语法字面。object 条目的产物零变化（零字段 object 仍自动产零参 `new()` 与见证行）。
-- **`x-class` 条目 MUST NOT 被自动构造器命中**：自动零参 `new()` 与其见证行的判据 SHALL 显式排除 `x-class`（trait 不是类型本体，`impl <trait>` 与 `fn() -> super::<trait>` 都不可编译）。该排除与本 requirement 的 `type: "object"` 断言**同批**落地——否则空 trait 必然被命中。
-- **至少一条构造通路（类的存在条件）**：每个 `x-class` MUST 至少有一条——① `x-constructor`；② `x-static` 中返回本类型 `$ref` 的方法（工厂；多个取声明序首个）；③ 任一 `x-function.returns` 指向它（父 / 兄弟 / 更深元素的工厂 op 也算——**跨元素**事实）。**判定面本期缺席**：`validate_schema` 的纪律是「文件级自洽、零跨元素」，通路判定与成员比对一并归后续 change；本期写闸放行、零判据、零警告，规则文本 MUST NOT 因此下沉到写闸，也 MUST NOT 因此被读成「已在已知静默清单之外」。
-- **`ArchiInterfaceAsset.categories` 口径不变**：`$defs` 形状判定的判序 MUST NOT 变（`x-class` 先于 `scalar` / `object`）⇒ `categories` 仍记 `class`，`types` / `ops` / `degraded` 三项计数口径逐字不变。
-- **零第二份判据**：上述全部规则落装载期 `validate_schema` 的同一实现（`verify_defs` 与 `contract::verify` 同趟），MUST NOT 在渲染期重复判定，MUST NOT 在写工具侧另写一份。
-
-#### Scenario: 构造入口与静态方法的生成形态
-
-- **WHEN** 某 `api = declared` 元素的 `$defs.Store` 为 `{"type":"object","x-class":true,"properties":{"count":{"x-function":{}}},"x-constructor":{"x-function":{"params":[{"name":"path","schema":{"type":"string"}}]}},"x-static":{"open":{"x-function":{"params":[{"name":"path","schema":{"type":"string"}}],"returns":{"$ref":"#/$defs/Store"}},"default_path":{"x-function":{"returns":{"type":"string"}}}}}}`
-- **THEN** `.i.rs` 的 trait body 内（按声明序）出 `fn new(path: &str) -> Store;` 与 `fn open(path: &str) -> Store;` / `fn default_path() -> String;`；`.i.ts` 出 `export interface Store { … }` 加 `export interface StoreConstructor { new (path: string): Store; open (path: string): Store; default_path (): string; }`；`ArchiInterfaceAsset.categories.class` 仍为 1、`types` 不因新键变化
-
-#### Scenario: 新键落点在非类条目即错
-
-- **WHEN** 分别把 `x-constructor` 写进一个纯 `object` 条目、把 `x-static` 写进一个 `enum` 条目、把任一新键写进顶层或 `properties.<k>` 内
-- **THEN** 每次均 `ApiError`，文案点名 `$defs.<T>.<键>`（顶层 / `properties` 位则点名该位置）并给出路「只有 `x-class` 条目可声明构造入口与静态方法」；盘上字节零变化（写闸分支）；零字段 object 仍自动产 `new()`（新键不在其射程内）
-
-#### Scenario: 构造器形态负例
-
-- **WHEN** 分别构造 `x-constructor` 带 `returns`、`x-constructor.x-function` 带 `"async": true`、`x-constructor.x-function` 带 `"throw": {"type": "string"}`、`x-static` 名写作 `new`、`x-static` 名写作 `open-it`
-- **THEN** 五次均 `ApiError`：前三条点名 `returns` / `async` / `throw` 与「构造器的返回面由语义固定 / 没有异步构造 / 构造没有错误通道」的出路；第四条点名保留名并指向 `x-constructor`；第五条按「方法名」族报非 ASCII 标识符
-
-#### Scenario: `x-class` 缺骨架即错
-
-- **WHEN** 分别写 `{"$defs": {"Gate": {"x-class": true}}}`（缺 `type`）与 `{"$defs": {"Gate": {"type": "string", "x-class": true}}}`
-- **THEN** 两者均 `ApiError`，点名 `$defs.Gate.type` 与「补 `\"type\": \"object\"`」的出路；`{"x-class": "true"}`（字符串值）不命中 `as_bool` ⇒ 走「未标 class」的既有警告面，不是本条错误
-
-#### Scenario: `x-class` 带 `additionalProperties` 即错
-
-- **WHEN** 分别写 `{"type":"object","x-class":true,"additionalProperties":{"type":"string"}}` 与 `{"type":"object","x-class":true,"additionalProperties":false}`
-- **THEN** 两者均 `ApiError`，点名 `additionalProperties` 并给两条出路（去掉 `x-class` 变具名 map 类型 / 若本意是方法集合则去掉该键）；该条目 MUST NOT 抵达渲染期
-
-#### Scenario: 非类条目带布尔 `additionalProperties` 仍错（文案分立）
-
-- **WHEN** 写 `{"$defs": {"Bag": {"type": "object", "additionalProperties": false}}}`（无 `x-class`）
-- **THEN** `ApiError` 命中适用性表的「值须是 JSON 对象」文案（MUST NOT 命中「与类语义互斥」那条）；把值改成对象形态 `{"type":"string"}` 即通过（具名 map 条目，见「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」）
-
-#### Scenario: 空 trait 不产 `impl`
-
-- **WHEN** 写 `{"$defs": {"Gate": {"type": "object", "x-class": true, "properties": {}}}}` 并重生成
-- **THEN** `.i.rs` 只出 `pub trait Gate {\n}\n`；**零** `impl Gate {`、**零** `const _: fn() -> super::Gate`；自动构造器与见证行只对「`type == "object"` ∧ `properties` 空 ∧ 非 `x-class`」的条目产出
-
-#### Scenario: 纯数据面零变化（良性对照）
-
-- **WHEN** 写 `{"$defs": {"Ticket": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}}` 与 `{"$defs": {"Marker": {"type": "object"}}}` 并重生成
-- **THEN** `Ticket` 的产物逐字节与今天相同；`Marker`（零字段 object、无 `x-class`）仍出 `impl Marker { pub fn new() -> Self { Self } }` 与 `const _: fn() -> super::Marker = super::Marker::new;`；两者均零值声明（TS）
-
-#### Scenario: 预留名冲突即错
-
-- **WHEN** 分别写一个 `x-class` 条目带 `"properties": {"new": {"x-function": {}}}`，以及一个同时带 `properties.open` 与 `x-static.open` 的条目
-- **THEN** 两者均 `ApiError`：前者点名 `new` 保留给 `x-constructor`，后者点名重名的方法并给出「改名或合并」的出路；错误都不落到渲染期（不产重复的 `fn new` / `fn open`）
-
-#### Scenario: 构造通路判定本期缺席
-
-- **WHEN** 写一个 `x-class` 条目既无 `x-constructor`、也无返回自身 `$ref` 的 `x-static`，且模块内无任何 op 的 `returns` 指向它，随后跑 `archi_drift`
-- **THEN** 写闸放行、生成成功、`apiFindings` 零条目、stderr 零警告（规则文本在 spec 与后续 change 的笔记里，MUST NOT 由本期实现产出判据或提示）
-
-### Requirement: 接收者变异标记（`x-function.mutates`）
-
-class 实例方法的接收器 SHALL 由 `x-function.mutates` 选择，MUST NOT 从参数 / 类型或语言扩展推断：
-
-- **语义**：`mutates: true` 表示该实例方法**可能修改接收者的可观察状态**；缺省 / `false` 表示无此声明（MUST NOT 被读成「纯」——仍可能有 I/O / 全局副作用）。它是语言无关的语义键，不表达参数变异或外部副作用。
-- **落点封闭**：只许有接收者的 class 实例方法（`properties.<k>.x-function`，顶层内联与 `$defs` x-class 同判）；模块 op / `x-static` / `x-constructor` / 非 class `$defs` 的函数指针字段都没有接收器，出现即 `ApiError` 并点名 JSON pointer（放行会被渲染器静默忽略，等于第二套语义）。
-- **取值**：MUST 是 boolean（`true` / `false`）；`x-function` 内层仍不设未知键闸，本键只做**已知键的值位校验**。
-- **生成**：Rust trait 方法 `true` ⇒ `fn <名>(&mut self, …) -> R;`，缺省 / `false` ⇒ `&self`；`x-constructor` / `x-static` 不受影响；TS 侧不编码（无接收器可变性）。C++ / Go 等语言按自身特性映射（非 `const` 成员 / 指针接收者）或忽略。
-- **边界**：`&self` 不禁止内部可变性（`Cell` / `Mutex` / `Atomic` 可经 `&self` 改状态），但生成 struct 的字段是普通 schema 类型，`&self` 方法在安全 Rust 中改不了它们；`mutates: true` 是契约内改生成状态的唯一通道。参数变异（`&mut` 参数）、外部副作用词表、`self` 值接收器不在本键射程。
-
-#### Scenario: 实例方法接收器由 mutates 决定
-
-- **WHEN** 分别写 `$defs.Store.properties.write.x-function.mutates: true`、缺省、`false`
-- **THEN** `.i.rs` 依次出 `fn write(&mut self, …)` / `fn write(&self, …)` / `fn write(&self, …)`；`.i.ts` 三次输出逐字相同（不编码 `mutates`）
-
-#### Scenario: 无接收器位置出现 mutates 即错
-
-- **WHEN** 把 `mutates` 写进模块 op、`x-static`、`x-constructor` 或非 class `$defs` 的函数指针字段
-- **THEN** 每次均 `ApiError`，文案点名对应 JSON pointer（`properties.<op>.x-function.mutates` / `$defs.<T>.x-static.<名>.x-function.mutates` / …）与「没有接收器」，盘上字节零变化
-
-#### Scenario: mutates 值不是布尔即错
-
-- **WHEN** 写 `"mutates": "yes"` / `1` / `null`
-- **THEN** `ApiError` 点名 pointer 并给出「只接受 true / false；缺省 / false 等价于 `&self`」的出路，盘上字节零变化
-
-### Requirement: 类型出生与生成属性策略（facets / 命名 / 宽度 / 文档注释 / 封闭枚举）
-
-`$defs` SHALL 是跨边界类型的**唯一出生地**：契约写「形状 + 语义」，属性（derive / 本地命名 / 整数宽度 / serde 形态）SHALL 全部是 `schema → 生成物` 的**纯函数**，MUST NOT 引入任何声明位。
-
-- **零新词汇**：`x-` 面仍封闭五项（`x-function` / `x-class` / `x-common` / `x-constructor` / `x-static`），MUST NOT 为属性新增第六个 `x-` 键；`description` / `oneOf` / `const` / `default` / `minimum` / `maximum` 均为标准关键字。属性不再「契约说了什么」，而是「形状推得出什么」。
-- **修复落规则不落文件**：生成物（`.i.*`）不可手改，故 facet / 宽度 / 命名的修复点永远在**规则与语料**（`schema → 属性` 的纯函数），MUST NOT 在生成物里改一处了事。规则 MUST 可单测、MUST 只吃 schema（零读盘）。
-
-**facet 推导（std 面）** SHALL 按下表产出（`derive` 项在场顺序固定为 `Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type`，缺席项略去、在场项保持该相对序——这是「生成物 vs 手写逐字比对」的前提）：
-
-| 形态 | `derive` 集合 |
-|---|---|
-| 零字段 `object`（名义类型） | `Debug, Clone, Copy, PartialEq, Eq`（**与既有产物逐字相同**，MUST NOT 扩 `Hash` / `Default`） |
-| `oneOf` 全 `const`（封闭枚举） | 同上 + `Hash` + 条件 `Default`（条件 = `$defs.<T>.default` 在场且等于某分支的 `const` 值；该分支 SHALL 带 `#[default]`。`default` 缺省或值不命中任何分支 ⇒ 不出 `Default`、不报错——缺省**不等于**首个变体） |
-| `object` 有字段（struct） | `Debug, Clone, PartialEq` + 条件 `Eq` |
-| 标量 newtype | `Debug, Clone, PartialEq` + 条件 `Eq` |
-| 容器 newtype（`array` / `map`） | `Debug, Clone, PartialEq` + 条件 `Eq`（array 看元素、map 看值）——与标量 newtype 同形；MUST NOT 推 `Copy` / `Hash` / `Default` |
-| `oneOf` / `anyOf` 带负载 | `Debug, Clone, PartialEq`（MUST NOT 推 `Eq` / `Copy` / `Hash`） |
-
-- **`Eq` 的条件**：全部承载位可 `Eq` —— `string` / `integer` / `boolean` / 可 `Eq` 的 `array`（看元素）/ 可 `Eq` 的 `object` 字典（看值）/ 可解析到本文件或其它元素 `$defs` 的 `$ref`（看目标）；`number`（`f64`）使 `Eq` 不成立；`oneOf` 带非标量负载使 `Eq` 不成立；含 `x-function` 字段（函数指针无 `Eq`）使 `Eq` 不成立。递归 MUST 是最小不动点且 MUST 容忍环（自引用 ⇒ `Eq` / `Copy` / `Hash` 不成立，且 MUST NOT 死循环）。
-- **`Default` 只对封闭枚举，且只在 `$defs.<T>.default` 给出证据时**：`default` 在场且等于某 `const` 分支的值 ⇒ 出 `Default` 并在**该分支**加 `#[default]`；`default` 缺省 / 值不命中 ⇒ 不出、不报错（MUST NOT 退化为「首个变体」）。struct / newtype MUST NOT 推 `Default`——没有证据的公共承诺比缺一个 derive 更贵。
-
-**facet 推导（wire 面）** SHALL 按「契约是否已定义线形态」判定，`Serialize` / `Deserialize` / `specta::Type` 三项恒同进同出：
-
-| 形态 | wire 面 | 理由 |
-|---|---|---|
-| `object` 有字段（字段位无 `x-function`）、封闭枚举、标量 newtype | **出** | 契约已定义线形态（对象字段 / 词表值 / 内层标量） |
-| 具名容器 newtype（`array` / `map`） | **出** | 契约已定义线形态（内层数组 / 字典值） |
-| 零字段 `object`（名义类型） | **不出** | 零数据位没有线形态可承诺（`serde` 会把它写成 `null`）；在案唯一实例是名义标记 `LocalArchiCheck`，出它就得给一个不消费序列化的 crate 加两条依赖 |
-| `oneOf` / `anyOf` 带负载 | **不出** | JSON Schema `oneOf` **不定义判别位**，而 Rust 缺省外部标记会产出一个契约没写的线形态（静默错）。该形态的线形态裁决归第一个真实需求，本要求只登记「未定义」 |
-| `object` 有字段但某字段是 `x-function` | **不出** | 函数指针没有 JSON 线形态（`serde` 派生必 `E0277`）。字段本身仍按既有形态出 `pub <name>: fn(…) -> …`；该 struct 的 std 面同时不推 `Eq`（保守） |
-
-- **消费方约束（编译前置）**：生成物与元素入口同 crate 编译，故声明**有数据位**类型的元素 crate MUST 具备 `serde`（`derive` 特性）与 `specta`（`derive` 特性）依赖。缺依赖的表现是 `cargo build` 失败（fail-closed），MUST NOT 由渲染期探测 crate 依赖来回避。本仓 `core/archi` 已具备两者（它的线面类型即该面），其余 crate 首次声明有数据位类型时同批补依赖。
-
-**命名策略（符号键 = 源码标识符，数据键 = wire 名）**：
-
-- **符号键 = 元素语言的源码标识符**：顶层 `properties` 导出名、`$defs` 键、class 方法 / `x-static` / 参数名 SHALL 按元素实现语言的习惯书写（Rust `snake_case`、TS `camelCase`），生成物 SHALL 原样使用这些名字——schema 键、关系名与代码标识符三者逐字一致。跨语言大小写转换 MUST NOT 发生；类型名按各自语言习惯通常为 PascalCase，同属作者选择，不是生成器转换。
-- **数据键 = wire 名**：class / pure type 的无 `x-function` 属性键即线名；Rust 本地标识符 SHALL 由其机械派生（`camelCase` → `snake_case`；已是合法小写标识符则原样），经 serde `rename_all` / `rename` 回写线名；TS 侧原样出现。MUST NOT 出现「声明位」形态的改名（`x-key` 一类仍被「属性键与 `required` 的自洽闸」否决）：被否决的是**第二套命名的持有者**，机械派生不持有第二份真值。
-- **语言伴生名**：`<C>Protocol`（Rust）、`<C>Constructor`（TS）与函数类型别名 `<F>`（`.i.rs` / `.i.ts`）由声明名派生，不占导出名、不进模型——`<F>` 是函数键的 PascalCase 派生，导出值名仍是 schema 键（TS 元素为 camelCase）。Rust 侧 `<F>` 是 `pub type`（消费方类型依赖的具名入口），见证行引用它。三个伴生名 MUST NOT 与同元素已声明的类型 / class 名重名、彼此也 MUST NOT 重名；命中即写闸 `ApiError`（出路改名）。Rust 值位关键字经 `r#`（`field_ident` 单点）。
-- **class 与数据双形态的命名**：同一概念既需要 class 又需要数据形状时，形状相同**直接复用 class**（生成 struct 的字段即线面），形状不同才另立 pure type；两份产物 MUST 用不同名字（同一 `api_gen` 模块同名即 `E0428`，TS 侧还会静默声明合并）。命名约定：class 保留概念名、数据形状用角色后缀（语义后缀优先，如 `Summary` / `Page`；无自然角色用 `Data`；MUST NOT 用 `Protocol` / `Constructor`）；class 仅为内部实现、数据是对外契约时反向（数据保名、class 改名）。写闸同名拒收文案 SHALL 给出「复用 class / 改名」两条出路。
-- **serde 形态自动选**：先试容器级 `#[serde(rename_all = "<候选>")]`（候选集 `camelCase` / `lowercase` / `PascalCase` / `snake_case`），任一候选能把全部本地名映射回全部契约名即采用；全不命中才逐项 `#[serde(rename = "<wire>")]`。选择是输入的函数，MUST NOT 需要作者声明。
-- **关键字位用目标语言的原生转义**：本地名命中目标语言关键字表 ⇒ Rust 侧出 `r#in` / `r#abstract`（serde 剥 `r#` 后恰为 wire 名 ⇒ 零 `rename`）。该表 MUST 是仓库唯一那张 `RUST_KEYWORDS`（`api/paths.rs`，经 `pub(crate) fn is_rust_keyword` 读取）——`emit` MUST NOT 自抄第二份关键字清单。四个不可 raw 的词（`self` / `Self` / `super` / `crate`）无法表达 ⇒ 写闸 `ApiError` 并给出路「改名」（见「接口定义文件的装载校验与写闸」）。
-- **TS 侧名字原样**：数据字段键是 wire 名、符号键是源码标识符，TS 结构与手写代码里都原样出现；MUST NOT 做 camel / Pascal 派生。作者按语言习惯书写时 MUST 避开 TS 值位保留字（生成器不改写标识符）。
-
-**整数宽度（严格完整值域）**：`type: "integer"` 的本地类型 SHALL 由值域关键字推导，且**只认完整值域**：
-
-| 值域（闭区间，`exclusive*` 先归一） | 本地类型 |
-|---|---|
-| `0 ..= 4294967295` | `u32` |
-| `0 ..= 18446744073709551615` | `u64` |
-| `-2147483648 ..= 2147483647` | `i32` |
-| 缺 bounds / 部分范围 / 单边 / 其它 | `i64`（与既有产物逐字相同） |
-
-- **不推窄**：`maximum: 100` MUST NOT 推 `u8`——业务约束与本地精度是两件事，让业务值域决定类型会产出「改一个 `maximum` 就静默换类型」的耦合。
-- `type: "number"` 恒 `f64`（值域推不出精度）。
-- **`usize` 不可表达**：平台相关类型在线面上与 `u64` 无法区分 ⇒ 契约 MUST NOT 提供 `usize` 的写法；需要它的手写类型在迁移时落 `u64`。
-- **值域关键字从此有两个读者**：标准校验语义 + 本地宽度推导。本要求 MUST NOT 被读成「判据面新增宽度判据」：`$defs` 字段零判据，op 签名的宽度差异由签名见证行（`E0308`）兜。
-
-**文档注释**：`description` SHALL 进 `.i.rs` 的 `///`，三处——类型（`$defs.<T>.description`）、字段（`$defs.<T>.properties.<f>.description`）、变体（`oneOf[i].description`）。
-
-- 空串与缺省 ⇒ **零注释行**（bootstrap 草稿的 `"description": ""` 因此不产空注释）。
-- 一切来自契约的文本 MUST 经该语言单点注释转义（换行 / `U+2028` / `U+2029` 折成空格），否则一条 `description` 就能把后半段顶成代码行。
-- op 的 `x-function.description` **仍被丢弃**（既有规定不变：签名见证只读 `params` / `returns` / `owner`）。
-- **TS 侧本要求零新增**：逐值 / 类型级 JSDoc 与封闭枚举值对象一并归后续变更（本变更对 TS 只落「封闭枚举 → 字面量联合」）。
-
-**封闭枚举的唯一形态 = `oneOf: [{const, description}, …]`**：
-
-- `$defs` 条目顶层的 `enum` 数组**退役**（装载期拒收，出路指向本形态）；`const` 只允许出现在 `oneOf` / `anyOf` 的分支内，且该 `const` MUST 是标量。
-- Rust → `pub enum`：每个 `const` 分支出一个 unit variant（变体名由既有 `variant_name` 归一）+ `///`（分支 `description`）；混合分支（部分带负载）沿用既有「带负载变体」形态。
-- TS → 字面量联合（`export type X = 'off' | 'warn';`，成员经 `ts_string_literal` 转义 / 数字与布尔原样），MUST NOT 出 `enum` 关键字，MUST NOT 出值对象。
-- `oneOf` 带负载的分支其 wire 面不出（见上表）。
-
-**索引形状分类**：`def_shape` 的 `enum` 类目 SHALL 改由「`oneOf` / `anyOf` **全 `const` 分支**」触发，其余 union 记 `variant`；`enum` 数组不再产生任何类目（装载期已拒）；容器条目（`type: "array"` / `type: "object"` + 对象型 `additionalProperties`）记 `array` / `map`（判序 `reexport → class → union → array / map → scalar → object`）。`categories` 键集合由六键扩为八键（新增 `array` / `map`；零值键可省可留，字典序）——`ArchiInterfaceAsset.categories` 与前端徽章的泛型渲染零改动。
-
-**明确不做（本变更）**：wire 面的元素级声明位、负载 union 的线形态、`usize`、schema 侧的元组与别名词汇（`prefixItems` 等仍被 G1 拒；生成侧的具名容器 newtype 归「具名容器类型…」条，不是 schema 词汇扩展）、`async` 短形与见证分叉（归独立变更）、TS 值对象、`$defs` 字段形状判据。
-
-#### Scenario: 三个代表类型与手写逐字等价
-
-- **WHEN** 把一个「有字段 struct（具名 `$ref` 字段 + camelCase 键 + 字段说明）」、「一个含 `Option<string>` / `boolean` / 完整 `u64` 值域 integer / `array<string>` 的 struct」、「一个 unit-only 封闭枚举（`oneOf` + `const` + 逐值 `description`、`lowercase`）」分别写成 schema 并渲染 `.i.rs`
-- **THEN** 三者的类型定义段（`///` 注释 + `derive` 行 + 容器 `#[serde(rename_all = …)]` + 变体 / 字段行）与手写对应段落**逐字相同**；`derive` 项顺序与手写一致；`Default` 与 `#[default]` 只在 `$defs.<T>.default` 在场且命中某 `const` 分支时出现（命中分支带 `#[default]`，`default` 缺省 ⇒ 零 `Default`）
-
-#### Scenario: `default` 关键字决定缺省变体
-
-- **WHEN** 分别渲染三个同形三值封闭枚举（`off` / `warn` / `strict`）：一份带 `"default": "off"`、一份不带 `default`、一份带 `"default": "unknown"`（不命中任何 `const` 分支）
-- **THEN** 第一份出 `Default` 且 `#[default]` 落在 `Off`（与手写逐字相同）；后两份零 `Default`、零 `#[default]`，`derive` 其余项逐字不变；第三份**不报错**（值不命中只是不推，不是坏输入）
-
-#### Scenario: 零数据位与带负载形态的 wire 面缺席
-
-- **WHEN** 渲染零字段 `object`（名义类型）、带负载 `oneOf`、以及一个含 `x-function` 字段的 `object` 三个条目
-- **THEN** 第一个出 `#[derive(Debug, Clone, Copy, PartialEq, Eq)]` 与既有产物**逐字节相同**、零 `Serialize` / `Deserialize` / `specta::Type`；第二个出 `Debug, Clone, PartialEq`（零 `Eq` / `Copy` / `Hash`）且同样零 wire 面；第三个同样零 wire 面、零 `Eq`，其字段仍出 `fn(…)` 指针形；三者都不 panic、不产半截属性行
-
-#### Scenario: 关键字键与容器级 rename_all 组合成立
-
-- **WHEN** 写 `{"$defs": {"T": {"type": "object", "properties": {"in": {"type": "integer"}, "typeOnly": {"type": "boolean"}}, "required": ["in", "typeOnly"]}}}`
-- **THEN** 生成为 `#[serde(rename_all = "camelCase")] pub struct T { pub r#in: i64, pub type_only: bool }`；把两个本地名经该 serde 形态映射回去恰得 `in` / `typeOnly`（round-trip 成立）；源码零 `#[serde(rename = "in")]`（`r#` 已足够）
-
-#### Scenario: 符号键原样出线，类型别名是伴生名
-
-- **WHEN** 给一个 TS 元素写方法 `setKind`、函数 `elementToString` 与参数 `nextKind`，给一个 Rust 元素写方法 `set_kind`
-- **THEN** `.i.ts` 的方法 / 参数逐字输出 `setKind` / `nextKind`，函数类型别名派生为 `ElementToString`——schema 键、关系名与代码导出名逐字一致（`elementToString`），PascalCase 只出现在伴生类型名上；`.i.rs` 逐字输出 `set_kind`
-
-#### Scenario: 值域只认完整区间
-
-- **WHEN** 分别渲染 `[0, 4294967295]`、`[0, 18446744073709551615]`、`[-2147483648, 2147483647]`、无 bounds、`maximum: 100`、仅 `minimum: 0` 六个 integer
-- **THEN** 前三个出 `u32` / `u64` / `i32`；后三个一律 `i64`（`maximum: 100` MUST NOT 出 `u8`）；`type: "number"` 恒 `f64`；`["integer","null"]` + 完整 u32 值域出 `Option<u32>`
-
-#### Scenario: 注释三处且空串零行
-
-- **WHEN** 写带类型级 / 字段级 / 变体级 `description` 的条目，另写一个 `description: ""` 的条目与一个带 `x-function.description` 的 op
-- **THEN** 前者三处各出一行 `///`（文本与契约逐字相等）；空串条目零注释行；op 的 `.i.rs` 产物与不带 `description` 时**逐字节相同**；含换行 / `U+2028` 的 `description` 不产生裸代码行
-
-#### Scenario: 环与不可推 facet 是保守而非猜测
-
-- **WHEN** 渲染一个字段为自身 `$ref` 的 `object`，与一个含 `number` 字段的 struct
-- **THEN** 前者 `derive` 无 `Copy`（且渲染在有限步内返回、不栈溢出）；后者 `derive` 无 `Eq`；两者都**不报错**（推不出来只是不推）；facet 推导两次调用同一 schema 结果逐字相同
-
-#### Scenario: 封闭枚举的 `enum` 数组路径被装载期消灭
-
-- **WHEN** 写 `{"$defs": {"Plain": {"enum": ["a", "b"]}}}`，另写一个条目顶层裸 `{"const": "a"}`
-- **THEN** 两者均 `ApiError`：前者点名 `$defs.Plain.enum` 并给出 `oneOf: [{"const": "a", "description": "…"}]` 的出路，后者点名 `const` 只允许在 `oneOf` / `anyOf` 分支内；`oneOf` 分支内的 `const` 正常通过；源码 `enum_block` 零命中（两渲染器都不再有该函数）
-
-#### Scenario: 索引类目按触发点分流
-
-- **WHEN** 对「`oneOf` 全 `const`」与「`oneOf` 带一个负载分支」两个 `$defs` 条目取形状分类并渲染生成物
-- **THEN** 前者记 `enum`、后者记 `variant`；`categories` 的键集合与改动前相同；在案生成物逐字节不变
-
-#### Scenario: 生成物是格式化器固定点
-
-- **WHEN** 对 golden 用例（含 `derive` 行超宽折行形态）执行生成（`archi_api_generate`）后跑 `cargo fmt --all --check`
-- **THEN** 零 diff（生成器产出即已格式化的稳定态）；MUST NOT 出现「生成物文本与手写逐字相同但 fmt 判红」的二选一
-
-### Requirement: 条目层与值位的键集封闭（四子闸 / 四张封闭集 / 已知静默清单）
-
-`$defs` 条目层与**值位**的键集 SHALL 各由一张**封闭允许集**（allowlist，不是黑名单）判定——表外一律 `ApiError`，MUST NOT 先放行、再指望渲染器兜底。允许集的正当性 SHALL 逐键标注**消费者**：无消费者的键 MUST NOT 进表（放行一个没人读的键，只是把静默挪了个位置）。本条与「接口定义文件的装载校验与写闸」⑨ 是同一实现的两个描述面，闸数仍九道。
-
-- **四张封闭集**（持有者是 `api::schema` 的四张集；其中值位允许集的映射规则键从 `common.json` 派生，其余为静态常量；常量名归 dev-design，语义固定）：
-
-| 常量 | 内容 | 说明 |
-|---|---|---|
-| 条目层允许集 | `$ref` / `type` / `properties` / `required` / `oneOf` / `anyOf` / `default` / `minimum` / `maximum` / `exclusiveMinimum` / `exclusiveMaximum` / `x-class` / `x-constructor` / `x-static` / `x-common` / `description` / `$comment` / `title` / `examples` / `items` / `additionalProperties` | **含** `items` / `additionalProperties`（本变更：具名容器落点；适用条件与 `type` 匹配归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」的适用性表） |
-| 条目层 `type` 值域 | `object` / `string` / `integer` / `number` / `boolean` / `array` | 缺省合法；`array` 为具名数组落点（`items` 必填）；`null` 与数组形态仍拒（nullable 只属值位） |
-| 值位允许集 | `$ref` / `type` / `properties` / `required` / `items` / `additionalProperties` / `oneOf` / `anyOf` / `const` / `default` / `description` / `$comment` / `title` / `examples` / `minimum` / `maximum` / `exclusiveMinimum` / `exclusiveMaximum` / `x-common`，**外加映射规则表的协议键** | 静态 19 键 + `common.json` 规则名经 `protocol_key` 归一的协议键（**规则表已置空 ⇒ 动态部分为零键**，`outcome` 不再合法；派生机制保留）；**含** `properties` + `required`（值位内联 object 是协议内合法形态）与 `items` / `additionalProperties` |
-| 值位 `type` 值域 | `object` / `string` / `integer` / `number` / `boolean` / `array` / `null`，外加**数组形态** `[X]` 与 `[X, "null"]` | 数组形态的非 `null` 项恰一个；多类型联合会被渲染器静默丢，故拒 |
-
-- **注记集只定义一处**：`description` / `$comment` / `title` / `examples` / `x-common` SHALL 组成**一个共享常量切片**，两张允许集的注记子集与 `$ref` 条目的兄弟键判据 MUST 读它（允许集判定 = 结构键 ∪ 该切片，或由测试断言逐项相等），MUST NOT 在两张表里各抄一份注记字面量——写两份的那天，「注记在条目层合法、在字段位非法」的双轨就回来了。
-- **G1 · 条目层键集**：`$defs.<T>` 的键 MUST ⊆ 条目层允许集。表外一律 `ApiError`，文案 SHALL 点名 `$defs.<T>.<key>`、族别与一条可执行出路：**构图族**（`allOf` / `not` / `if` / `then` / `else` / `dependentSchemas` / `dependentRequired` / `dependencies` / `patternProperties` / `propertyNames` / `unevaluated*` / `prefixItems` / `contains` / `minContains` / `maxContains`）与**约束族**（`pattern` / `format` / `minLength` / `maxLength` / `minItems` / `maxItems` / `uniqueItems` / `multipleOf` / `minProperties` / `maxProperties`）在本协议零支持（两个渲染器结构上不认这些词——源码里零字面量），放行即静默丢。
-- **逐键消费者对照（允许集的正当性）**——表内每个键 MUST 有一个消费者；零消费者的键只有两类：**注记**（不携带断言）与**裁决 A2 保留的协议内合法形态**（值位 `properties` / `required`，产物缺席登记在 L1）：
-
-```text
-条目层  $ref            → Contract::from_schema / reexport_defs / reexport_target
-        type            → shape_of / def_shape / schema_type
-        properties      → trait_block / interface_block / property_schemas
-        required        → required_of / 可选轴（Option<T> / {field}?: T）
-        items · additionalProperties → shape_of / def_shape / value_type（具名容器：array / map newtype）
-        oneOf · anyOf   → union_choices（def_shape 类目 + 两渲染器形态）
-        default         → enum_default_variant（仅 union 且全 const 分支）
-        minimum · maximum · exclusive*  → integer_type（本地宽度）
-        x-class         → shape_of / verify_class_members
-        x-constructor · x-static        → verify_class_members / trait_block / TS `<C>Constructor`
-        x-common        → degraded_marks（真实债表）
-        description     → doc_line（/// 类型级注释）
-        $comment · title · examples     → 零消费者（注记）
-值位    $ref            → value_type / nullable_breakdown / schema_type
-        type            → 同上 type 分派
-        items · additionalProperties    → value_type（array / map 形态）
-        oneOf · anyOf   → union_choices（TS 值与条目同源展开 union；Rust 可空联合经 nullable_breakdown）
-        const           → variants_block（union 分支）
-        minimum · maximum · exclusive*  → integer_type（经 value_type）
-        x-common        → degraded_marks
-        properties · required           → **裁决 A2 例外**（内联 object 协议内合法，产物待补 ⇒ L1）
-        description     → doc_line（字段注释）
-        default · $comment · title · examples → 零消费者 / 注记
-```
-
-- **映射规则的协议键是值位允许集的动态部分**：`common.json` 每条规则名经单点 `protocol_key` 归一后是值位的一个合法键。允许集 MUST 从规则表**派生**这一组键（同一 `ApiMeta.common`，零第二份清单），MUST NOT 手抄规则名——增删规则必须自动跟随，否则草稿与真实契约会在下一次改表时被自己的闸拒。本变更把规则表内容置空（`{}`，机制与 `parse_common` / `meta.common` 保留）⇒ 动态键集为空、`outcome` 键从此是表外键（`ApiError`）；错误通道改由函数级 `throw`（值位根，不是协议键）承载，见「错误通道 `throw`（函数级键）与 `outcome` 信封退役」。
-- **条目层 `items` / `additionalProperties` 落点（本变更）**：两键不再是「值位族错位」——条目层已具名容器落点，适用条件与 `type` 匹配归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」的适用性表；`VALUE_ONLY_KEYS` 及其「条目层没有落点」专属文案退役（该族文案不再存在）。
-- **E · 条目层 `type` 值域**：条目层 `type` MUST ∈ 条目层 `type` 值域 ∪ 缺省（六值：`object` / `string` / `integer` / `number` / `boolean` / `array`）。拒 `null`、拒数组形态（nullable 只属值位：`nullable_breakdown` 只吃值位）。`type: "array"` 的 `items` 必填、`items` / `additionalProperties` 的值须是 JSON 对象等适用性判据归「具名容器类型…」条，仍落 ⑨ 内。本判据是**值域谓词**，MUST NOT 被实现成第二套形状判定——`shape_of` / `def_shape` 的判序与「形态判定只做一次」的纪律逐字不变。
-- **G2 · 值位键集**：同一个谓词递归应用到**值位**。射程取中档 = 条目层 + 值位，MUST NOT 扩到全文档任意对象（`properties.<k>` 已由形态白名单封、`x-function` 内层按既有纪律是自由形状）。值位键 MUST ⊆ 值位允许集，值位 `type` MUST ∈ 值位 `type` 值域 ∪ 缺省；值位 `enum` **数组** MUST 被拒（条目层已退役、值位此前漏了）并给出路「写 `oneOf` + `const` 分支」；构图族与约束族沿用 G1 的族别文案。值位 `type` 的**数组形态**按非 `null` 项判结构键适用性（既有 18 处可空数组 `["array","null"]` 不误伤）。
-- **值位根 SHALL 枚举式给出，MUST NOT 纯递归**（`x-function` 内层自由形状：纯递归会把 `params[]` 元素的 `name` / `async` 当未知键拒掉；`extends` 到「碰到对象就判」的形态一律不接受）：
-
-```text
-R1 模块 op        properties.<k>.x-function.params[].schema / .returns / .throw
-R2 条目成员       $defs.<T>.properties.<f>   ← 按形状分流：带 x-function ⇒ 其 params[].schema / .returns / .throw 是根；
-                                              否则该值本身是值位 schema（数据字段 / 内联 object）
-R3 构造入口       $defs.<T>.x-constructor.x-function.params[].schema（无 throw——禁项归构造器条）
-R4 静态方法       $defs.<T>.x-static.<名>.x-function.params[].schema / .returns / .throw
-R5 union 分支     条目层 oneOf / anyOf 的每个分支（同是值位：分支走同一 value_type 渲染）
-R6 数组元素位     $defs.<T>.items（对象形态）→ 值位 schema（本变更新增）
-R7 字典值位       $defs.<T>.additionalProperties（对象形态）→ 值位 schema（本变更新增）
-
-visit_value 的递归下行口（四个，不是三个）：properties.<f> / items / additionalProperties / oneOf·anyOf[i]
-```
-
-- **`throw` 与 `returns` 同根同判**：`x-function.throw` 的值是值位 schema（R1 / R2 / R4），与 `returns` 走同一个 `visit_value`；`throw` 自身不是值位允许集里的键（值位对象里写 `throw` 即表外键 `ApiError`）；R3 构造器无 `throw`（禁项归「类型的构造入口与静态方法」）。
-- **G3 · `$ref` 条目的谓词单点化 + 本地 alias 判死**：`$defs` 带 `$ref` 的条目即**透传条目**，兄弟键 MUST ⊆ 注记集（`{ "$ref": …, "description": "…" }` 合法），任何结构关键字并存即 `ApiError`（文案并列注记集）；`$defs` 条目的 `$ref` MUST 指向**外部契约文件**，指向本文件 `#/$defs/<名>` 即 `ApiError`（同文件复用直接写 `$ref`，别名无落点——两渲染器对本地 alias 零字节）。同一条兄弟键纪律也覆盖**值位**：值位带 `$ref` 时其余键 MUST ⊆ 注记集（`{"$ref": …, "type": "null"}` 一类即拒——渲染器只读 `$ref`，其余键会被静默丢）。真值只有一个谓词（含 `$ref` ∧ 其余键 ⊆ 注记集），六处消费点（`Contract::from_schema` 的 `types` / `reexports` 二分、`declared_types`、`local_defs`、`reexport_defs`、`def_shape`、`dto` 的 `assets.interface` 二分）MUST 共用；渲染期两处「含 `$ref` 早返回」保留不删（直连渲染的测试路径仍可达），但它们不再承担判据。
-- **G4 · `oneOf` 与 `anyOf` MUST NOT 并存**：两层同判。今天两层各有一套静默优先级（条目层 `oneOf.or_else(anyOf)`、值位 `anyOf.or_else(oneOf)`）——同一份 schema 在两处含义不同，且落后的那一支整段丢。并存即 `ApiError`，出路「只留一个」。
-- **判序（落点固定，MUST NOT 调换）**：G3 是**既有 ②（`$ref` 形态与兄弟键）的改写**，落点不变（嵌套 `$defs` 之后、`x-class` 分支之前）；G1 / E / G2 / G4 四条新判据排在**既有五条 `$defs` 规则、`x-class` 骨架分支与封闭词表三判之后**、`verify_class_key_positions` 与降级词表之前——外层规则与骨架规则优先，MUST NOT 让新判据遮蔽它们。同一层内先判 `type` 值域（E）再判键集（G1）——`type` 一旦被判死，容器键的适用性文案就不是首要问题；G4 在两层各判一次（随所在层的键集判据同趟）；**结构键适用性**（`items` / `additionalProperties` / `properties` / `required` 与 `type` 的匹配、条目层 `properties` ∧ `additionalProperties` 互斥、`oneOf` / `anyOf` 独占形状位）紧随 G4、G2 值位键集与新增两值位根（R6 / R7）最后。**闸数仍九道**：新规则落 ⑨，MUST NOT 新增第十道闸。
-- **两处拒同一键的分工**：`x-class` 条目带 `additionalProperties` 命中**骨架分支**（文案讲「与类语义互斥」）；非 `x-class` 的**对象型** `additionalProperties` 在本变更后合法（具名 map 条目），**布尔** `false` 由适用性表拒（文案「值须是 JSON 对象」）。两族文案 MUST NOT 合并成一句。
-- **已知静默清单（债表：本变更只关其中一部分）**——四子闸落地后仍**允许但不产产物**或**结构上碰不到**的形态 SHALL 在此登记；新增静默 MUST 先登记再放行：
-
-| 层 | 形态 | 今天 | 本变更后 | 归属 |
-|---|---|---|---|---|
-| L1 | 值位内联 object（匿名 struct） | `serde_json::Value` / `Record<string, unknown>` | **不变**（写闸放行） | 协议内合法，渲染补齐属后续变更 |
-| L1 | 值位 `oneOf` / `anyOf` 无可空分支（多类型联合） | Rust `serde_json::Value`；TS `unknown` | TS **已补**（`value_type` 经 `union_choices` 展开 union）；Rust 仍兜底 | 载荷联合的线形态未定义（Rust 侧留白） |
-| L1 | `x-function` 内层未知键（`param` 抄成 `params`） | 静默零参 | **不变** | 内层自由形状的既有纪律；独立变更 |
-| L1 | `x-class` 的「至少一条构造通路」 | 零判据、零警告 | **不变** | 跨元素事实，判定面本期缺席 |
-| L1 | 值位 `{properties, additionalProperties}` 并存（`properties` 被 `value_type` 丢） | 静默 | **不变** | 旧 L1 债，本期不动（同形态在**条目层**已由适用性表拒） |
-| L2 | `oneOf` 与 `anyOf` 并存 | 落后一支整段丢 | **关**（G4） | 本变更 |
-| L2 | `default` / `const` 在其触发形态之外（非封闭枚举 / 非 union 分支） | 零消费者 | **不变** | 键-形态组合面，收益递减 |
-| L2 | `minimum` / `maximum` 不在 `type: "integer"` | 零消费者 | **不变** | 同上 |
-
-- **明确不做**：不给构图关键字补渲染（那是「加继承」，属姊妹篇）；不动 `shape_of` / `def_shape` 判序（新闸是键集 / 值域 / 适用性谓词，不推形态）；不新增 `ArchiApiFindingKind` 值（错误在装载期死，判据仍十值）；**「不给非 `x-class` object 补 map / array 渲染」一条在本变更反转**——条目层 `array` / `map` 的渲染归「具名容器类型（`$defs` 条目层 array / map）与结构键适用性」，本条只钉校验面。
-
-#### Scenario: 条目层未知键按族拒收
-
-- **WHEN** 分别把 `allOf` / `not` / `if` / `patternProperties` / `pattern` / `format` / `minItems` / `multipleOf` 写进一个 `$defs` 条目
-- **THEN** 每次均 `ApiError` 且文案点名 `$defs.<T>.<key>` + 族别（构图 / 约束）+ 一条可执行出路；允许集内的键**按形状族**各自成条目时通过（对象族 `type` + `properties` + `required`、数组族 `type: "array"` + `items`、map 族 `type: "object"` + `additionalProperties`、封闭词表族 `oneOf` + `default`、类族 `x-class` + `x-constructor` + `x-static`、标量族 `type` + 数值界、注记键各自可叠加）——MUST NOT 把 `type` + `properties` + `oneOf` + `x-class` 全塞进一条目断言 Ok（union 独占形状位由适用性表拒）
-
-#### Scenario: 条目层容器形态与 `type` 值域各自可判
-
-- **WHEN** 分别写条目层 `type: "array"` 缺 `items`、条目层 `type: "array"` 带 `properties`、条目层 `type: "object"` 带 `items`、条目层 `type: "object"` 带布尔 `additionalProperties: false`、条目层 `type: "null"`、条目层 `type: ["object", "null"]`
-- **THEN** 六次均 `ApiError`：前四条按适用性表报错（缺 `items` / `type` 与成员键错配 / 值须是 JSON 对象），后两条按 `type` 值域报错（nullable 只属值位）；四族文案互不相等；把前四条各换成 `{"type":"array","items":{"type":"string"}}` / `{"type":"object","additionalProperties":{"type":"string"}}` 两个合法容器条目后通过（见「具名容器类型…」条）
-
-#### Scenario: 值位七个根与四个下行口同判
-
-- **WHEN** 分别把 `allOf` 写进 `properties.<k>.x-function.params[].schema`、`.returns`、`.throw`、`$defs.T.properties.<f>`（数据字段）、`$defs.T.properties.<f>.x-function.returns`、`$defs.T.properties.<f>.x-function.throw`（函数指针字段）、`$defs.T.x-constructor.x-function.params[].schema`、`$defs.T.x-static.<名>.x-function.returns`、`$defs.T.x-static.<名>.x-function.throw`、`$defs.T.oneOf[0]`（载荷分支）、`$defs.T.items`（数组元素位）、`$defs.T.additionalProperties`（字典值位），以及三层嵌套字段（`properties.a.properties.b.allOf`）
-- **THEN** 逐处均 `ApiError` 且 pointer 逐处点名；同一份 schema 里 `x-function` 内层的 `params[].name` / `async` / `owner` **不被**判为未知键（值位根是枚举而非纯递归）
-
-#### Scenario: 值位合法形态放行
-
-- **WHEN** 写值位 `{"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}`（内联 object）、`{"type": "array", "items": {"type": "string"}}`、`{"type": "object", "additionalProperties": {"type": "string"}}`、`{"$ref": "#/$defs/T", "description": "注记"}`、`{"type": "string", "minimum": 0}`、`{"type": "null"}`、`{"type": ["string", "null"]}`、`{"x-common": {"note": "错误面"}}`（仅注记条目）
-- **THEN** 八者全过写闸；内联 object 的产物仍是兜底（`serde_json::Value` / `Record<string, unknown>`）——「允许但无产物」由 L1 登记，MUST NOT 被读成渲染已支持；`outcome` 已随规则表置空成为表外键（写 `{"x-common": {"note": "错误面"}, "outcome": {"type": "string"}}` 即 `ApiError`，`{"result": …}` 同拒）；`throw` 不是值位允许集里的键（值位对象里写 `throw` 即表外键）
-
-#### Scenario: `$ref` 条目与本地别名
-
-- **WHEN** 分别写 `{"$ref": "<相对前缀>Child.schema.json#/$defs/Y", "description": "别名注记"}`（注记 + 透传）、同一 `$ref` 再加 `"type": "object"`、`{"$ref": "#/$defs/A"}`（本地别名）
-- **THEN** 第一条通过且被判为**透传条目**（`types` 面零、`reexports` 面有它、生成物零本地定义）；第二条 `ApiError` 且文案并列注记集；第三条 `ApiError` 并给出路「同文件复用直接写 `$ref`，别名无落点」
-
-#### Scenario: `oneOf` 与 `anyOf` 并存两层同拒
-
-- **WHEN** 分别写条目层同带 `oneOf` 与 `anyOf`，以及值位 `{"oneOf": [...], "anyOf": [...]}`
-- **THEN** 两次均 `ApiError`，文案点名并存的两键与「只留一个」的出路；只剩一个时两侧照旧渲染（条目层封闭枚举 / 值位可空联合）
-
-#### Scenario: 判序不遮蔽既有规则
-
-- **WHEN** 分别构造「嵌套 `$defs` + `allOf`」「`x-class` 缺 `type` + `allOf`」「条目顶层 `enum` + `allOf`」「`x-class` + `additionalProperties`」
-- **THEN** 四次分别先报嵌套 `$defs` / `x-class` 缺 `type` / `enum` 退役 / 「与类语义互斥」，新子闸零遮蔽；各自单独去掉既有违例后，才落到 G1 / E 的文案
-
-#### Scenario: 存量零回归
-
-- **WHEN** 对 `archi/tests/corpus/**` 的 schema 逐份跑 `validate_schema`，并对模型目录在盘的 `<叶段>.schema.json` 逐份跑同一函数
-- **THEN** 语料全 `Ok`；模型目录下的存量 schema 逐份 `Ok`（`outcome` 数据迁移批已收口：零表外键、零跳过、零 `ignore`；条目层键集、值位键集逐项 ⊆ 允许集）；语料金样随 `common.json` 摘要重录后零差异
-
-### Requirement: 具名容器类型（`$defs` 条目层 array / map）与结构键适用性
-
-`$defs` 条目层 SHALL 开放**具名容器类型**两形态：`type: "array"`（带 `items`）与 `type: "object"`（带**对象型** `additionalProperties`）。导出仍走既有同名镜像 `properties.<k>: { "$ref": "#/$defs/<T>" }`（无新语法、无新落点、无新 `x-` 键）；容器条目无 `$ref`，按 `is_reexport_entry` 二分自动落 `types` 面（`Contract::from_schema` 零改动）。「本地 `$ref` alias 判死」只约束 `$defs` 里用 `$ref` 复写别处的 reexport 写法——具名容器是普通本地定义（无 `$ref`），不冲突。
-
-- **条目层两形态（本变更唯一新增的形状）**：
-  - `array` 条目：`type: "array"` ∧ `items` **必填** ∧ `items` 的值须是 JSON 对象（schema）；元素位接受完整值位语法嵌套（`$ref` / 可空 / 嵌套容器 / union 分支 / 内联 object…）。条目层 `type: "null"` 与数组形态 `["X", "null"]` **不松**（nullable 仍只属值位）。
-  - `map` 条目：`type: "object"` ∧ 对象型 `additionalProperties`（**布尔 `false` 拒**：不是 schema）；`properties` ∧ `additionalProperties` **禁止并存**（条目层 fail-closed）。
-- **适用性表（⑨ 内统一判据，条目层与值位同判；同层兄弟约束）**：
-
-| 键 | 适用条件（同层兄弟） | 附加形态要求 |
-|---|---|---|
-| `items` | `type` 必填且 == `"array"` | 必填（条目层 `array` 条目）；值须是 JSON 对象（schema） |
-| `additionalProperties` | `type` 必填且 == `"object"` | 值须是 JSON 对象（布尔 `false` 拒） |
-| `properties` | `type` 必填且 == `"object"` | 含 `{"type":"string","properties":…}` 拒（既有静默丢一并关掉） |
-| `required` | `type` 必填且 == `"object"` | 无 `properties` 时由既有 `required ⊆ properties` 闸拒（不重复判） |
-| `oneOf` / `anyOf` | **独占形状位**：同层 MUST NOT 出现 `type` / `properties` / `required` / `items` / `additionalProperties` | 分支是值位根（R5 既有）；`default` 可并存（封闭枚举缺省）；`oneOf` ∧ `anyOf` 互斥（G4 既有） |
-
-- **反向同判**：`type: "array"` 条目带 `properties` / `required` ⇒ 拒（array 无成员位）；`type: "object"` 条目带 `items` ⇒ 拒（`items` 只属 array 条目）；条目层 `properties` ∧ `additionalProperties` ⇒ 拒（二选一）。`type` 必填且匹配：带容器 / 成员键时 `type` 缺省或错配即拒（`items` ⇒ `"array"`；`additionalProperties` / `properties` / `required` ⇒ `"object"`）。值位 `type` 的数组形态按非 `null` 项归一后判适用性（既有 18 处可空数组不误伤）。
-- **union 独占的理由**：三个形状判定（`shape_of` / `ts::type_block` / `def_shape`）与值位的 `nullable_breakdown` 都**先判 union**，兄弟结构键会被静默丢。值位可空联合不受影响：`{"anyOf": [X, {"type":"null"}]}`（无兄弟结构键）照旧合法。
-- **条目层键集与值位根**：条目层允许集新增 `items` / `additionalProperties` 两键（`VALUE_ONLY_KEYS` 及其「条目层没有落点」专属文案退役）；值位新增两个枚举根——`$defs.<T>.items`（对象形态）→ `visit_value`、`$defs.<T>.additionalProperties`（对象形态）→ `visit_value`（不挂根 ⇒ 元素位内 `allOf` / 未知键零校验）。`visit_value` 内加同一条 union 独占 / 容器适用性谓词（值位同判）。判据落既有 ⑨，判序：键集 / 值域（E → G1）→ G4 → 适用性 → G2 值位根；**闸数仍九道**（MUST NOT 新增第十道）。
-- **`x-class` 与容器结构上互斥**：`x-class` 骨架分支仍先要求 `type: "object"` ∧ 无 `additionalProperties`（`x-class` + `additionalProperties` 仍命中「与类语义互斥」文案）；`x-class` + `items` 由 `x-class` 骨架的「必须是 object」拒。
-- **渲染产物（容器 newtype）**：
-  - Rust：newtype 元组结构体（`pub struct Tags(pub Vec<String>);` / `pub struct Labels(pub BTreeMap<String, String>);`），复用既有 `Shape::Newtype` 臂；facet 与标量 newtype 同形（`Debug, Clone, PartialEq` + 条件 `Eq` + wire 面 `Serialize, Deserialize, specta::Type`；**不出 `Copy` / `Hash` / `Default`**）。`scalar_type` 退役（`type_block` 的 `Shape::Newtype` 臂改经 `value_type(definition, Position::Field, view.common)`，标量四值结果逐字不变；容器自然出 `Vec<T>` / `BTreeMap<String, T>`）；`is_unit_object` / `is_zero_field_object` 收紧——带 `additionalProperties` 的 object 不是零字段 object（否则 `constructible` 对元组结构体生成 `new()` 编译错）；`needs_map_import` / `eq_able` / `value_type` 零改动。
-  - TS：`export type Tags = string[];` / `export type Labels = Record<string, string>;`（`type_block` 的容器分支走既有 `value_type` / `array_of`，置于 `interface_block` 之前；`is_scalar` / `scalar_type` 不动）。
-- **分类面**：`def_shape` 增 `array` / `map` 两臂，判序 `reexport → class → union → array / map → scalar → object`（array ⇔ `type=="array"`；map ⇔ `type=="object"` ∧ 对象型 `additionalProperties`）；`ArchiInterfaceAsset.categories` 六键 → **八键**（`reexport` / `class` / `enum` / `variant` / `scalar` / `object` / `array` / `map`；零值键可省可留，字典序）；`dto.rs` 的 `categories` 文档列举随动；前端徽章 `Object.entries(categories)` 泛型渲染、**零前端改动**。
-- **渲染器全深度扫描零改动**：`verify_degraded_marks` / `collect_nested_refs` 已全深度，容器元素位内的 `x-common.degraded` / `$ref` 天然覆盖。
-- **存量零回归**：全仓 `*.schema.json` 零条目层 `type: "array"` / 对象型 `additionalProperties`、零 union 与结构键同对象；语料金样同；`api:export` 后 `.i.rs` / `.i.ts` 零 diff；`bindings.ts` / `bindings.zod.ts` **类型形状**零 diff（`dto.rs` 文档列举随动只影响 `bindings.ts` 的文档注释行）。
-- **明确不做（本变更）**：`pub type` 别名（`walk_items` 不抽 `syn::Item::Type` ⇒ `.i.rs` 的 `pub type` 不入符号集 ⇒ `apiMissing`；属另案）；条目层 `type: "null"` / 数组形态 `["X","null"]` 的放开；`Copy` / `Hash`（`Copy` 对 `Vec` / `BTreeMap` 不可行；`Hash` 需新递归谓词且可用性断续——`Struct` / `Newtype` 本身不 derive `Hash`，属另案）；`#[serde(flatten)]` catch-all（Rust 可行但 TS 无忠实写法，条目层直接拒并存）；值位既有的 `{properties, additionalProperties}` 静默（旧 L1 债，本期不动）；L2 债（数值界非 integer、`default` / `const` 非触发形态）不动。
-
-#### Scenario: 三形态容器条目各出两种语言产物
-
-- **WHEN** 分别写 `$defs.Tags = {"type":"array","items":{"type":"string"}}`、`$defs.Labels = {"type":"object","additionalProperties":{"type":"string"}}`、`$defs.Modes = {"type":"array","items":{"$ref":"#/$defs/Mode"}}`（`Mode` 为既有封闭枚举）并在 `properties` 各写同名镜像 `$ref`，重生成
-- **THEN** `.i.rs` 依次出 `pub struct Tags(pub Vec<String>);` / `pub struct Labels(pub BTreeMap<String, String>);` / `pub struct Modes(pub Vec<Mode>);`，三者的 `derive` 与 wire 面与标量 newtype 同形（`Debug, Clone, PartialEq` + 条件 `Eq` + `Serialize, Deserialize, specta::Type`，零 `Copy` / `Hash` / `Default`）；`.i.ts` 依次出 `export type Tags = string[];` / `export type Labels = Record<string, string>;` / `export type Modes = Mode[];`；三者各记 `categories` 的 `array` / `map` / `array` 一笔，且 `types` 数组含它们
-
-#### Scenario: 适用性表正反例（条目层）
-
-- **WHEN** 分别写 `{"$defs":{"T":{"type":"array","items":{"type":"string"}}}}`、`{"$defs":{"T":{"type":"array"}}}`（缺 `items`）、`{"$defs":{"T":{"items":{"type":"string"}}}}`（缺 `type`）、`{"$defs":{"T":{"type":"object","additionalProperties":false}}}`、`{"$defs":{"T":{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":{"type":"string"}}}}`、`{"$defs":{"T":{"type":"string","properties":{"a":{"type":"string"}}}}}`、`{"$defs":{"T":{"type":"array","properties":{"a":{"type":"string"}}}}}`、`{"$defs":{"T":{"type":"object","items":{"type":"string"}}}}`、`{"$defs":{"T":{"type":"object","oneOf":[{"const":"a"}]}}}`
-- **THEN** 第一条通过；其余八条均 `ApiError`，文案各点名 `$defs.T.<键>` 与一条可执行出路（缺 `items` / `type` 缺失或错配 / `additionalProperties` 值非对象 / `properties` ∧ `additionalProperties` 互斥 / `type` 与成员键不符 / union 独占形状位）
-
-#### Scenario: union 独占形状位两层同判
-
-- **WHEN** 分别写条目层 `{"oneOf":[{"const":"a"}],"type":"object"}`、值位 `{"oneOf":[{"const":"a"}],"description":"…"}`（合法对照）、值位 `{"anyOf":[{"type":"string"},{"type":"null"}],"items":{"type":"string"}}`、条目层 `{"oneOf":[{"const":"a"},{"const":"b"}],"default":"a"}`（合法对照）
-- **THEN** 第一条与第三条 `ApiError`（文案点名 union 与并存的兄弟结构键、出路「只留一个形状」）；第二 / 第四条通过（`description` / `default` 可与 union 并存）；值位可空联合 `{"anyOf":[X,{"type":"null"}]}` 照旧合法
-
-#### Scenario: 容器元素位挂进值位校验
-
-- **WHEN** 分别把 `allOf` 写进 `$defs.T.items` 内、`$defs.T.additionalProperties` 内、以及两层嵌套 `$defs.T.items.properties.a.allOf`
-- **THEN** 三次均 `ApiError` 且 pointer 逐处点名（两个新值位根已挂）；合法元素位（`$ref` / 可空 `["string","null"]` / 嵌套 array / 内联 object…）通过；元素位内 `x-common.degraded` 照旧被全深度标记扫描计入
-
-#### Scenario: `x-class` 与容器结构互斥
-
-- **WHEN** 分别写 `{"type":"object","x-class":true,"additionalProperties":{"type":"string"}}`、`{"type":"array","x-class":true,"items":{"type":"string"}}`
-- **THEN** 两者均 `ApiError`（前者命中「与类语义互斥」文案、后者命中 `x-class` 骨架「必须是 object」的文案），均不落适用性表族；错误不抵达渲染期
-
-#### Scenario: 存量零回归与生成物零 diff
-
-- **WHEN** 对在盘全部 `<叶段>.schema.json` 与 `archi/tests/corpus/**` 的 schema 逐份跑 `validate_schema`，再跑 `api:export`
-- **THEN** 全 `Ok`（存量零条目层 `type: "array"` / 对象型 `additionalProperties`、零 union 与结构键同对象）；`.i.rs` / `.i.ts` 零 diff；`bindings.ts` / `bindings.zod.ts` 类型形状零 diff（仅 `ArchiInterfaceAsset` 的文档注释行随 `dto.rs` 文档列举改八形状）
+- **WHEN** 以 `write` 落一份 `use crate::other::api_gen::Missing;` 的协议（目标文件不在盘、relation 也未声明该名）
+- **THEN** 写闸放行（跨文件事实不属单文件自洽）；随后 `archi_check` 报 `protocolUndeclaredDep`（若名字不在 relation）或 `protocolForeignDep`（若目标不是协议文件）——MUST NOT 在写闸产出第二份跨文件判据
 
 ### Requirement: Rust 取数面的模块路径表与 reexport 别名物化
 
@@ -1278,50 +508,6 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 - **WHEN** 私有模块内同时有 `pub fn a() {}` 与 `pub(crate) fn b() {}`，该模块经 `pub mod` 链或 glob 边变为可达
 - **THEN** `a` 由 `CrateOnly` 升 `External`、`b` 维持 `CrateOnly`（`declared_pub` 只记 `pub` ∧ 非 test）；`TraitInfo.visibility` 与继承方法的可见性同批刷新（在 `expand_inherited` 之前）
 
-### Requirement: op reexport 契约词汇与生成物投影
-
-`properties.<别名>` SHALL 允许 `$ref` 指向同 crate 子元素 schema 的 op（**op reexport**），使「父以别名再导出子元素 op」有唯一写法，同名消歧由此成立：
-
-```json
-"ask_validate": { "$ref": "./Orchestration/Ask.schema.json#/properties/validate" }
-```
-
-- **形态唯一**：文件部分与既有跨元素 `$ref` 同规则——逐字等于 `paths::ref_relative(本元素, 目标元素) + <目标叶段>.schema.json`（`verify_ref_prefix` 遍历全部 `$ref` 自动覆盖）；fragment 固定 `#/properties/<op-id>` 且 `<op-id>` 过 `is_identifier`；**不收** `#/<op>`（根上无此键）与 `#/$defs/<名>`（那是类型）；`properties.<k>` 的本地 `$ref: "#/properties/..."` 判死（同「引用与命名规则」）。
-- **落点封闭**：op 指针只在 `properties` 导出位接受；`$defs` 透传仍只认 `#/$defs/<名>`（`walk_refs` / `is_external_ref` 射程不动）；`$defs` 条目或值位出现 op 指针即 `ApiError`。
-- **写闸拒构造器名别名**：`verify_shape` 的 op 指针分支对 `is_constructor(key)` SHALL 报 `ApiError`（**不是** `apiConstructorDeclared`），文案点名该别名与出路（「模块级 op 别名 MUST NOT 用构造器名；构造入口写 `$defs.<T>.x-constructor` / `x-static`；别名改叫 `ask_validate` 一类」）。不选静默跳过（过滤面一致跳过会造无见证、无类型别名、无签名检查的隐形导出）。目标 op 自身是构造器名不新增规则：子侧 `apiConstructorDeclared` 兜住（合法契约里子 op 名不可为构造器名）；类构造器在 `$defs.<C>.x-constructor`（不在 properties）⇒ `#/properties/<op>` 天然指不到。
-- **`Contract` 投影**：`Contract` SHALL 增 `op_reexports: BTreeMap<String, OpReexport>`（`OpReexport { target_fqn: String, op: String }`）；`ContractOp` 增 `reexport: Option<OpReexport>`。`Contract::from_schema` 的 `properties.$ref` 分支：`#/$defs/` 前缀走原路；否则按 op 指针解出 `target_fqn`（本元素分层目录 + 相对前缀反查）与 `op` → 写 `op_reexports`、`public_surface[name] = ExportKind::Function`、`ops += ContractOp { id: <别名>, line: 0, signature: {}, reexport: Some(…) }`。链式 op reexport（A→B→C）只记一跳；空 `signature` 走 `contract::verify` 的 `scan_x_function` / `function_param_names` / `reference_names` 全空转、安全。
-- **predicate 单点**：`is_op_reexport(property)` SHALL 只有一处实现，写闸（`verify_shape`）、`from_schema`、`naming`、`check`、`emit` 两渲染器与 `dto` 的 `interface_asset` MUST 共用，MUST NOT 各写一份局部判据。
-- **伴生名与目标来源**：`api/naming.rs` `verify_companions` 的 declared 收集 MUST NOT 把 op reexport 键当已声明类型名（加 `&& !is_op_reexport(property)`）；`api/mod.rs` `module_refs` 的目标来源 SHALL 加 `op_reexports` 的 `target_fqn`（否则 emit 查表缺目标、无从写路径）。
-- **生成物 · Rust**：op 段对 reexport op SHALL 出 `pub type <别名 PascalCase> = <目标 module_path>::<目标 op PascalCase>;`（`module.module_path` 查表缺席 → `// 透传自 …` 注释降级，不 panic）；签名见证 `const _: <别名 PascalCase> = super::<别名>;` 不变（`op_witness` 规则不变）。**同 element 场景（无子元素）** 退化为今天 `op_function_type` 的常规形态：`pub type AskValidate = fn(…) -> …;` + 见证。
-- **生成物 · TS**：op 段对 reexport op SHALL 出 `export type { <目标 op PascalCase> as <别名 PascalCase> } from '<ts_specifier>';`（specifier 缺失 → `// 透传自 …` 注释降级）。
-- **接口摘要**：`dto::interface_asset` 的 `ops` 收集 SHALL 从「带 `x-function`」扩到「∨ op reexport」（共享 predicate），使 `archi_detail` / 公共面可见该键。
-- **构造器名禁区与过滤面一致**：reexport 别名进 `contract.ops` 后，`declared_ops`（不产 `pub type` / witness 的过滤）与 `apiMissing` / `apiUndeclared` / `companion_map` 的既有过滤面对构造器名的处置不因 reexport 改变（合法输入已由写闸挡在装载前）。
-
-#### Scenario: 合法 op 指针进 Contract 与两语言生成物
-
-- **WHEN** 父元素 schema 写 `"ask_validate": { "$ref": "./Orchestration/Ask.schema.json#/properties/validate" }`（父为 `Backend.Core.Orchestration`，子为 `Backend.Core.Orchestration.Ask`，目标 `validate` 在子 `public_surface` 且类别 Function）
-- **THEN** 装载后 `op_reexports["ask_validate"] = { target_fqn: "Backend.Core.Orchestration.Ask", op: "validate" }`、`public_surface["ask_validate"] = Function`、`ContractOp.reexport = Some(…)` 且 `signature == {}`；`.i.rs` 出 `pub type AskValidate = crate::ask::Validate;` 与 `const _: AskValidate = super::ask_validate;`；`.i.ts` 出 `export type { Validate as AskValidate } from '<specifier>';`
-
-#### Scenario: fragment 与落点非法各报各的
-
-- **WHEN** 分别写 `"$ref": "./Orchestration/Ask.schema.json#/validate"`、`"$ref": "./Orchestration/Ask.schema.json#/$defs/Validate"`、`"$ref": "./Orchestration/Ask.schema.json#/properties/not-an-ident"`，以及把同一合法 op 指针写进 `$defs.X` 条目与值位
-- **THEN** 前者三者均 `ApiError` 且零落盘（文案点名 fragment 固定 `#/properties/<op>` 与 `is_identifier` 要求）；后两者 `ApiError`（op 指针只在 `properties` 导出位接受）
-
-#### Scenario: 目标不是 Function 即 apiRefMissing
-
-- **WHEN** op 指针指向的目标 `public_surface` 键是 Type 或 Class（或指向未导出的内部定义 / 名字缺席）
-- **THEN** 判据面报一条 `apiRefMissing`（类别须 Function），文案点名目标元素与键；改为目标 op 后消失
-
-#### Scenario: 同 element 场景退化与查表缺席降级
-
-- **WHEN** 元素无子元素（不同 element 场景）而 schema 仍写 op reexport；另有 module_path / ts_specifier 查表缺席的 fixture
-- **THEN** 无子元素场景生成 `pub type <F> = fn(…) -> …;` + 见证（常规形态）；查表缺席时渲染器只出 `// 透传自 …` 注释（不 panic、不产半截语句）
-
-#### Scenario: 伴生名不把 op 键当类型名、ops 摘要含它
-
-- **WHEN** 某元素同时声明合法类型 `AskValidate` 与 op reexport 别名 `ask_validate`；随后取 `dto::interface_asset`
-- **THEN** `verify_companions` 不报冲突（op reexport 键不进 declared 类型名收集）；`interface.ops` 含 `ask_validate`（与 `x-function` 键同列）
-
 ### Requirement: Rust 取数面的类型别名抽取（`pub type`）
 
 `api/extract/rust.rs` 的 `walk_items` SHALL 增 `syn::Item::Type` 臂，把 `pub type X = …;` 抽为 `ApiSymbolKind::Type`、`SymbolFace::Type` 的符号；`extract_file` 与 `extract_crate` 共用 `walk_items`，一处分支两头生效。`kind` 是声明形态、`face` 是导出类型轴（两者正交），故 `push_type` SHALL 增第 4 形参 `face: SymbolFace`，四个调用点各传（Struct → `Both`、Trait → `Type`、Enum → `Both`、Type → `Type`），函数体内的 `match kind` face 映射删除——`ApiSymbolKind::Type` 这一格同时装 struct（`Both`）与 alias（`Type`），kind → face 不再是单射。
@@ -1356,46 +542,164 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 - **WHEN** 以 `fn(&str) -> bool` / `fn()` / `fn(&str) -> Option<u8>` 为别名 RHS 抽取
 - **THEN** 三者的 `Unknown` 原文依次为 `fn(&str) -> bool` / `fn()` / `fn(&str) -> Option`（`quote_like` 只认 Path / Reference / Tuple / Slice / BareFn，深一层实参不求值）
 
-### Requirement: 错误通道 `throw`（函数级键）与 `outcome` 信封退役
+### Requirement: 协议原生写法（Rust `pub trait Ops` / TS `export declare`）
 
-`x-function` 内层 SHALL 新增函数级错误通道键 `throw`（值是**值位 schema**，与 `params` / `returns` / `async` 同级）：`{"x-function": {"params": […], "returns": {…}, "throw": {"type": "string"}}}`。错误面从此不进 `returns` 值位——`returns` 只答正常返回，`throw` 只答失败面。
+协议文件 SHALL 用该包的原生语言以「**只声明不实现**」形式手写（等价 `.h` / `.pyi` / `.d.ts`），且 MUST 是该语言唯一的声明面语法：
 
-- **`throw` 是值位根**：`visit_function_value_roots` SHALL 增第三根 `throw`（与 `params[].schema` / `returns` 同根进入 `visit_value` 校验；R1 模块 op / R2 `$defs` 成员 / R4 静态方法共用同一入口，改一处全覆盖）；`x-constructor` MUST NOT 带 `throw`（禁项归「类型的构造入口与静态方法」）；`throw` 是 `x-function` 内层键，MUST NOT 进值位允许集（不是协议键）。
-- **`outcome` 协议键与 `ApiType::Outcome` 变体同批退役**：`api/common.json` 内容 SHALL 置 `{}`（文件、`parse_common` 与 `meta.common` 机制保留；`common_type` 保留，空表恒 `None`）；`protocol_value_keys()` 由规则表派生 ⇒ 归零（`outcome` 从此是值位表外键）。`ApiType` SHALL 删 `Outcome` 变体（11 → 10）；`schema_type` 删 `outcome` 分支；`rust.rs convert_type` 删 `"Result"` 分支（非返回位 `Result<…>` 落 `Named("Result")`）；`function_symbol_with` 的返回位 SHALL 拆分外层 `Result<A, B>` → `returns = convert_type(A)`、`throw = Some(convert_type(B))`；`ts.rs convert_type` 的 `"Promise"` 分支改为直取 `generic_argument(reference, 0)`（`Promise<T>` → 内层 `T`；异步另由 `is_async` 记）。
-- **取数器模型**：`ApiSymbol` SHALL 增 `throw: Option<ApiType>`（契约 `$defs.ApiSymbol` 同批加 `throw` 并进 `required`，写法 `{"anyOf":[{"$ref":"#/$defs/ApiType"},{"type":"null"}]}`）；`draft_function` 见 `symbol.throw` 写 `"throw": <json_type(throw)>`（与 `"async": true` 同款）；`json_type` 删 `Outcome` 臂。
-- **渲染**：两槽模板 SHALL 由渲染器**原生硬编码**（不经 `common.json`）——Rust `Result<T, E>`（E 由 `throw` 经 `value_type`），TS `{ ok: T } | { err: E }`；`T` 缺省 ⇒ Rust `Result<(), E>` / TS `{ ok: void } | { err: E }`。Rust 三处（`op_function_type` / `method_signature` / `function_pointer`）、TS 两处（`return_text` / `function_type` 改读 `throw`）共用同一读法；`throw` 不是 Rust 关键字（`paths.rs` 关键字表不含）。
-- **归一签名**：`normalize_signature` / `signature_of` SHALL 读 `throw`，短形 `result<T, E>`（有 `throw` ⇒ `fn(params) -> result<T, E>`；无则原形）。
-- **存量契约数据零 `outcome`**：存量 8 份 schema 的 90 处 `outcome` 信封已随迁移批按 `returns: {"outcome": X}` → `returns: X` + `"throw": <E schema>` 迁毕（成功值为空的 16 处写 `returns` 缺省、只留 `throw`；74 处 `x-common`「错误面」注记随迁去除）；存量 schema 全过写闸、`load_contracts` 与门禁恢复，生成物 25 份 `.i.rs` 同批重刷。MUST NOT 以 `ignore` 豁免写闸违例。
+- **Rust = A 形态（D2）**：
+  ```rust
+  pub trait Ops {
+      fn walk_run(worker: Arc<dyn WorkerAgentPort>, …) -> impl Future<Output = ChangeRunStatus> + Send;
+      fn new_run_id() -> String;
+  }
+  impl Ops for () {
+      async fn walk_run(…) -> ChangeRunStatus { super::walker::walk_run(…).await }
+      fn new_run_id() -> String { super::walker::new_run_id() }
+  }
+  ```
+  声明侧写 `-> impl Future<Output = T> + Send`（RPITIT）；实现侧照写 `async fn`；见证 = `impl Ops for ()`（`()` 是 std 类型，零告警、不造假类型）；借用参数不必写 `+ '_`；负向：返回类型不符 = E0053。Rust 自由 `pub fn f();` 无体 = E0642 ⇒ `trait` 是 Rust 唯一的声明面语法；`extern` 块是 FFI 语义，不可用。
+- **TS（D3）**：`export declare function <名>(…): T;`、`export declare const <名>: (…) => T;`、`export declare class <名> { constructor(…); public run(): void; public static refresh(): void; }`、`export interface <名> { … }`、`export type <名> = …;`；async 只靠 `Promise<T>`（`declare async` = TS1040）；`export` 使它成为模块而非全局脚本。
+- **见证（TS）**：`<名> satisfies typeof apiGen.<名>`（表达式语句，编译零输出、不报 unused）或 `export const X: typeof apiGen.X = class {…}`（类构造面）；`const _: T = x` 不可用（noUnusedLocals TS6133，`_` 前缀不豁免）；`typeof import('./x.i').x` 被 `consistent-type-imports` 禁 ⇒ 必须 `import type * as apiGen from './x.i'`。
+- **接线**：`#[path = "<入口主干>.i.rs"] pub mod api_gen;`（+ 按元素 kind 的 `pub use` / `pub(crate) use` 重导出）；已接线两份照抄现状（`core/archi` / `infra/archi`）；**不新增接线**（D25：25 份里 2 份）。
+- **协议只声明不实现**：协议文件 MUST NOT 写 `impl` 方法体（见证转发除外）；`impl` 块写在模块内任意手写文件。文件命名 `.i.rs` / `.i.ts` 即「协议 / 手写」分界。
+- **头注释块（R0，`archi_api_format` 维护）**：协议文件顶部是标记围栏块（`// >>> archi-protocol-header … // <<<`），承载实现侧须知（接线 / 见证写法 / lint 陷阱 / 跨元素纪律）；`MUST NOT` 手改块内文本（由 `archi_api_format` 幂等替换）。
 
-#### Scenario: throw 形状与两种语言产物
+#### Scenario: Rust A 形态编译过且负向必诊
 
-- **WHEN** 模块 op 写 `{"params": [{"name": "path", "schema": {"type": "string"}}], "returns": {"type": "integer"}, "throw": {"type": "string"}}` 并重生成
-- **THEN** 写闸通过；`.i.rs` 该 op 的签名（含 `<F>` 别名与见证）出 `-> Result<i64, String>`；`.i.ts` 出 `{ ok: number } | { err: string }`；`throw` 值位内写 `allOf` 等非法形态即 `ApiError` 且 pointer 点名 `…x-function.throw`
+- **WHEN** 在临时 crate 写 `pub trait Ops { fn f(x: &str) -> impl Future<Output = String> + Send; }` + `impl Ops for () { async fn f(x: &str) -> String { super::imp(x).await } }`，再另写负向（`impl Ops for () { fn f(x: &str) -> u32 { 0 } }`）
+- **THEN** 正向 `cargo check -D warnings` 零告警；负向报 E0053（方法签名不符）；把声明换成自由 `pub fn f();` 报 E0642
 
-#### Scenario: 空返回 + throw 两语言兜底
+#### Scenario: TS declare 与 satisfies 过 strict
 
-- **WHEN** 某 op 的 `x-function` 只有 `throw`（`returns` 缺省）
-- **THEN** `.i.rs` 出 `Result<(), E>`；`.i.ts` 出 `{ ok: void } | { err: E }`
+- **WHEN** 按 D3 写 `ops.i.ts` 与实现文件（`import type * as apiGen from './ops.i';` + `<名> satisfies typeof apiGen.<名>;`），再写负向（返回类型不符 / `declare async function` / `const _: T = x`）
+- **THEN** 正向 tsc（strict + isolatedModules + noUnusedLocals）零错、`vp lint` 零错；负向依次报 TS1360 / TS1040 / TS6133
 
-#### Scenario: outcome 退役与 common.json 置空
+#### Scenario: 头注释块由 format 维护
 
-- **WHEN** `common.json` 置 `{}` 后，分别写值位 `{"x-common": {"note": "错误面"}, "outcome": {"type": "string"}}` 与 `{"x-common": {"note": "仅注记"}}`
-- **THEN** 前者 `ApiError`（`outcome` 为表外键，文案点名 pointer 与出路）；后者通过；`protocol_value_keys()` 为零键；`meta.common` 为空表、`parse_common` 仍在
+- **WHEN** 协议文件顶部有标记围栏块、块内文本被手改过，跑一次 `archi_api_format`
+- **THEN** 块内文本被整段替换回常量切片（带该元素 `{fqn}` / `{entry}` / `{stem}` 槽位）；再跑一次 `written = []`（幂等）
 
-#### Scenario: 返回位拆分与 Promise 内层
+#### Scenario: 见证是可选的门，不是编译器强制的
 
-- **WHEN** Rust 写 `pub fn run() -> Result<u32, String>` 与 `pub fn take(v: Result<u32, String>)`（非返回位）；TS 写 `async function load(): Promise<string>`
-- **THEN** Rust `run`：`returns = Int`、`throw = Some(Str)`；`take` 的参数类型为 `Named("Result")`（不再产 Outcome）；TS `load`：`returns = Str`（`Promise<T>` → 内层 T）、`is_async = true`
+- **WHEN** 删除某元素协议里的 `impl Ops for ()` 后跑 `cargo check` 与 `archi_check`
+- **THEN** 编译器不报错（见证是可选链接）；`archi_check` 判一条 `protocolUnlinked`（warn，S2 缺失）
 
-#### Scenario: 构造器禁 throw
+### Requirement: 协议格式化命令 archi_api_format（TOML 收录集 × 规则管道 × 头注释块）
 
-- **WHEN** 写 `x-constructor` 的 `x-function` 带 `"throw": {"type": "string"}`
-- **THEN** `ApiError` 且文案点名 `throw` 与「构造没有错误通道」的出路
+后端 SHALL 提供命令 `archi_api_format(root: String) -> Result<ArchiApiWriteOutcome, String>`（薄包装 + 对应 `archi_api_format_inner(root: &Path)` 离 Tauri 测试缝），语义为**按 TOML 收录集把规则管道刷到在盘协议文件**：
 
-#### Scenario: 归一短形 result<T, E>
+```
+for element in model.elements:
+    path 空 → 跳过 ｜ api = "none" → 跳过
+    api = 显式路径 → 用它 ｜ api 省略 → entry 派生（generated_rel(entry, kind)）
+                                  entry 缺失 / "none" → 跳过
+→ 去重排序（api::format::protocol_addresses 单点）→ 只刷在盘的文件（缺 = apiMissing 判据的事，不造）
+→ 地址非法 / 模型结构错 → Err，零写盘
+```
 
-- **WHEN** 对带 `throw` 与不带 `throw` 的符号各取 `normalize_signature`（以及契约侧 `signature_of`）
-- **THEN** 带 `throw` 出 `fn(params) -> result<T, E>`、不带 `throw` 出 `fn(params) -> T`；`render` 的 `Outcome` 臂零残留
+- **规则管道**：`format_source(source) -> Result<String, ApiError>` 顺序过 `RULES`；**现在只 R0 头注释块**（标记围栏块）；R1 `use` 归组 / R2 定义按类别固定序 / R3 `trait Ops` 方法序 ≡ `impl Ops for ()` 见证序 / R4 TS imports 归 `vp fmt` —— 均在**未来位**，本变更 MUST NOT 实现。
+- **头注释块幂等替换**：① 有标记 → 整段替换（含两行标记）；② 无标记 → 文件最前 prepend 一块 + 空行；③ start 多处 / 缺 end / end 在 start 前 → `ApiError::Contract`（坏块不猜、点名文件与原因）。
+- **头文本是常量单点**：Rust / TS 两段头文本（带 `{fqn}` / `{entry}` / `{stem}` 槽位）是 `api/format.rs` 的常量切片；改知识 = 改常量 + 跑一次命令 ⇒ 全仓同步；`MUST NOT` 把同一段话抄进 `archi-knowledge.md`。
+- **缺盘不造（D15）**：收录集里地址在盘缺失 ⇒ 不创建文件（由 `apiMissing` 判据报）；盘上不在收录集的 `.i.*` ⇒ 不改写、不删除（`orphaned` 列报，由人决定处置）。
+- **分层（沿既有纪律）**：`core/archi/src/api/format.rs`（纯读盘、零写盘、零 `std::process`）出 `Vec<GeneratedFile>` → `infra/archi::api_artifacts::write_artifacts`（写盘单点：先比对后写、`unchanged` 不重写、越根复核、非原子）→ 命令层薄包装；`ArtifactWriter` 端口保留（注入点不动）。
+- **失败面**：解析失败（Rust / TS 语法）→ plan 阶段 `Err`（带 `file:line`），零写盘；标记行坏 → `ApiError::Contract`；模型结构错 / 地址非法 → `Err` 零写盘。
+- **触发面**：archi agent 写完 / 改完协议后调 `archi_contract(action = "format")`（一次全仓、幂等）；架构页契约面板「整理格式」按钮；门禁不写盘（`unformatted` 非空即提示）；写闸只判不写。
+- **与语言格式化器的边界**：换行 / 缩进 / 空白归 rustfmt / `vp fmt`；**顺序 / 归组 / 头块归本命令**；产物须为 rustfmt 固定点（只对已接线的 2 份成立，D25）。
+
+#### Scenario: 缺盘不造、在盘才刷
+
+- **WHEN** 模型元素的协议地址缺文件 / 在盘 / 盘上另有不在收录集的 `old.i.rs`，跑一次 `archi_api_format`
+- **THEN** 缺文件者不被创建；在盘者被替换或 prepend 头注释块；`old.i.rs` 字节零变化；`written` 只含被改的在盘文件，`unchanged` 只含已一致的
+
+#### Scenario: 幂等与坏块
+
+- **WHEN** 连跑两次 `archi_api_format`；另造一份 `start` 标记出现两次的协议文件再跑
+- **THEN** 第二次 `written = []`、`unchanged` 为全量、mtime 不动；坏块那份 `Err`（`ApiError::Contract` 点名文件与成因），整批零写盘
+
+#### Scenario: 射程与两闸共用收录集
+
+- **WHEN** 审查 `protocol_addresses(root)` 的调用点与 `api = "none"` / 无 `entry` 元素的读数
+- **THEN** `protocolForeignDep` / `protocolUndeclaredDep` / `archi_api_format` 三处共用同一函数；`api = "none"` / 派生不出的元素三处都零出现
+
+#### Scenario: 写盘单点不新开
+
+- **WHEN** 审查 `archi_api_format` 的写盘路径
+- **THEN** 写盘只经 `crates/infra/archi/src/api_artifacts.rs` 的 `write_artifacts`；`core/archi/src/api/format.rs` 内零 `fs::write` / 零 `create_dir_all` / 零 `std::process`；命令层零领域规则
+
+### Requirement: 协议声明集与实现导出集（scan 读 `.i.*` 与双集合抽取）
+
+抽取面 SHALL 从「schema 声明集 vs 实现导出集」改为「**协议声明集 vs 实现导出集**」两份同构 `ApiSymbol`，且 `scan` 不再跳过 `.i.*`：
+
+- **`scan` 读 `.i.*`（D29）**：`scan/mod.rs` 不再因 `is_generated_file_name` 跳过协议文件——协议文件的 `use` / `import` 就是该元素**声明出来的对外依赖**（R1a 要求只指向别的元素的协议文件 ⇒ 落在元素间，正是手写 relation 的事实侧）。`is_generated_file_name` 仍是**命名判据单点**（orphan 扫描 / 收录集识别 / 写闸射程），只是不再当「跳过扫描」的开关。
+- **同源 resolver**：`scan::resolve` 的 Rust resolver SHALL 能解 `crate::state::api_gen::{X}`（`#[path] mod api_gen` → `state.i.rs`），与 `extract/rust.rs` 的 `#[path]` 定位用**同一条**「模块树 → 文件」映射。
+- **实现导出集**：抽取时**排除协议文件**（`.i.*` / `#[path] mod api_gen` 指向的文件）；否则协议里的 `pub trait Ops` / `impl Ops for ()` / 常量被当实现导出 ⇒ 协议自证 `apiUnfulfilled` / `apiUndeclared` 喂满。
+- **协议声明集（只读协议文件）**：
+
+  | 语言 | 读什么 |
+  |---|---|
+  | Rust | `pub trait Ops` 的每个方法 = op（返回 `impl Future<…>` 判 async）；`pub struct` / `enum` / `type` = type；`pub use …::X;` = reexport；`impl Ops for ()` / `impl <C>Protocol for <C>` = **见证**（不进导出集，供 S2） |
+  | TS | `export declare function` / `const` = op；`export declare class` = class；`export interface` / `type` = type；`export type { X } from './y.i'` = reexport；`satisfies typeof apiGen.x` = 见证（S2 / S3）；`import type * as apiGen from './x.i'` = 链接（S1） |
+
+- **同构产物**：两集合都产出 `ApiSymbol`（`kind` / `name` / `owner` / `face` / `file` / `line`）⇒ 判据继续用同一条 `check`（**零第二套比较器**）。
+- **`apiUndeclared` 只报非 Function**（沿用既有口径）：协议文件的 reexport（`pub use … as …`）在 Rust 侧是 Function 符号，不触发。
+- **存量读数**：今天 25 份 `.i.rs` 里只有 `use serde::…` / `use std::…` ⇒ 读它们不新增元素间边；跨元素边等新协议写出来（`use crate::…::api_gen::…`）。
+- **旧 schema 抽取面退役**：`extract/rust.rs` 的 `pub type <F> = fn(…)` 形态与 `emit` 的「生成物投影」不再有输入；抽取器只读取数事实，不为渲染服务。`naming.rs` 的 `function_alias` / `pascal_case` / `x-function.owner` 随生成器退役。
+
+#### Scenario: 协议文件不进实现导出集
+
+- **WHEN** 某 Rust 元素入口写 `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;`，协议文件写 `pub trait Ops { fn f() -> String; }`、`impl Ops for () { … }`、`pub struct X;`
+- **THEN** 实现导出集不含 `Ops` / `X` / `f`（协议文件被排除）；协议声明集含 op `f`、type `X` 与见证 `impl Ops for ()`；`apiUndeclared` 零命中（协议声明不算未声明导出）
+
+#### Scenario: scan 读 `.i.*` 且 resolver 同源
+
+- **WHEN** 两元素协议文件写 `use crate::state::api_gen::ChangeRunStatus;`（`#[path = "state.i.rs"] mod api_gen;` 在 `state.rs`）
+- **THEN** `scan` 不跳过该文件，能解析到目标文件与名字（依赖事实落 `(from, to, ChangeRunStatus)`）；把 `state.rs` 的 `#[path]` 删掉 ⇒ 解析不出（不 panic、不新增错误变体），由 `protocolUndeclaredDep` / `apiRelationMismatch` 侧报
+
+#### Scenario: 存量 25 份 `.i.rs` 读入零新增边
+
+- **WHEN** 对本仓 25 份既有 `.i.rs` 跑一次 `scan`
+- **THEN** 新增元素间依赖边为零（既有 `use` 只有 `std` / `serde`）；`apiUnfulfilled` / `apiUndeclared` 读数不因「读了协议」而变（协议文件不进实现导出集）
+
+#### Scenario: 零第二套比较器
+
+- **WHEN** 审查 `api/check.rs` 与 `api/extract/**`
+- **THEN** 协议声明集与实现导出集产出同一 `ApiSymbol` 类型、同一 `check` 求值；源码内零「协议专用比较器」或第二份名字比对实现
+
+### Requirement: 协议 ↔ 代码对账与软性继承（protocolUnlinked）
+
+判据面 SHALL 以**对账**（协议声明集 ⇄ 实现导出集）取代渲染 / 生成物三差；并新增软性继承判据 **`protocolUnlinked`**（warn，`category = protocol`，元素锚点、逐元素至多一条、同词分指）：
+
+| # | 软性继承 | 问什么 | Rust 面 | TS 面 | 为什么语言不查 |
+|---|---|---|---|---|---|
+| **S1** | **use / import** | 实现侧有没有把协议引进来的证据 | 入口有 `#[path = "…i.rs"] mod api_gen;`（接线）且实现文件 `use …::api_gen::…` | 实现文件 `import type * as apiGen from './x.i'` | 不引也不报错：自己写一份同形状类型照样编译 |
+| **S2** | **继承 trait / struct** | 有没有「认领」（见证） | 协议文件有 `impl Ops for ()`；class 有 `impl <C>Protocol for <C>` | 函数 `satisfies typeof apiGen.x` / `export const f: apiGen.F = …`；class `implements apiGen.X` | 见证是**可选的**：不写就没有比较对象，tsc 静默 |
+| **S3** | **继承 `<C>Constructor`** | 类的构造面有没有认领 | 无独立概念（`fn new` 在 trait 里 ⇒ 缺它 E0046 必诊） | `typeof apiGen.X`（`export const X: typeof apiGen.X = class {…}`） | 同上：类值侧认领可选 |
+
+- **形态**：词 `protocolUnlinked`；`category = protocol`；**severity = warn**（名字面仍由 `apiUnfulfilled` / `apiUndeclared` 判）；同词分指（`message` 点明缺哪一条链接——`use` / `import` · `impl-trait` · `constructor`——并点名期望落在哪个文件）。
+- **读数预期（D25）**：23 个未接线元素各出 1 条 S1 的 `protocolUnlinked`（warn）——真实债读数，不是缺陷。
+- **对账口径**：名字面沿用 `apiUnfulfilled`（协议有、实现无）/ `apiUndeclared`（实现有、协议无，只报非 Function）/ `apiShadowing`（父协议与子元素协议的类型名集交集非空）；`apiRelationMismatch` 改读「目标元素协议公共面」。
+- **单点**：对账在 `api/check.rs` 单点（与既有 `check` 同一实现）；`protocolUnlinked` 的判定证据来自协议声明集（见证 / 链接）与 `scan` 的接线事实；MUST NOT 在 `dto` 或命令层另写一份。
+- **无生成物**：`apiUnfulfilled` / `apiUndeclared` 的对象从「schema 声明」换「协议声明」；判据名字、档位、`category` 分组、稳定序、`occurrences` 聚合逐字沿用（除词表改名，见 `desktop-archi-api-check`）。
+
+#### Scenario: 三条链接各缺一条
+
+- **WHEN** 构造三个元素：① 协议与实现都全但入口无 `#[path] mod api_gen` 接线；② 协议有 `pub trait Ops` 而实现文件缺 `impl Ops for ()` 见证；③ TS 类协议有 `export declare class X` 而实现文件写 `export class X {}` 未写 `satisfies typeof apiGen.X`
+- **THEN** 三者各判一条 `protocolUnlinked`（warn），`message` 分别点名 S1（`use`/接线）· S2（`impl-trait`）· S3（`constructor`）与期望落点文件；任一补齐后该条消失
+
+#### Scenario: 名字面与软性继承分槽互不顶替
+
+- **WHEN** 协议声明 `foo` 而实现未导出 `foo`，且该元素也未接线
+- **THEN** 判据面报 `apiUnfulfilled`（`error` 档，元素有代码）与 `protocolUnlinked`（warn，S1）**各一条**（元素锚点与 pair 面共存，互不遮蔽）；把 `foo` 补进实现后 `apiUnfulfilled` 消失、`protocolUnlinked` 仍在
+
+#### Scenario: 同元素至多一条且同词分指
+
+- **WHEN** 同一元素同时缺 S1 与 S2
+- **THEN** 该元素只产一条 `protocolUnlinked`，`message` 点明全部缺失链接；不产两条同 kind 条目
+
+#### Scenario: warn 档不进 passed
+
+- **WHEN** 报告除 23 条 `protocolUnlinked` 外零 error 档、零结构错
+- **THEN** `status = warnings`、`passed = true`；`protocolUnlinked` 不进 `passed` 的三合取
 
 ## Module Contract
 
@@ -1998,3 +1302,32 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 | `api/check.rs` / `drift/**` | 零改动 | 判据词汇 / 档位 / 求值序与报告形状零改动（读数变化归 `desktop-archi-api-check`） |
 | 模型声明文件 / 拓扑 | 零改动 | 零元素 / 零边新增（本相位拓扑定稿面 = 现状） |
 | `views/architecture/**` | 零改动 | 无 DTO 形状变化、无新判据值、无新 `categories` 键 |
+
+### 模块增量：schema.json 退役与原生协议（retire-schema-json-for-native-protocol）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|---|---|---|
+| `crates/core/archi/src/api/schema.rs` | **退役面** | `validate_schema` 九道闸 / `verify_*` / `DEGRADED_KINDS` / `build_index` 随 schema.json 退役（文件删除或清空为无公开出口）；不得以换名方式保留任何 schema 闸 |
+| `crates/core/archi/src/api/contract.rs` | **退役面** | `Contract::from_schema` 与 `$defs` 解析退役；协议声明集的读取归 `api/extract/**` 与 `api/check.rs` |
+| `crates/core/archi/src/api/emit/**` | **退役面** | `emit/rust.rs` / `emit/ts.rs` 渲染器删除；`common.json` 映射规则随渲染器退役；`naming::function_alias` / `pascal_case` / `op reexport` 别名物化删除 |
+| `crates/core/archi/src/api/check.rs` | 判据单点（12 值） | `ArchiApiFindingKind` 12 值（`apiRefMissing` / `apiConstructorDeclared` 删、`apiUnfulfilled` / `apiMissing` 改名占位、`protocolForeignDep` / `protocolUndeclaredDep` / `protocolUnlinked` 新增）；`category_of` 八组（`constructor` 删、`protocol` 增、`schema` → `api`）；`severity(kind, element_has_code)` 单点不变；pair 面增两闸；`api/check_test.rs` 语料随词表重录 |
+| `crates/core/archi/src/api/format.rs` | **新增**（纯读盘、零写盘） | `protocol_addresses(root) -> Result<Vec<ProtocolAddress>, ApiError>`（TOML 收录集单点，三处共用）；`format_source(source) -> Result<String, ApiError>`（规则管道，现在只 R0）；`RULES` 常量；两段头注释文本常量（`{fqn}` / `{entry}` / `{stem}` 槽位）；`artifact_check`（`unformatted` / `orphaned`） |
+| `crates/core/archi/src/api/naming.rs` | 命名规则单点 | 新 `verify_protocol(lang, source) -> Result<(), ApiError>`（语法 + 命名：trait 名 `Ops` / 有 `fn` 必有 `pub trait Ops` / `PascalCase`·`snake_case` / TS `public` / 文件内不重名）；`verify_protocol` 与写闸共用 |
+| `crates/core/archi/src/api/extract/{rust,ts}.rs` | 取数器（双集合） | 实现导出集**排除协议文件**；协议声明集只读协议（Rust trait `Ops` 方法 + `pub struct/enum/type` + `pub use`；TS `export declare` + `interface/type` + `satisfies` 见证 + `import type * as apiGen` 链接）；两集合同构 `ApiSymbol`；`#[path]` 定位与 scan 同源 |
+| `crates/core/archi/src/api/paths.rs` | 路径 / 地址派生单点 | `schema_path` / `schema_rel` / `schema_fqn` → `api_path` / `api_rel` / `api_fqn`；`generated_rel(entry, kind)` 升格协议默认地址；`api` 显式路径归一；`ts_import_specifier` 留用；`normalize_root` / `checked_root` 不动 |
+| `crates/core/archi/src/api/mod.rs` | 装配与出线投影 | `load_contracts` → 读协议声明集（不再读 schema）；`bootstrap` 删除；`render_all` / `workspace_render` / `artifact_check` → `format::artifact_check`；`ref_projection` 两字段（`contractPath` / `apiPath`，在盘才给串）；`interface_asset` 四数组来源换协议声明集（`categories` 删、`reexported_as` 换源或删）；`ApiStatus` 枚举退休 |
+| `crates/core/archi/src/parse/toml.rs` | `api` 字段三态 | `RawElement.api: Option<String>`（`#[serde(default)]`）：省略 = 派生 / `"none"` / 路径；三态形态判据同 `entry`（`invalidValue` 并列三态）；公开面不变（`ELEMENT_FIELD_NAMES` 七项同序） |
+| `crates/core/archi/src/graph.rs` | 装载期判据 | `entry_outside_path()` → 泛化 `outside_path()`：一次遍历判 `path` / `entry` / `api` 三字段，每处越界一条 `DiagnosticKind::OutsidePath`（`message` 必点名字段）；`duplicatePath` 增 `api` 槽（message 点名） |
+| `crates/core/archi/src/drift/report.rs` | 词表 / 处置层 | `ArchiApiFindingKind` 12 值 + `ALL` 长度断言；`ArchiDriftKind` 十值不动；`FixScope::Schema` → `Api`（线词 `schema` → `api`，九值不变）；`api_fix_scope` 12 行；`severity` 的 P1 / P3 / P4 成员随动（两闸归 Contradiction、`protocolUnlinked` 归 warn） |
+| `crates/core/archi/src/drift/config.rs` | 看护配置 | `checks` 封闭集 21 → 22 值（删 `apiConstructorDeclared` / `apiRefMissing`、增 3 协议值）；arity 校验随动 |
+| `crates/core/archi/src/drift/mod.rs` | 漂移装配 | `apiWithoutPath` 换锚（api 有地址 ∧ `path` 空）；`CheckError::Syntax` 的承接对象换协议文件语法错；`api_buckets_by_kind` / 对账名面随 12 值 |
+| `crates/core/archi/src/dto.rs` | 投影面 | `ArchiElement.api: Option<String>`（三态）；`ArchiApiRef { contractPath, apiPath }`；`ArchiInterfaceAsset` 四数组 + `abstract`（`categories` 删、`reexportedAs` 换源或删）；`DiagnosticKind::OutsidePath` |
+| `crates/core/archi/src/scan/**` | 扫描 / 归属 | `.i.*` 不再被跳过；协议地址索引（entry-keyed / api 显式）归属；`is_generated_file_name` 仍是命名判据单点；Rust resolver 能解 `crate::…::api_gen::X` |
+| `crates/infra/archi/src/api_artifacts.rs` | 写盘单点 | `write_artifacts` 输入换 `api::format` 产物；只增只改不删、越根复核、非原子；`orphaned` 不删 |
+| `crates/infra/archi/src/runner.rs` | 门禁执行体 | 报告落盘与 `passed` 派生不变；随判据词表 / `FixScope` / `CheckError::Syntax` 范围改口 |
+| `src-tauri/src/commands/archi/mod.rs` | 命令面 | 新增 `archi_api_format` / `archi_api_format_inner`（`check_root` → `api::format` → 写盘单点 → 映射）；`archi_api_generate` 退役；`archi_api_check` 出参 `{ meta, unformatted, orphaned }` |
+| `crates/infra/agent/src/sdk/tools.rs` + `mount.rs` | 写闸与工具描述 | 写闸射程换 `<主干>.i.rs` / `<主干>.i.ts`（文件名判据）；判据 = 语法 + `verify_protocol`；回执「协议已校验」；`archi_contract` 只剩 `format`、`archi_check` 的 `artifacts` 换面（见 `desktop-agent-execution` / `desktop-archi-agent`） |
+| `crates/infra/agent/src/archi-knowledge.md` + `archi_knowledge_test.rs` | 知识（协议写法） | 新增「协议写法」节（Rust `trait Ops` / RPITIT / `impl Ops for ()` / `#[path] mod api_gen`；TS `export declare` / `Promise<T>` / `public` / `satisfies` / T1–T9 踩坑点）；体量锚按实测同批重冻；实现侧须知 MUST NOT 抄第二份（归 `api/format.rs` 头注释常量） |
+| 本能力 `## Purpose` | 口径随面 | Purpose 改写为「原生协议 + 对账」口径（`schema.json` 不再自称接口权威；「生成物」一词只余绑定产物） |
