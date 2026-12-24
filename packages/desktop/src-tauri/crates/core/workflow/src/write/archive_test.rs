@@ -305,6 +305,8 @@ impl ChangeStateStore for ArchiveStore {
         let record = record.as_mut().expect("建档记录应在场");
         record.status = ChangeStatus::Archived;
         record.archived_at = Some(archived_at);
+        record.worktree = None;
+        record.exec_root = None;
         Ok(())
     }
 
@@ -762,11 +764,11 @@ fn legacy未命中持衡_泛化目录未找到原样() {
     );
 }
 
-/// 归档不触碰 worktree：归档成功行中 worktree 目录与 branch 原样未动
-///（`archive` 签名零 vcs 参为编译期锚——归档面无任何 git 触点；清理为手动
-/// 边界）。
+/// 归档翻转清零执行锚列：归档成功行中 worktree 目录与 branch 原样未动
+///（`archive` 签名零 vcs 参为编译期锚——归档面无任何 git 触点；清理走 archive
+/// 相位 Cleanup 步），而 db 记录两列（worktree / exec_root）清零。
 #[test]
-fn 归档成功行_worktree目录原样未动() {
+fn 归档成功行_worktree目录原样未动且记录两列清零() {
     let env = Env::new("worktree-untouched");
     env.make_active_dir(CHANGE_NAME);
     // worktree 目录实体在场（真实 tempdir + 探针文件——归档前后逐字节对照）
@@ -784,7 +786,7 @@ fn 归档成功行_worktree目录原样未动() {
     let store = ArchiveStore::active_with_worktree(worktree.path());
     archive(&env.layout, &store, CHANGE_ID).expect("归档应成功");
 
-    // worktree 目录原样未动（归档不触碰 worktree / branch——清理为手动边界）
+    // worktree 目录原样未动（归档不触碰 worktree / branch——清理走 Cleanup 步）
     assert!(probe.join("explore.md").is_file(), "worktree 目录原样未动");
     assert_eq!(
         fs::read_to_string(probe.join("explore.md")).expect("读探针失败"),
@@ -792,9 +794,14 @@ fn 归档成功行_worktree目录原样未动() {
         "worktree 内容零变化"
     );
     assert_eq!(
-        store.record().worktree.as_deref(),
-        Some(worktree.path().to_string_lossy().as_ref()),
-        "记录的 worktree 执行锚不因归档清除"
+        store.record().worktree,
+        None,
+        "归档翻转清零 worktree 列（执行锚终结）"
+    );
+    assert_eq!(
+        store.record().exec_root,
+        None,
+        "归档翻转清零 exec_root 列（执行锚终结）"
     );
 }
 

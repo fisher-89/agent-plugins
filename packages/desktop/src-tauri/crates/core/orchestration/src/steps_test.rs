@@ -390,6 +390,8 @@ impl ChangeStateStore for FakeStore {
             .ok_or_else(|| StoreFault::NotFound(format!("change 不存在: {id}")))?;
         record.status = ChangeStatus::Archived;
         record.archived_at = Some(archived_at);
+        record.worktree = None;
+        record.exec_root = None;
         Ok(())
     }
 

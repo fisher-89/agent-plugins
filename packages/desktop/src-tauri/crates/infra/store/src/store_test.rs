@@ -5129,8 +5129,9 @@ fn change_state_worktree与exec_root双列并存可辨() {
 
 /// 其余 change 写路径（异常面：写面「读记录改一字段 upsert」不得清空
 /// `exec_root`）：`start_change_phase` / `log_change_phase` /
-/// `apply_change_backtrack` / `set_change_archived` / 启动标定（读记录清
-/// `active_phase` 后 upsert）五路径各一次 → `exec_root` 全程原地随行。
+/// `apply_change_backtrack` / 启动标定（读记录清 `active_phase` 后 upsert）
+/// 四路径各一次 → `exec_root` 全程原地随行；归档翻转例外——`set_change_archived`
+/// 按设计清零 `worktree` / `exec_root` 两列（执行锚终结）。
 #[test]
 fn change写路径_exec_root随行不被清空() {
     let env = Env::new("change-exec-root-preserve");
@@ -5204,13 +5205,16 @@ fn change写路径_exec_root随行不被清空() {
         .expect("归档翻转应成功");
     let archived = store.find_change_record("chg-preserve").unwrap().unwrap();
     assert_eq!(
-        archived.exec_root.as_deref(),
-        Some(exec_root),
-        "set_change_archived 后 exec_root 随行（归档后原样保留历史锚）"
+        archived.exec_root, None,
+        "set_change_archived 清零 exec_root（归档后执行锚终结）"
+    );
+    assert_eq!(
+        archived.worktree, None,
+        "set_change_archived 清零 worktree（归档后执行锚终结）"
     );
     assert_eq!(archived.status, ChangeStatus::Archived, "归档翻转语义零改");
 
-    // 第五路径：启动标定（残留 `active_phase` 清位后 upsert——读记录改一字段）
+    // 第四路径：启动标定（残留 `active_phase` 清位后 upsert——读记录改一字段）
     start_phase_ok(&store, "chg-preserve", "tasks", 4500);
     let hanging = store.find_change_record("chg-preserve").unwrap().unwrap();
     assert!(
@@ -5223,9 +5227,8 @@ fn change写路径_exec_root随行不被清空() {
     let calibrated = store.find_change_record("chg-preserve").unwrap().unwrap();
     assert!(calibrated.active_phase.is_none(), "标定清位 active_phase");
     assert_eq!(
-        calibrated.exec_root.as_deref(),
-        Some(exec_root),
-        "启动标定后 exec_root 随行（读记录改一字段 upsert 不清列）"
+        calibrated.exec_root, hanging.exec_root,
+        "启动标定后两列不变（读记录改一字段 upsert 不清列）"
     );
     assert_eq!(
         calibrated.worktree, hanging.worktree,
@@ -6345,11 +6348,16 @@ fn amend_change_decision_session最新条目定点改写_重复幂等覆写_无�
 }
 
 #[test]
-fn set_change_archived按id翻转_status与archived_at落库_id与name不变_miss_not_found() {
+fn set_change_archived按id翻转_status与archived_at落库_执行锚列清零_id与name不变_miss_not_found() {
     let env = Env::new("change-archived");
     let store = open_workspace_ok(&env.db_path("ws"));
     store
-        .create_change_record(change_archive("chg-arch-1", "归档档", 1000))
+        .create_change_record(change_with_roots(
+            "chg-arch-1",
+            1000,
+            Some(r"C:\wt\arch-change"),
+            Some(r"C:\wt\arch-change\packages\desktop"),
+        ))
         .expect("建档应成功");
 
     store
@@ -6361,8 +6369,10 @@ fn set_change_archived按id翻转_status与archived_at落库_id与name不变_mis
         .expect("归档后仍可按 id 寻址");
     assert_eq!(record.status, ChangeStatus::Archived, "status 翻转");
     assert_eq!(record.archived_at, Some(9000), "archived_at 落库");
+    assert_eq!(record.worktree, None, "归档清零 worktree 列");
+    assert_eq!(record.exec_root, None, "归档清零 exec_root 列");
     assert_eq!(record.id, "chg-arch-1", "主键 id 不变");
-    assert_eq!(record.name, "归档档", "name 属性不变");
+    assert_eq!(record.name, "subdir-change", "name 属性不变");
 
     let err = store
         .set_change_archived("ghost-id", 1)

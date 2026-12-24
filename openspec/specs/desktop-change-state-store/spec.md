@@ -10,7 +10,7 @@
 
 desktop 的 change 流程状态 SHALL 以 workspace 库（app-data `workspaces/` 子树 per-root db 文件）为唯一载体，状态 SHALL NOT 再驻 `openspec/changes/<name>/workflow.json`。store SHALL 维护七个 workspace 维度模型（落所属 workspace 库，native_model 版本治理，时间戳 i64 UTC unix millis 口径）：
 
-- `ChangeRecord`：`id`（String 主键，建档铸出的稳定唯一标识——UUID 形态，身份锚，终身恒定不复用）、`name`（String，change 名，恒裸名——可变属性，MUST NOT 作身份键）、`title`（String，人类可读标题，恒非空——创建 / 升级默认 = name，promote 路径继承 explore.title）、`workflow_type`、`created_at`、`status`（`active` | `archived`）、`archived_at`（Option）、`active_phase`（Option：phase / attempt / start_at）、`worktree`（Option：该 change 分配的 worktree 绝对路径；None = legacy 主 root change；清理后原样保留作历史锚，见 desktop-change-archive「Cleanup 步与 worktree 自动清理」）、`exec_root`（Option：执行根绝对路径；None = 与 `worktree` 同值——legacy 记录与根 workspace 同形；workspace root 为仓库子目录时 = `worktree/<rel>`，见 desktop-change-worktree「子目录 workspace 的执行根对齐」）、`base_commit`（Option：创建基线 fork 点）；
+- `ChangeRecord`：`id`（String 主键，建档铸出的稳定唯一标识——UUID 形态，身份锚，终身恒定不复用）、`name`（String，change 名，恒裸名——可变属性，MUST NOT 作身份键）、`title`（String，人类可读标题，恒非空——创建 / 升级默认 = name，promote 路径继承 explore.title）、`workflow_type`、`created_at`、`status`（`active` | `archived`）、`archived_at`（Option）、`active_phase`（Option：phase / attempt / start_at）、`worktree`（Option：该 change 分配的 worktree 绝对路径；None = legacy 主 root change；归档翻转即清零——执行锚终结，见「归档双写」）、`exec_root`（Option：执行根绝对路径；None = 与 `worktree` 同值——legacy 记录与根 workspace 同形；workspace root 为仓库子目录时 = `worktree/<rel>`，见 desktop-change-worktree「子目录 workspace 的执行根对齐」；归档翻转即清零）、`base_commit`（Option：创建基线 fork 点）；
 - `PhaseRecord`：`id`（i64 主键，写事务内 max+1 分配）、`change_id`（二级索引，指向 `ChangeRecord.id`）、`phase`、`attempt`、`verdict`、`report`（内联 ≤2000 字）、`skipped`、`stale`、`backtrack_to` / `backtrack_reason`、executor / evaluator / decision 三会话槽位（Option）、`start_at`、`timestamp`；
 - `ChecklistItemRecord`：打包主键 `(phase_id as u128) << 64 | item_index`、`phase_id` 二级索引、`item` / `pass` / `evidence`；
 - `StepRecord`：`run_id`、`change_id`、`step_kind`（封闭集：`phase_next` | `phase_start` | `phase_log` | `backtrack` | `decision_log` | `static_check` | `test_execution` | `mutation_test`）、`status`、时间戳、有界输出摘要；
@@ -62,7 +62,7 @@ desktop 的 change 流程状态 SHALL 以 workspace 库（app-data `workspaces/`
 
 - **零冗余写入**：根 workspace（`rel = ""`）建档 SHALL NOT 写该列（落库为 `None`）——由此得一条可断言的不变量：*git 根 workspace 的建档记录与拆分前逐字相同*。
 - **列形态**：`exec_root` SHALL 与 `worktree` 列同形态——绝对路径、同一路径渲染规则（与写面 `Path` 的字符串形态一致，MUST NOT 额外归一大小写 / 分隔符 / 尾分隔符），使读面零路径拼接、零分隔符考古。
-- **归档后原样保留**：worktree 被 Cleanup 移除、change 转 archived 后，两列 SHALL 原样保留（历史锚，与 `worktree` 列同口径，见 desktop-change-archive「Cleanup 步与 worktree 自动清理」）；MUST NOT 在归档路径清零 `exec_root`（清零会让存量记录形态分叉，且归档 read 面本就按 status 回落主仓根）。
+- **归档后清零**：worktree 被 Cleanup 移除、change 转 archived 时，`worktree` 与 `exec_root` 两列 SHALL 由归档翻转（`set_change_archived`）在同一写事务内清零（执行锚终结——归档后不再有执行面，残留路径只会在读面上指向已不存在的目录）；归档 read 面本就按 status 回落主仓根，读行为零变化（`detail.worktree` / `detail.execRoot` 出线 null）。存量记录（清零前已归档、两列仍携值）读面照旧原样出线，MUST NOT 强制迁移。
 - **访问器单点**：执行根的解析 SHALL 收口为一个访问器（`ChangeStateRecord::exec_root`），语义为「`exec_root` 在案即取值，否则回落 `worktree`」；消费点 MUST NOT 各自写 `exec_root.or(worktree)` 形态的回落表达式（散落回落 = 第二份语义）。
 - **防漂移守卫**：`exec_root` 不是 `worktree` 的真后代（陈旧行 / 手改库 / 跨盘异常）SHALL 以 stderr 留痕（`[workflow]` 前缀）并回落 `worktree`——失败形态退回「执行根 = 落位目录」，MUST NOT 产出 worktree 之外的越界路径；`worktree` 为 `None` 时该列 MUST NOT 单独生效（返回 `None`，由调用方回落主 workspace root）。
 - **版本演进**：加列 SHALL 走 native_model 版本链（`ChangeRecord` v4 → **v5**，`from = ChangeRecordV4`；现役形态抄为 `ChangeRecordV4`，其自身 `from = ChangeRecordV3` 保留、V3 双向 `From` 保留），新列带 `#[serde(default)] Option<String>`。**MUST NOT** bump `WORKSPACE_STORE_FORMAT_VERSION`——库级格式版本的门是「低版本删库重建」，一动即令全部 workspace 库（会话 / 流程史 / provider）作废；加列属模型版本面，与格式版本面职责分立。
@@ -91,8 +91,8 @@ desktop 的 change 流程状态 SHALL 以 workspace 库（app-data `workspaces/`
 
 #### Scenario: 两处映射单点之外零补列
 
-- **WHEN** 审查 change 域其余写路径（开相 / 落账 / 回溯 / 归档翻转 / 标定）
-- **THEN** 均以「读记录 → 改一字段 → upsert」形态在原记录上操作，`exec_root` 原样留存；源码无逐处补列的赋值语句（`grep` 命中的只有访问器、两处映射与 DTO 透出点）
+- **WHEN** 审查 change 域其余写路径（开相 / 落账 / 回溯 / 标定）
+- **THEN** 均以「读记录 → 改一字段 → upsert」形态在原记录上操作，`exec_root` 原样留存；源码无逐处补列的赋值语句（`grep` 命中的只有访问器、两处映射与 DTO 透出点）；归档翻转例外——`set_change_archived` 按「归档后清零」清零两列
 
 ### Requirement: 相位机写面单事务落库
 
@@ -126,6 +126,11 @@ desktop 的 change 流程状态 SHALL 以 workspace 库（app-data `workspaces/`
 
 - **WHEN** 归档后按 change id 查询 db 与按月分组归档列表
 - **THEN** `ChangeRecord.id` 与 `name` 均保持原值（name 恒裸名，MUST NOT 含日期前缀），归档条目经 id 可达、月分组以 `archived_at` 为准
+
+#### Scenario: 归档翻转清零执行锚列
+
+- **WHEN** 对携 `worktree` / `exec_root` 双列的 active change 调用归档翻转（`set_change_archived`）成功
+- **THEN** 记录 status=archived、archived_at 落值，且 `worktree` 与 `exec_root` 两列均读出 `None`（同一写事务内清零——执行锚终结）；主键 id 与 name 不变
 
 #### Scenario: 未 merge 的 worktree change 归档被引导拒绝
 

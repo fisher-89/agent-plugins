@@ -1560,7 +1560,7 @@ fn exec_output_path_同名共存候选序_active执行根先于archived陈旧根
     )
     .expect("active 落盘应成功");
 
-    // archived：陈旧 worktree 仍在盘（归档不清理 worktree）
+    // archived：旧归档记录（清零前的存量形态，worktree 列仍携路径）
     let stale = env.data_dir.path().join("worktrees").join("stale-dupe");
     let stale_dir = resolve(&stale).changes_root.join("dupe");
     fs::create_dir_all(&stale_dir).expect("预置 archived 陈旧目录失败");
@@ -2896,7 +2896,7 @@ fn exec_output_path_同名共存候选探测两change各自可回读() {
     let state = app.state::<WorkspaceStores>();
     let root = env.root();
     let store = store_of(&app, &root);
-    // archived 同名记录 + 仍在盘的 stale worktree（归档不清理 worktree，D13 手动边界）
+    // archived 同名记录 + 仍在盘的 stale worktree（旧归档记录形态：worktree 列仍携路径）
     let stale = env.data_dir.path().join("worktrees").join("stale");
     let archived = ChangeStateRecord {
         id: "archived-id".to_owned(),

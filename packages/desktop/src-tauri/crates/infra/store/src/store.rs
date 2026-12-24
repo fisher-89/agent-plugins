@@ -2048,8 +2048,10 @@ impl Store {
         Ok(())
     }
 
-    /// status 翻转（归档 db 半边）：status=archived + archived_at；主键 id 与
-    /// name 均不变；miss → [`StoreError::NotFound`]。
+    /// status 翻转（归档 db 半边）：status=archived + archived_at，并清空
+    /// worktree / exec_root 两列（归档即执行锚终结——worktree 已由 archive 相位
+    /// Cleanup 移除，残留路径只会在读面上指向不存在的目录）；主键 id 与 name
+    /// 均不变；miss → [`StoreError::NotFound`]。
     pub fn set_change_archived(&self, id: &str, archived_at: i64) -> Result<(), StoreError> {
         let db = self.db()?;
         let rw = db.rw_transaction().map_err(db_err("开启写事务"))?;
@@ -2060,6 +2062,8 @@ impl Store {
             .ok_or_else(|| StoreError::NotFound(format!("change 不存在: {id}")))?;
         stored.status = ChangeStatus::Archived;
         stored.archived_at = Some(archived_at);
+        stored.worktree = None;
+        stored.exec_root = None;
         rw.upsert(stored).map_err(db_err("写入归档状态"))?;
         rw.commit()
             .map_err(db_err("提交 set_change_archived 事务"))?;

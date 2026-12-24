@@ -96,7 +96,8 @@ pub fn archive(
         }
         // 未命中 Err 前的 worktree merge-first 前置（design D13）：带 worktree
         // 记录的 change 在 merge 前主仓两树必然未命中——显式引导 merge 优于
-        // 泛化「目录未找到」；归档不触碰 worktree / branch（清理为手动边界）
+        // 泛化「目录未找到」；双写本体不触碰 worktree / branch（清理走 archive
+        // 相位 Cleanup 步；归档翻转同时清零执行锚列）
         None if record.worktree.is_some() => Err(format!(
             "change \"{name}\" 的目录未在主仓出现（active / archive 两树未命中）：\
              请先将 worktree 分支 change/{name} merge 回主仓，再发起归档"

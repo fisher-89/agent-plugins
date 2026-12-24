@@ -277,17 +277,17 @@ archive 相位 SHALL 是 run 状态机的一部分（第 11 个路由相位）�
 
 ### Requirement: Cleanup 步与 worktree 自动清理
 
-archive 相位 SHALL 在 SpecSync 步之后、Seal 步之前执行 `Cleanup` 步，对带 worktree 记录（`ChangeRecord.worktree = Some`）的 change 经 `crates/infra/vcs` 的 worktree 回收单点移除该 worktree（**回收锚 = 记录 `worktree`（host）**；MUST NOT 传执行根——`git worktree remove <exec_root>` 只会删掉子目录并把整树与登记留下，是静默残缺）（两段式：`git worktree remove --force` 失败即以 OS 层兜底回收并 `prune` 残留 admin，见 desktop-change-worktree「worktree 回收两段式」；`--force` 带走 bootstrap 的 `node_modules` / `target` 残留）；branch `change/<name>` MUST NOT 删除（回收本就不动分支，历史可溯）。Cleanup SHALL 为**尽力步**：清理失败 SHALL 仅以 step detail 警告呈现，步状态 `passed`、链照常收口（Seal / Finalize / PhaseLog 续走——归档必收口，残留是警告不是回滚），MUST NOT 以 `Terminal` 停链、MUST NOT 扩 `ArchiveOutcome` 字段面（golden wire 冻结不动）。清理失败面 SHALL 收窄为「两段式皆失败」（git 与 OS 层删除均失败），且该 `detail` SHALL 携**成因**——`ArchiveVcsPort` 缝透出的 `Err` 原文（worktree 绝对路径 + 原 git 错误 + OS 错误 + 占用成因清单），MUST NOT 只呈现原始 git 错误串、MUST NOT 以「`git worktree list` 单源对账」收尾（已注销孤儿正是 `list` 不显示的那一类，单源指引会让用户无从自救）。Cleanup SHALL 幂等：worktree 目录（host）已不在场（用户手动清理 / 重试链）时 SHALL `passed` + `detail` 注记跳过（MUST NOT 失败）；在场判定 SHALL 锚 host，MUST NOT 判执行根（执行根缺席而 host 在场 = 该 change 的执行面被手动删除，回收仍应删 host）；**已注销孤儿**（git 登记已拆而目录仍在场，如上一次回收半程失败）SHALL 经兜底回收并以 `passed` + `detail` 记「已移除」收口（MUST NOT 因 `not a working tree` 判失败）；legacy 记录（`worktree=None`）SHALL 跳过该步（`passed` + `detail` 记跳过因）。清理的 git 触点 SHALL 经 orchestration 侧 `ArchiveVcsPort` 缝承载（进程执行驻 `crates/infra/vcs`），MUST NOT 进入写面 `archive` 双写本体（desktop-change-state-store「归档双写」零 git 触点红线保持）。清理完成后 `ChangeRecord.worktree` 字段 SHALL 原样保留（历史锚——change 已 archived 无后续操作，字段作创建期执行锚留痕；详情信息行照旧呈现路径，「已清理」注记为 design 可选非必须项）。
+archive 相位 SHALL 在 SpecSync 步之后、Seal 步之前执行 `Cleanup` 步，对带 worktree 记录（`ChangeRecord.worktree = Some`）的 change 经 `crates/infra/vcs` 的 worktree 回收单点移除该 worktree（**回收锚 = 记录 `worktree`（host）**；MUST NOT 传执行根——`git worktree remove <exec_root>` 只会删掉子目录并把整树与登记留下，是静默残缺）（两段式：`git worktree remove --force` 失败即以 OS 层兜底回收并 `prune` 残留 admin，见 desktop-change-worktree「worktree 回收两段式」；`--force` 带走 bootstrap 的 `node_modules` / `target` 残留）；branch `change/<name>` MUST NOT 删除（回收本就不动分支，历史可溯）。Cleanup SHALL 为**尽力步**：清理失败 SHALL 仅以 step detail 警告呈现，步状态 `passed`、链照常收口（Seal / Finalize / PhaseLog 续走——归档必收口，残留是警告不是回滚），MUST NOT 以 `Terminal` 停链、MUST NOT 扩 `ArchiveOutcome` 字段面（golden wire 冻结不动）。清理失败面 SHALL 收窄为「两段式皆失败」（git 与 OS 层删除均失败），且该 `detail` SHALL 携**成因**——`ArchiveVcsPort` 缝透出的 `Err` 原文（worktree 绝对路径 + 原 git 错误 + OS 错误 + 占用成因清单），MUST NOT 只呈现原始 git 错误串、MUST NOT 以「`git worktree list` 单源对账」收尾（已注销孤儿正是 `list` 不显示的那一类，单源指引会让用户无从自救）。Cleanup SHALL 幂等：worktree 目录（host）已不在场（用户手动清理 / 重试链）时 SHALL `passed` + `detail` 注记跳过（MUST NOT 失败）；在场判定 SHALL 锚 host，MUST NOT 判执行根（执行根缺席而 host 在场 = 该 change 的执行面被手动删除，回收仍应删 host）；**已注销孤儿**（git 登记已拆而目录仍在场，如上一次回收半程失败）SHALL 经兜底回收并以 `passed` + `detail` 记「已移除」收口（MUST NOT 因 `not a working tree` 判失败）；legacy 记录（`worktree=None`）SHALL 跳过该步（`passed` + `detail` 记跳过因）。清理的 git 触点 SHALL 经 orchestration 侧 `ArchiveVcsPort` 缝承载（进程执行驻 `crates/infra/vcs`），MUST NOT 进入写面 `archive` 双写本体（desktop-change-state-store「归档双写」零 git 触点红线保持）。清理完成后归档收口（Seal 步调用写面 `archive` → `set_change_archived`）SHALL 在同一写事务内清零 `ChangeRecord.worktree` 与 `ChangeRecord.exec_root` 两列（执行锚终结——归档后不再有执行面，残留路径只会在读面上指向已移除的目录；详情信息行随记录出线 null，归档 change 不再呈现 worktree / 执行根路径）。
 
 #### Scenario: 清理成功收口
 
 - **WHEN** 带 worktree 记录的 change 走 archive 相位至 Cleanup 步成功
-- **THEN** worktree 目录自磁盘消失（`git worktree list` 不再列出），Seal 照常双写收口（db status=archived + 主仓目录改名）；`ChangeRecord.worktree` 字段原值保留
+- **THEN** worktree 目录自磁盘消失（`git worktree list` 不再列出），Seal 照常双写收口（db status=archived + 主仓目录改名 + `worktree` / `exec_root` 两列清零）
 
 #### Scenario: 子目录 workspace 的 Cleanup 锚 host
 
 - **WHEN** 子目录 workspace（`rel = packages/desktop`）的 worktree change 走到 Cleanup 步且 host 与执行根均在盘
-- **THEN** `remove_worktree` 收到 `(main_root, host)`；清理后 `git worktree list` 不再列出该 worktree、登记目录无残留、`host/packages/desktop` 随整树消失；Seal 双写照常收口，`ChangeRecord.worktree` / `exec_root` 原值保留
+- **THEN** `remove_worktree` 收到 `(main_root, host)`；清理后 `git worktree list` 不再列出该 worktree、登记目录无残留、`host/packages/desktop` 随整树消失；Seal 双写照常收口，`ChangeRecord.worktree` / `exec_root` 两列清零
 
 #### Scenario: 已注销孤儿经兜底回收成功
 

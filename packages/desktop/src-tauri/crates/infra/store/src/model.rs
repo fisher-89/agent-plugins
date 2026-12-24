@@ -644,7 +644,7 @@ pub struct ChangeRecord {
     pub active_phase: Option<ChangeActivePhase>,
     /// 该 change 分配的 worktree 绝对路径（**落位目录 / host**）；`None` =
     /// legacy 主 root change。执行锚引用，MUST NOT 反向参与库身份派生
-    /// （`for_root` 恒以 workspace root 为锚）。
+    /// （`for_root` 恒以 workspace root 为锚）。归档翻转即清零（执行面终结）。
     #[serde(default)]
     pub worktree: Option<String>,
     /// 创建基线 fork 点（主仓 HEAD，git worktree 建域时铸出）；调试 / UI 价值。
@@ -653,7 +653,7 @@ pub struct ChangeRecord {
     /// 执行根绝对路径（change 工作面：会话 cwd / Layout / 检查器 / bootstrap
     /// 锚）；`None` = 与 `worktree` 同值（根 workspace 与 legacy 记录同形）。
     /// 与 `worktree` 同形态（写面路径的字符串形态，MUST NOT 额外归一大小写 /
-    /// 分隔符 / 尾分隔符）；归档后原样保留（历史锚）。
+    /// 分隔符 / 尾分隔符）；归档翻转即清零（与 `worktree` 同题）。
     #[serde(default)]
     pub exec_root: Option<String>,
 }

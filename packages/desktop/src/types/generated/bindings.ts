@@ -1615,13 +1615,13 @@ export type ChangeDetail = {
 	/**
 	 *  本 change 的 worktree 绝对路径（**落位目录 / host**：自建档记录直读
 	 *  透出，None → null；legacy 记录不渲染——路径为刻意出线的执行锚，
-	 *  review / `git worktree list` 可达）
+	 *  review / `git worktree list` 可达；归档翻转清零后出线 null）
 	 */
 	worktree: string | null,
 	/**
 	 *  执行根绝对路径（自建档记录**原始列**直读透出；`None` = 与 `worktree`
 	 *  同值——根 workspace 与 legacy 记录同形，MUST NOT 在此回落成
-	 *  `worktree` 的值，否则前端会渲出两条同值路径）
+	 *  `worktree` 的值，否则前端会渲出两条同值路径；归档翻转清零后出线 null）
 	 */
 	execRoot: string | null,
 };

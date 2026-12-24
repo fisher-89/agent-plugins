@@ -153,9 +153,9 @@ pub struct ChangeDetail {
     /// run 执行图全量读面（unify-run-state-persistence + run-workflow-by-step： 全史不截，runs 按 `started_at` 升序、nodes 按 emit 序、edges 按 emit 序； 未建档 / 未跑形态恒空数组）
     pub runs: Vec<ChangeRunEntry>,
     pub artifacts: Vec<ArtifactDescriptor>,
-    /// 本 change 的 worktree 绝对路径（**落位目录 / host**：自建档记录直读 透出，None → null；legacy 记录不渲染——路径为刻意出线的执行锚， review / `git worktree list` 可达）
+    /// 本 change 的 worktree 绝对路径（**落位目录 / host**：自建档记录直读 透出，None → null；legacy 记录不渲染——路径为刻意出线的执行锚， review / `git worktree list` 可达；归档翻转清零后出线 null）
     pub worktree: Option<String>,
-    /// 执行根绝对路径（自建档记录**原始列**直读透出；`None` = 与 `worktree` 同值——根 workspace 与 legacy 记录同形，MUST NOT 在此回落成 `worktree` 的值，否则前端会渲出两条同值路径）
+    /// 执行根绝对路径（自建档记录**原始列**直读透出；`None` = 与 `worktree` 同值——根 workspace 与 legacy 记录同形，MUST NOT 在此回落成 `worktree` 的值，否则前端会渲出两条同值路径；归档翻转清零后出线 null）
     pub exec_root: Option<String>,
 }
 
@@ -249,9 +249,9 @@ pub struct ChangeStateRecord {
     pub archived_at: Option<i64>,
     /// 运行中 phase（开相在位、落账清位）
     pub active_phase: Option<ActivePhaseState>,
-    /// 该 change 分配的 worktree 绝对路径（**落位目录 / host**：git worktree add/remove、基线恢复、快照、提交与合入的唯一锚）；`None` = legacy 主 root change。**执行锚引用**，MUST NOT 反向参与库身份派生（`for_root` 恒以 workspace root 为锚——双 root 不变量）。
+    /// 该 change 分配的 worktree 绝对路径（**落位目录 / host**：git worktree add/remove、基线恢复、快照、提交与合入的唯一锚）；`None` = legacy 主 root change。**执行锚引用**，MUST NOT 反向参与库身份派生（`for_root` 恒以 workspace root 为锚——双 root 不变量）。归档翻转即清零（执行面终结，见 [`ChangeStateStore::set_archived`]）。
     pub worktree: Option<String>,
-    /// 执行根绝对路径（change 工作面：会话 cwd / Layout / 产物定位 / 检查器 / bootstrap 锚）；`None` = 与 `worktree` 同值（根 workspace 与 legacy 记录同形）。取路径请经 [`ChangeStateRecord::exec_root`] 单点，MUST NOT 在本类型之外自写 `exec_root.or(worktree)`。
+    /// 执行根绝对路径（change 工作面：会话 cwd / Layout / 产物定位 / 检查器 / bootstrap 锚）；`None` = 与 `worktree` 同值（根 workspace 与 legacy 记录同形）。取路径请经 [`ChangeStateRecord::exec_root`] 单点，MUST NOT 在本类型之外自写 `exec_root.or(worktree)`。归档翻转即清零（与 `worktree` 同题）。
     pub exec_root: Option<String>,
     /// 创建基线 fork 点（主仓 HEAD，建域时铸出）；调试 / UI 价值。
     pub base_commit: Option<String>,
