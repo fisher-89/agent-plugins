@@ -789,8 +789,8 @@ describe('WriteCard：output 三态（既有分支）', () => {
   });
 });
 
-describe('EditCard：旧 / 新两区（既有分支）', () => {
-  it('两区 variant 分别为 removed / added，旧区在新区之前', () => {
+describe('EditCard：diff 对齐与行内标记', () => {
+  it('单区对齐：removed / added 两行依次呈现、行内变更段有底色', () => {
     renderToolCard('edit', {
       state: 'output-available',
       input: { path: 'src/a.ts', old_string: '旧行', new_string: '新行' },
@@ -804,62 +804,106 @@ describe('EditCard：旧 / 新两区（既有分支）', () => {
     expect(lines[1]?.getAttribute('data-variant')).toBe('added');
     expect(lines[1]?.textContent).toBe('新行');
 
+    // 同行内只标变化的字（旧 / 新），未变部分「行」无行内底色
+    const removedHighlight = lines[0]?.querySelector('span.bg-destructive\\/30');
+    expect(removedHighlight?.textContent).toBe('旧');
+    expect(lines[0]?.textContent?.endsWith('行')).toBe(true);
+    const addedHighlight = lines[1]?.querySelector('span.bg-pass\\/30');
+    expect(addedHighlight?.textContent).toBe('新');
+    expect(lines[1]?.textContent?.startsWith('新')).toBe(true);
+
     const contents = cardRoot().querySelectorAll('[data-slot="code-block-content"]');
-    expect(contents).toHaveLength(2);
+    expect(contents).toHaveLength(1);
     expect(contents[0]?.contains(lines[0] as Node)).toBe(true);
-    expect(contents[1]?.contains(lines[1] as Node)).toBe(true);
+    expect(contents[0]?.contains(lines[1] as Node)).toBe(true);
   });
 
   it.each([
-    [
-      { path: 'src/a.ts', old_string: '旧', new_string: '新' },
-      ['ts', 'ts'],
-      ['<h|旧>'],
-      ['<h|新>'],
-    ],
-    [{ path: 'README', old_string: '旧', new_string: '新' }, ['', ''], ['旧'], ['新']],
-    // 多行：两区各自成行（高亮臂逐行产替身行，纯文本臂逐行产原文）
+    [{ path: 'src/a.ts', old_string: '旧', new_string: '新' }, ['ts', 'ts'], ['旧', '新']],
+    [{ path: 'README', old_string: '旧', new_string: '新' }, ['', ''], ['旧', '新']],
+    // 多行等长改动块：逐对行内标记，removed 在前 added 在后
     [
       { path: 'src/a.ts', old_string: 'a\nb', new_string: 'c\nd' },
       ['ts', 'ts'],
-      ['<h|a>', '<h|b>'],
-      ['<h|c>', '<h|d>'],
+      ['a', 'b', 'c', 'd'],
     ],
-  ])(
-    'input 为 %j → 语言实参两次为 %j、旧区行 %j、新区行 %j',
-    async (input, expected, oldLines, newLines) => {
-      const { unmount } = renderToolCard('edit', {
-        state: 'output-available',
-        input,
-        output: { content: 'ok', isError: false },
-      });
-      await waitFor(() => expect(highlightLanguages()).toEqual(expected));
-
-      // 两枚 code-block-content 依次为旧区 / 新区（旧区先、新区后）
-      const regions = cardRoot().querySelectorAll('[data-slot="code-block-content"]');
-      expect(regions).toHaveLength(2);
-      const textsOf = (region: Element): string[] =>
-        Array.from(region.querySelectorAll('[data-slot="code-block-line"]')).map(
-          (line) => line.textContent ?? '',
-        );
-      expect(textsOf(regions[0] as Element)).toEqual(oldLines);
-      expect(textsOf(regions[1] as Element)).toEqual(newLines);
-      unmount();
-    },
-  );
-
-  it.each([
-    [{ path: 'src/a.ts' }, ['ts', 'ts']],
-    [{ path: 'README' }, ['', '']],
-  ])('两字段双双缺失（input 为 %j）→ 语言实参 %j 且两区行文本为空串', async (input, expected) => {
+  ])('input 为 %j → 语言实参两次为 %j、单区对齐行 %j', async (input, expected, rowTexts) => {
     const { unmount } = renderToolCard('edit', {
       state: 'output-available',
       input,
       output: { content: 'ok', isError: false },
     });
     await waitFor(() => expect(highlightLanguages()).toEqual(expected));
-    // 缺字段落空串（不落假串）：两区各一行、文本皆空
+
+    const regions = cardRoot().querySelectorAll('[data-slot="code-block-content"]');
+    expect(regions).toHaveLength(1);
+    const texts = Array.from(regions[0]!.querySelectorAll('[data-slot="code-block-line"]')).map(
+      (line) => line.textContent ?? '',
+    );
+    expect(texts).toEqual(rowTexts);
+    unmount();
+  });
+
+  it('相同行保留 default variant 且不标行内变更', async () => {
+    const { unmount } = renderToolCard('edit', {
+      state: 'output-available',
+      input: { path: 'README', old_string: 'a\nb', new_string: 'a\nc' },
+      output: { content: 'ok', isError: false },
+    });
+    await waitFor(() => expect(codeLines()).toHaveLength(3));
+    const lines = codeLines();
+    expect(lines.map((line) => line.getAttribute('data-variant'))).toEqual([
+      'default',
+      'removed',
+      'added',
+    ]);
+    expect(lines[0]?.querySelector('span[class*="bg-"]')).toBeNull();
+    expect(lines[1]?.textContent).toBe('b');
+    expect(lines[2]?.textContent).toBe('c');
+    unmount();
+  });
+
+  it('高亮节点按词级差异段切开并保留原着色', async () => {
+    loadHighlighterMock.mockResolvedValue({
+      highlight: (code: string) => ({
+        lines: code.split('\n').map((line) => (
+          <span key={line} className="tok">
+            {line}
+          </span>
+        )),
+        state: '',
+      }),
+    });
+    const { unmount } = renderToolCard('edit', {
+      state: 'output-available',
+      input: { path: 'src/a.ts', old_string: 'const a = 1;', new_string: 'const a = 2;' },
+      output: { content: 'ok', isError: false },
+    });
+    await waitFor(() => expect(highlightLanguages()).toEqual(['ts', 'ts']));
     await waitFor(() => expect(codeLines()).toHaveLength(2));
+
+    const lines = codeLines();
+    expect(lines[0]?.textContent).toBe('const a = 1;');
+    expect(lines[1]?.textContent).toBe('const a = 2;');
+    const removed = lines[0]?.querySelector('span.bg-destructive\\/30');
+    expect(removed?.textContent).toBe('1');
+    expect(removed?.parentElement?.className).toContain('tok');
+    const added = lines[1]?.querySelector('span.bg-pass\\/30');
+    expect(added?.textContent).toBe('2');
+    unmount();
+  });
+
+  it.each([
+    [{ path: 'src/a.ts' }, ['ts', 'ts']],
+    [{ path: 'README' }, ['', '']],
+  ])('两字段双双缺失（input 为 %j）→ 语言实参 %j 且单区空行', async (input, expected) => {
+    const { unmount } = renderToolCard('edit', {
+      state: 'output-available',
+      input,
+      output: { content: 'ok', isError: false },
+    });
+    await waitFor(() => expect(highlightLanguages()).toEqual(expected));
+    await waitFor(() => expect(codeLines()).toHaveLength(1));
     const texts = codeLines().map((line) => line.textContent ?? '');
     expect(texts.some((text) => text.includes('Stryker'))).toBe(false);
     unmount();
@@ -874,7 +918,7 @@ describe('EditCard：output 三态与 trace-line 无 status（既有分支）', 
     expect(codeLines()).toHaveLength(0);
   });
 
-  it('正常结果 → aria-disabled 假、两区未点击即可见', () => {
+  it('正常结果 → aria-disabled 假、diff 行未点击即可见', () => {
     renderToolCard('edit', {
       state: 'output-available',
       input: { path: 'src/a.ts', old_string: '旧', new_string: '新' },
@@ -884,7 +928,7 @@ describe('EditCard：output 三态与 trace-line 无 status（既有分支）', 
     expect(codeLines()).toHaveLength(2);
   });
 
-  it('isError → 错误提示在场且两区均不渲；trace-line 恒无 data-status（对照）', () => {
+  it('isError → 错误提示在场且 diff 行不渲；trace-line 恒无 data-status（对照）', () => {
     renderToolCard('edit', {
       state: 'output-available',
       input: { path: 'src/a.ts', old_string: '旧', new_string: '新' },
@@ -1671,7 +1715,7 @@ describe('ConfigProposeCard：五态判据（进行中 / 失败 / 可应用 / �
     const lines = Array.from(
       screen.getByTestId('config-propose-diff').querySelectorAll('[data-slot="code-block-line"]'),
     ).map((line) => line.textContent);
-    // changed 拆 removed + added 两行（与 EditCard 双段形态同源）
+    // changed 拆 removed + added 两行（沿用 EditCard 逐行差异形态）
     expect(lines).toEqual(['+ newKey', '- context', '- schema', '+ schema']);
     expect(screen.getByTestId<HTMLButtonElement>('config-propose-apply').disabled).toBe(false);
   });

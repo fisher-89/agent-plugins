@@ -9,7 +9,18 @@ import {
   type QuestionnaireItemDefinition,
 } from '@shadcn/react/questionnaire';
 import { FileEditIcon, FileIcon, MessageCircleQuestionIcon, TerminalIcon } from 'lucide-react';
-import { type ComponentType, useEffect, useRef, useState } from 'react';
+import {
+  type ComponentType,
+  type ReactNode,
+  Children,
+  Fragment,
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -45,6 +56,7 @@ import {
   TraceTitle,
 } from '@/components/ui/trace';
 import type { AgentToolOutput } from '@/lib/agent-adapter';
+import { type DiffRow, diffRows } from '@/lib/diff';
 import { ipc } from '@/lib/ipc';
 import { asRecord, numberOf, textOf } from '@/lib/parse';
 
@@ -472,16 +484,120 @@ function WriteCard({
   );
 }
 
+/** 纯文本切行（去尾换行、空串零行，与 diff 行序列同口径） */
+function plainLines(text: string): string[] {
+  if (text === '') return [];
+  const body = text.endsWith('\n') ? text.slice(0, -1) : text;
+  return body.split('\n');
+}
+
+interface TextInterval {
+  start: number;
+  end: number;
+}
+
+function textOfNode(node: ReactNode): string {
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return Children.toArray(node).map(textOfNode).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return textOfNode(node.props.children);
+  }
+  return '';
+}
+
+function wrapText(
+  text: string,
+  baseOffset: number,
+  intervals: readonly TextInterval[],
+  highlightClass: string,
+): ReactNode {
+  const pieces: ReactNode[] = [];
+  let cursor = 0;
+  for (const interval of intervals) {
+    const start = Math.max(interval.start - baseOffset, 0);
+    const end = Math.min(interval.end - baseOffset, text.length);
+    if (end <= cursor || start >= text.length || start >= end) continue;
+    if (start > cursor) pieces.push(text.slice(cursor, start));
+    pieces.push(
+      <span key={`hl-${start}`} className={highlightClass}>
+        {text.slice(start, end)}
+      </span>,
+    );
+    cursor = end;
+  }
+  if (pieces.length === 0) return text;
+  if (cursor < text.length) pieces.push(text.slice(cursor));
+  return pieces;
+}
+
+function splitNode(
+  node: ReactNode,
+  offset: { value: number },
+  intervals: readonly TextInterval[],
+  highlightClass: string,
+): ReactNode {
+  if (typeof node === 'string' || typeof node === 'number') {
+    const text = String(node);
+    const base = offset.value;
+    offset.value += text.length;
+    return wrapText(text, base, intervals, highlightClass);
+  }
+  if (Array.isArray(node)) {
+    return Children.toArray(node).map((child, index) => (
+      <Fragment key={index}>{splitNode(child, offset, intervals, highlightClass)}</Fragment>
+    ));
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    const children = node.props.children;
+    if (children === undefined) return node;
+    return cloneElement(node, undefined, splitNode(children, offset, intervals, highlightClass));
+  }
+  return node;
+}
+
+function renderSegments(segments: DiffRow['segments'], highlightClass: string): ReactNode {
+  return segments.map((segment, index) =>
+    segment.changed ? (
+      <span key={index} className={highlightClass}>
+        {segment.text}
+      </span>
+    ) : (
+      segment.text
+    ),
+  );
+}
+
+/** 高亮行内按词级差异段套行内底色；高亮节点与差异段文本不一致时退回纯段渲染 */
+function highlightSegments(
+  lineNode: ReactNode,
+  segments: DiffRow['segments'],
+  highlightClass: string,
+): ReactNode {
+  const intervals: TextInterval[] = [];
+  let offset = 0;
+  for (const segment of segments) {
+    const start = offset;
+    offset += segment.text.length;
+    if (segment.changed && offset > start) intervals.push({ start, end: offset });
+  }
+  if (intervals.length === 0) return lineNode ?? renderSegments(segments, highlightClass);
+  const plain = segments.map((segment) => segment.text).join('');
+  if (textOfNode(lineNode) !== plain) return renderSegments(segments, highlightClass);
+  return splitNode(lineNode, { value: 0 }, intervals, highlightClass);
+}
+
 function EditCard({ toolCallId, input, output }: AgentToolCardProps): React.JSX.Element {
   const record = asRecord(input);
   const path = textOf(record.path);
   const language = languageOf(path);
   const oldContent = textOf(record.old_string) ?? '';
-  const oldHighlighted = useHighlightedCode(oldContent, language ?? '');
-  const oldLines = language === null ? oldContent.split(/\n/) : oldHighlighted;
   const newContent = textOf(record.new_string) ?? '';
+  const oldHighlighted = useHighlightedCode(oldContent, language ?? '');
   const newHighlighted = useHighlightedCode(newContent, language ?? '');
-  const newLines = language === null ? newContent.split(/\n/) : newHighlighted;
+  const oldLines = language === null ? plainLines(oldContent) : oldHighlighted;
+  const newLines = language === null ? plainLines(newContent) : newHighlighted;
+  const rows = useMemo(() => diffRows(oldContent, newContent), [oldContent, newContent]);
   return (
     <TraceCollapsible
       {...cardAttrs(toolCallId)}
@@ -502,19 +618,22 @@ function EditCard({ toolCallId, input, output }: AgentToolCardProps): React.JSX.
         ) : (
           <CodeBlock>
             <CodeBlockHeader>{path}</CodeBlockHeader>
-            <CodeBlockContent className="max-h-40">
-              {oldLines.map((line, index) => (
-                <CodeBlockLine key={`removed-${index}`} variant="removed">
-                  {line}
-                </CodeBlockLine>
-              ))}
-            </CodeBlockContent>
-            <CodeBlockContent className="max-h-40">
-              {newLines.map((line, index) => (
-                <CodeBlockLine key={`added-${index}`} variant="added">
-                  {line}
-                </CodeBlockLine>
-              ))}
+            <CodeBlockContent className="max-h-60">
+              {rows.length === 0 ? (
+                <CodeBlockLine />
+              ) : (
+                rows.map((row, index) => (
+                  <CodeBlockLine key={index} variant={row.kind === 'same' ? 'default' : row.kind}>
+                    {highlightSegments(
+                      row.kind === 'added' ? newLines[row.lineIndex] : oldLines[row.lineIndex],
+                      row.segments,
+                      row.kind === 'removed'
+                        ? 'rounded-sm bg-destructive/30'
+                        : 'rounded-sm bg-pass/30',
+                    )}
+                  </CodeBlockLine>
+                ))
+              )}
             </CodeBlockContent>
           </CodeBlock>
         )}
@@ -562,7 +681,7 @@ function parseConfigPropose(output: AgentToolOutput | null): ConfigProposePayloa
   };
 }
 
-/** 差异行（`changed` 拆 removed + added 两行，与 `EditCard` 的双段形态同源） */
+/** 差异行（`changed` 拆 removed + added 两行，沿用 EditCard 的逐行差异形态） */
 function configDiffLines(changes: readonly ConfigProposeChange[]): Array<{
   key: string;
   variant: 'added' | 'removed';
