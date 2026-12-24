@@ -170,7 +170,7 @@
     "decision_prompt": {
       "x-function": {
         "owner": "prompt",
-        "description": "决策 prompt 的有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail checklist + 覆盖率归因 + 契约资产缺失归因 + 写权分工对照 + 白名单 + 候选 eval report）与两动作封闭集说明；不读输入之外的事实、不解析任何产物。",
+        "description": "决策 prompt 的有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail checklist + 覆盖率归因 + 契约资产缺失归因 + 变更清单遗漏归因 + 写权分工对照 + 白名单 + 候选 eval report）与两动作封闭集说明；不读输入之外的事实、不解析任何产物。",
         "params": [
           {
             "name": "input",

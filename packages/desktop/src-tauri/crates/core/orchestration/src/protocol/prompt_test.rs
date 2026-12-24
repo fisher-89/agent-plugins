@@ -1846,7 +1846,7 @@ fn decision_prompt零tera源码自证() {
         "MUST NOT 引入 Tera / 外部模板（动态面只有 `format!` 插值）"
     );
     assert!(
-        source.contains("fn coverage_attribution_section("),
+        source.contains("fn phase_attribution_section("),
         "归因段经单点函数产出（零第二份文案）"
     );
     assert_eq!(
@@ -2110,4 +2110,42 @@ fn decision_prompt六项清单单源锚() {
         !source.contains(STALE_REGISTRATION_LIST),
         "`prompt.rs` 内旧五项清单串零命中"
     );
+}
+
+// ---------------------------------------------------------------------------
+// code-review 的「变更清单遗漏」归因段（C6 / C8 复议的唯一合法出路）
+// ---------------------------------------------------------------------------
+
+/// 归因段仅 code-review 注入：本相位恰一处且在失败清单之后、白名单之前；其它相位零该段。
+#[test]
+fn decision_prompt清单遗漏归因段仅code_review注入() {
+    const SECTION: &str = "## 变更清单遗漏的归因";
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "code-review".to_owned(),
+        ..base_input()
+    });
+    assert_eq!(
+        block_count(&prompt, SECTION),
+        1,
+        "code-review 恰一处：{prompt}"
+    );
+    let checklist_at = prompt.find("## 失败清单").expect("失败清单段在案");
+    let section_at = prompt.find(SECTION).expect("清单遗漏归因段在案");
+    let allowed_at = prompt.find("## 可回溯白名单").expect("白名单段在案");
+    assert!(
+        checklist_at < section_at && section_at < allowed_at,
+        "段序：失败清单 → 清单遗漏归因 → 白名单"
+    );
+
+    for phase in ["proposal", "dev-design", "implement", "test-execution", ""] {
+        let other = decision_prompt(&DecisionInput {
+            phase: phase.to_owned(),
+            ..base_input()
+        });
+        assert_eq!(
+            block_count(&other, SECTION),
+            0,
+            "phase {phase:?} 零清单遗漏归因段：{other}"
+        );
+    }
 }

@@ -119,9 +119,10 @@
   3. **生成物**——`archi_contract(action = "generate")` 刷新生成物，MUST NOT 手改生成物；零产出是正常形态。
   4. **MUST NOT 改拓扑**——缺元素 / 缺边 / `kind` 错不是本相位可修的东西：停下并说明，由用户裁决 `backtrack` 回 proposal（或改用架构页会话）；MUST NOT 在本相位「顺手补个元素 / 连条边」。
   5. **自查**——`archi_check` 与 `archi_detail` 双查（`archi_check` 带 `elements` 范围缩小）；`code-analyze` 另加**执行前提**（见下条）。
+- **`dev-design-planner` 的术语 / 文案影响面普查与变更清单对齐**（**仅 dev-design**——requirement 工作流会改源码；`code-analyze` 是 test-only 的逆向测绘，只登记被测文件清单，不改源码，不适用本条）：变更改变术语、文案口径、协议形态、文件名指代或删除 / 退役符号时，定稿前在 `### 涉及模块` 覆盖范围内 grep 旧术语 / 旧文件名 / 旧符号，把所有需要随动的文件（含只改注释或仅文案级的文件）**显式逐条**列入变更清单，MUST NOT 以范围概括代替登记；旧引用落在 `### 禁止修改模块` 内时写进待决问题。变更清单须与 `tasks.md` 对齐，并对齐 `test-design.md`（若已存在）的既有表述，避免「design 已登记、其它文稿仍写零文件改动」的陈旧口径。
 - **`code-analyze-planner` 的执行前提**：该相位是 test-only 的契约作者，但**只做逆测绘与契约维护，不改实现**。故 SHALL 明写前提——「待分析模块的实现已就位（`path` 下有源文件、能通过既有测试）」；**前提不成立即停**：按缺陷类型 `backtrack` 或 `stop` 告知用户，MUST NOT 在前提不成立时扩大写权去补实现。门禁的 P3 家族（声明有、实现无）在该相位报 `error` 时，指向的正是「**实现还没到位**」而非相位内缺陷——该表述 MUST NOT 被写成「本相位可以改实现」。
 - **设计顺序（跨相位）**：`proposal` 先边界与依赖（拓扑）；`dev-design` / `code-analyze` 再定接触面（接口键）、最后写理由（文档散文）。三段的先后 MUST NOT 倒置（先写理由再改接口会让文档反复重写）；单相位内部仍守「先接触面、后理由」。
-- **`test-design-planner` 的契约资产核对**：该 md SHALL 说明 `archi_detail` 返回的**接口面**是**测试面的唯一来源**——有效契约时把每个操作与每个具名类型（纯引用除外）作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块 FQN**；测试范围 SHALL 以 proposal 的 `### 涉及模块` 为上限。并 SHALL 明写七件事：① **接口定义是手写真相，MUST NOT 用 grep 源码导出的方式替代它**；② 设计期只判**契约面覆盖**这一个静态事实，**覆盖率归因 MUST NOT 写进 `test-design.md`**；③ **章节粒度**——入口已声明的模块恰一个模块级章节（MUST NOT 按源文件拆章，模块内文件不得另立文件级章节），入口未声明或明说无入口才按源文件出章节；④ **契约资产核对**——读 `design.md` 变更清单中的架构契约资产（模块文档 / 接口定义 / 模型声明）；必须先在盘，缺失时在 `## 不可测试项` 如实记录，MUST NOT 以「由桌面端检查工具承接」一类措辞转交；⑤ **契约与 `design.md` 一致性核对**——`design.md` 的公共 API / 类型新增或修改条目必须能在接口定义找到对应 op / 具名类型，否则在 `## 不可测试项` 点名登记（评估 T14 判 fail）；接口定义留白时 `design.md` 明写留白与原因，用例条件取 `design.md` 与 spec；⑥ **`## 间接覆盖`**——内部文件不生成直接用例，登记到映射表；⑦ **测试文件清单唯一表达**——章节标题右侧就是测试文件清单，修改既有测试文件也必须出现在章节右侧，MUST NOT 另立 `## 测试文件` 表。该 md MUST NOT 复述 `$defs` / `x-function` / `$ref` 等接口字段名。
+- **`test-design-planner` 的契约资产核对**：该 md SHALL 说明 `archi_detail` 返回的**接口面**是**测试面的唯一来源**——有效契约时把每个操作与每个具名类型（纯引用除外）作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块 FQN**；测试范围 SHALL 以 proposal 的 `### 涉及模块` 为上限。并 SHALL 明写八件事：① **接口定义是手写真相，MUST NOT 用 grep 源码导出的方式替代它**；② 设计期只判**契约面覆盖**这一个静态事实，**覆盖率归因 MUST NOT 写进 `test-design.md`**；③ **章节粒度**——入口已声明的模块恰一个模块级章节（MUST NOT 按源文件拆章，模块内文件不得另立文件级章节），入口未声明或明说无入口才按源文件出章节；④ **契约资产核对**——读 `design.md` 变更清单中的架构契约资产（模块文档 / 接口定义 / 模型声明）；必须先在盘，缺失时在 `## 不可测试项` 如实记录，MUST NOT 以「由桌面端检查工具承接」一类措辞转交；⑤ **契约与 `design.md` 一致性核对**——`design.md` 的公共 API / 类型新增或修改条目必须能在接口定义找到对应 op / 具名类型，否则在 `## 不可测试项` 点名登记（评估 T14 判 fail）；接口定义留白时 `design.md` 明写留白与原因，用例条件取 `design.md` 与 spec；⑥ **`## 间接覆盖`**——内部文件不生成直接用例，登记到映射表；⑦ **测试文件清单唯一表达**——章节标题右侧就是测试文件清单，修改既有测试文件也必须出现在章节右侧，MUST NOT 另立 `## 测试文件` 表；⑧ **现行 `design.md` 为准**——`design.md` 变更清单是当前权威，`test-design.md` 既有表述（如某模块「零文件改动」）与现行 `design.md` 矛盾时以 `design.md` 为准并同批改写，MUST NOT 沿用陈旧口径。该 md MUST NOT 复述 `$defs` / `x-function` / `$ref` 等接口字段名。
 - **清单 ID 序的消费面**：`test-design-evaluator` 的 Check List 由 T1–T11 扩为 T1–T14，而 `finish_step` evaluator 形态的 `id.enum` SHALL 仍由 `checklist_entries(prompt)` 派生（单源，见 `desktop-change-orchestration`「checklist 项标题的搬运与权威校验」）——故测试面中硬编码清单 ID 序的既有守卫 SHALL **同批随动**为 `T1`…`T14`；**断言语义 MUST NOT 改变**（仍逐值且有序；用例名、八相位结构、其余七个相位的期望序、语料份数断言与同用例的 `id.enum` 对拍段逐字不变）。MUST NOT 为清单在 orchestration 或测试面另立副本。
 - **test-gen 清单 ID 序**：`test-gen-evaluator` 的 Check List 由 G1–G8 扩为 G1–G9；`phase_table_test.rs` 的项数与 ID 序守卫与 `finish_test.rs` 的期望 ID 序 SHALL 同批随动为 `G1`…`G9`，断言语义与其余相位不变。
 - **`test-design-evaluator` 的 T11**：T11「架构契约资产已落盘」的对象 SHALL 为 `design.md` 变更清单中的架构契约资产（模块文档 / 接口定义 / 架构模型声明）；「由桌面端检查工具承接」不构成落地证据。T1–T10 既有判据逐字保留。
@@ -179,6 +180,11 @@
 
 - **WHEN** 读取 `code-review-evaluator.md`
 - **THEN** 工具行含 `archi_detail` 与 `archi_resolve`（且**零 `archi_check`**：C1–C11 无一引用生成物差异）；Check List 含 C11，其判断依据只锚「契约声明的行为在代码中是否落实」，并写明三条边界（名字存在性归机器门禁 / 无契约面按 `archi_detail` 的接口面判读记 pass 并注明 / 覆盖面只到本次变更涉及的模块）；零「与 C3 的分工」类元规则、零接口判据字段名复述、零落账与路由指令
+
+#### Scenario: code-review C6 限定在修改范围
+
+- **WHEN** 读取 `code-review-evaluator.md` 的 C6 行
+- **THEN** C6 判据写明「检查修改范围的命名、注释、结构是否与既有模式一致」（可读性判据收在修改范围内，不做全仓风格巡检）；Process 不复述该边界（单点在 C6 行）
 
 #### Scenario: 静态脚本外置声明（实现 / 测试相位）
 
@@ -267,7 +273,7 @@
 - `dev-design-planner` SHALL 保留「新增文件 / 修改文件」子表、`code-analyze-planner` SHALL 保留「被测文件」子表，两者**同形**（同一组字段名与顺序；差异只在子表语义）；子表 MUST NOT 新增「测试单元」列——粒度由 `test-design` 判，`design.md` 只登记归属与意图。
 - **无归属**：不属于任何模块分组的文件 SHALL 单列 `### 无归属` 段，每条 MUST 写原因；允许两类（不在任何模块的覆盖范围内 / 落在两个元素范围重叠处——范围重叠只到 `warn`，重叠形态的模型能存在，这类文件确实可能有两解），禁止两类（模块覆盖范围之内的实现文件——应留在模块分组内做补充测试；为图省事而拆出的文件）。
 - 模型已声明入口的模块 MUST 写出该入口；未声明 MUST NOT 编造（含「按语言约定推定默认入口」一类补法）——未声明的后果（测试降级为文件级）交由「测试单元粒度与测试文件落点由契约面与入口共同决定」承接。
-- 判据：`dev-design-evaluator` 的 D10 与 `code-analyze-evaluator` 的 CA2 SHALL 各增补四条归属判据——① 每个变更文件恰在一个模块分组或无归属；② 分组与归属读数一致（MUST NOT 把覆盖内的文件塞进无归属，也 MUST NOT 把覆盖外的文件挂进模块）；③ 无归属逐条写原因；④ 模型已声明入口的模块必须写出该字段。两条另 SHALL 含契约一致性判据：本次修改意图为行为变化的模块，`design.md` 的公共 API / 类型新增或修改条目必须与接口定义一致（同名 / 同签名 / 同类型）；接口定义留白时 `design.md` 必须明写留白与原因。两条的变更清单覆盖判据 SHALL 覆盖 proposal `### 涉及模块` 与 AC，契约资产入清单，禁止修改模块翻译文件记录在 `### 禁止修改文件` 且不入清单。两份 evaluator 的既有判据（D1–D9 / CA1、CA3–CA9）逐字保留。
+- 判据：`dev-design-evaluator` 的 D10 与 `code-analyze-evaluator` 的 CA2 SHALL 各增补四条归属判据——① 每个变更文件恰在一个模块分组或无归属；② 分组与归属读数一致（MUST NOT 把覆盖内的文件塞进无归属，也 MUST NOT 把覆盖外的文件挂进模块）；③ 无归属逐条写原因；④ 模型已声明入口的模块必须写出该字段。两条另 SHALL 含契约一致性判据：本次修改意图为行为变化的模块，`design.md` 的公共 API / 类型新增或修改条目必须与接口定义一致（同名 / 同签名 / 同类型）；接口定义留白时 `design.md` 必须明写留白与原因。两条的变更清单覆盖判据 SHALL 覆盖 proposal `### 涉及模块` 与 AC，契约资产入清单，禁止修改模块翻译文件记录在 `### 禁止修改文件` 且不入清单。`dev-design-evaluator` 的 D10 另 SHALL 含术语 / 文案影响面判据：术语 / 文案口径 / 协议形态或旧符号改名类变更，须核对变更清单是否覆盖涉及模块内旧词的随动引用（含仅注释 / 文案级的文件）；`design.md` 声明零文件改动而模块内仍有旧词引用时判清单漏登。CA2 不适用该条（`code-analyze` 是 test-only 逆向测绘，不改源码）。两份 evaluator 的既有判据（D1–D9 / CA1、CA3–CA9）逐字保留。
 
 #### Scenario: 模块分组的三要素与「无测试单元列」禁令
 
@@ -733,7 +739,7 @@ proposal 的范围形态 SHALL 只有一种——`### 涉及模块`（+ 可选 `
 | `proposal-planner.md` | 改 | 判据句删（D4）；「架构盘点（模块模式」→「架构盘点（」；无归属锚点改候选新模块（显式标为新增并给 `kind`，嵌套新增另给父元素 FQN、顶层新增无父；模型为空时全部锚点皆如此）；「模型已有元素时…MUST NOT 新建元素」限定；23 / 40 行 legacy 正文删；41–44 的「模块模式下，」前缀去掉 |
 | `proposal-evaluator.md` | 改 | R2 改「必须含 `### 涉及模块` 且不得含 `### 实现文件`」；R11 去 legacy 形态 |
 | `dev-design-planner.md` / `code-analyze-planner.md` | 改 | 22 / 24 行 legacy 分支删；49 / 61 行「无架构资产（legacy）不登记，按文件级范围执行」删 |
-| `dev-design-evaluator.md` / `code-analyze-evaluator.md` | 改 | D10 / CA2 的 legacy 分支删（「两种模式下」改单形态） |
+| `dev-design-evaluator.md` / `code-analyze-evaluator.md` | 改 | D10 / CA2 的 legacy 分支删（「两种模式下」改单形态）；仅 `dev-design-evaluator` 的 D10 另含术语 / 文案影响面判据（清单覆盖模块内旧词随动引用） |
 | `test-design-planner.md` / `test-design-evaluator.md` | 改 | 范围上限改 `### 涉及模块`；契约资产核对去 legacy 读法；T6 / T11 去 legacy |
 | `code-review-evaluator.md` | 改 | 8 / 14 / 19 行「（legacy 文件模式的范围权威）」删；C8 / C9 去 legacy 分支（权威只剩 `design.md` 变更清单 / 禁止修改文件） |
 | `implementation-generator.md` / `implementation-evaluator.md` / `test-gen-generator.md` / `test-gen-evaluator.md` / `acceptance-evaluator.md` | 零改动 | 原本零 legacy 字样（不按模式分支） |

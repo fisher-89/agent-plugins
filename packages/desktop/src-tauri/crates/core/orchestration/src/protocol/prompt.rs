@@ -58,19 +58,22 @@ pub fn evaluator_prompt(phase_prompt: &str) -> String {
     format!("{phase_prompt}{}", evaluator_protocol())
 }
 
-/// 覆盖率不足的归因框架段（**粗门控**：`phase == "test-execution"` 时恒注入——纯
-/// 测试失败也会看到它，属已接受的噪声；段本身只给判断依据、不改变可选动作集）。
+/// 相位专属的归因段（粗门控：按 `phase` 分流、互斥；未列出的相位为空）。
 ///
-/// 知识层引导，不改判定机制：① 用例设计遗漏 → `test-design`；② 文档落后于代码 →
-/// 契约写权相位（requirement 的 `dev-design` / test-only 的 `code-analyze`；`proposal`
-/// 亦可承接）；③ 模块间依赖 / 接口设计不合理 → 同一写权相位（③ 是架构越界的征兆，
-/// 不是测试债——该分支本不该出现在该模块里，测试设计因此无从派生）。③ 的止损：
-/// 动手前先对比 `proposal.md` 的变更范围，范围外 ⇒ `stop` 或先 `ask_user_question`。
-fn coverage_attribution_section(phase: &str) -> &'static str {
-    if phase != "test-execution" {
-        return "";
-    }
-    "\n\n## 覆盖率不足的归因框架\n\n\
+/// 段只给判断依据、不改变可选动作集——回溯目标仍只由 `allowed_backtrack_phases` 决定。
+/// 知识层引导，不改判定机制：
+/// - `test-execution`：覆盖率不足的三个根因（① 用例设计遗漏 → `test-design`；② 文档落后于
+///   代码 → 契约写权相位（requirement 的 `dev-design` / test-only 的 `code-analyze`；
+///   `proposal` 亦可承接）；③ 模块间依赖 / 接口设计不合理 → 同一写权相位，③ 的止损：
+///   动手前对比 `proposal.md` 变更范围，范围外 ⇒ `stop` 或先 `ask_user_question`）；
+/// - `code-analyze`：本相位即 test-only 契约写权相位，重做可补落盘（CA9）；
+/// - `test-design`：T11 / T14 责任相位是白名单内的契约写权相位，重做本相位不能补；
+/// - `code-review`：C8 / C6 指向的清单外文件是变更清单漏登，回设计相位补清单，
+///   不在 implement / code-review 相位直接改，也不放宽 C8。
+fn phase_attribution_section(phase: &str) -> &'static str {
+    match phase {
+        "test-execution" => {
+            "\n\n## 覆盖率不足的归因框架\n\n\
 **判定单位**：覆盖率与突变结论按 `test-design.md` 的模块级章节聚合，不按单文件归因——同一模块的多个文件失败 / 覆盖不足按一个模块单元决定回退；内部文件不在直接测试单元内，其覆盖缺口不单独触发回退（test-only 补测按 proposal 范围）。\n\n\
 覆盖率不达标不是「补几个测试」的债，先归因到三个根因之一：\n\n\
 ① **用例设计遗漏** —— 契约 / 文档已描述的场景、场景异常、边界没有对应用例\n\
@@ -89,14 +92,7 @@ fn coverage_attribution_section(phase: &str) -> &'static str {
 `proposal.md` 的「变更范围」：改动落在范围内 ⇒ 回溯契约写权相位；需要范围外重构 ⇒ \
 `stop`，`reason` 写清根因 / 影响面 / 建议——或先经 `ask_user_question` 征询用户。\
 MUST NOT 擅自动范围外的代码。"
-}
-
-/// 架构契约资产缺失的归因段（粗门控：`phase == "code-analyze"` / `"test-design"`
-/// 时恒注入——CA9 / T11 失败项说明契约资产未落盘；段只给判断依据、不改变可选
-/// 动作集）。code-analyze 自身是 test-only 的写权相位（重做可补落盘），
-/// test-design 没有写权（重做不能补），两段文案分述。
-fn contract_attribution_section(phase: &str) -> &'static str {
-    match phase {
+        }
         "code-analyze" => {
             "\n\n## 架构契约资产缺失的归因\n\n\
 失败清单若含「接口协议已落盘」（CA9）类条目，责任可落在本相位：\n\n\
@@ -117,6 +113,15 @@ fn contract_attribution_section(phase: &str) -> &'static str {
 - 重做 `test-design` 不能补落盘 / 不能对齐契约：该相位没有模型写权，重试同一相位只会重复同一个缺口。\n\n\
 回溯目标 MUST 从白名单内选择；白名单不含写权相位时 `stop` 并说明缺口。"
         }
+        "code-review" => {
+            "\n\n## 变更清单遗漏的归因\n\n\
+C8 / C6 指向的文件不在 `design.md` 变更清单内（或清单外随动文件被 C6 点名）时，\
+这是**变更清单漏登**，不是实现或评审相位的缺陷：\n\n\
+- ⇒ 回设计相位（`dev-design`）补登变更清单：术语 / 文案影响面普查，把所有需要随动的\
+文件（含只改注释或文案级的）逐条列入清单；\n\
+- 不在 implement / code-review 相位直接改，也不放宽 C8 的 diff ⊆ 清单判据；\n\
+- 回溯目标 MUST 从白名单内选择；白名单不含写权相位时 `stop` 并说明缺口。"
+        }
         _ => "",
     }
 }
@@ -132,11 +137,20 @@ fn write_scope_attribution_section() -> &'static str {
      工作流没有 dev-design，由 code-analyze 承接）。"
 }
 
+/// 决策 prompt 的归因段整合：按 `phase` 注入的专属归因段 + 恒注入的写权分工段。
+fn attribution_section(phase: &str) -> String {
+    format!(
+        "{}{}",
+        phase_attribution_section(phase),
+        write_scope_attribution_section()
+    )
+}
+
 /// 决策 prompt：有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail
 /// checklist + 覆盖率归因框架（仅 test-execution）+ 契约资产缺失归因（仅
-/// code-analyze / test-design）+ 写权分工对照（恒在）+ 白名单 + 候选 eval report）+
-/// 两动作封闭集说明（形状由工具 schema 给出）+ 一句 ask 工具指路。输出协议同
-/// evaluator——调 `finish_step` 收口。
+/// code-analyze / test-design）+ 变更清单遗漏归因（仅 code-review）+ 写权分工对照
+/// （恒在）+ 白名单 + 候选 eval report）+ 两动作封闭集说明（形状由工具 schema
+/// 给出）+ 一句 ask 工具指路。输出协议同 evaluator——调 `finish_step` 收口。
 pub fn decision_prompt(input: &DecisionInput) -> String {
     let fail_items = input
         .fail_checklist
@@ -188,12 +202,7 @@ pub fn decision_prompt(input: &DecisionInput) -> String {
     // 变更目录是**一行**（不是段）：紧随开头句，使「窗口段仍是段序最前」的既有断言
     // 零改动。只补路径、不预抽内容——读不读、读哪一段归决策 agent
     let change_dir = format!("openspec/changes/{}/", input.change);
-    let attribution = format!(
-        "{}{}{}",
-        coverage_attribution_section(&input.phase),
-        contract_attribution_section(&input.phase),
-        write_scope_attribution_section()
-    );
+    let attribution = attribution_section(&input.phase);
     format!(
         "相位「{phase}」第 {attempt} 次 attempt 评估失败，需要你做出路由决策。\n\
 变更目录：`{change_dir}`（提案与变更范围见其 `proposal.md`）。{window_section}\n\n\

@@ -263,6 +263,10 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 
 决策 prompt SHALL 另增「架构契约资产缺失的归因」段，注入口径同样为**粗门控**：`input.phase ∈ {"code-analyze", "test-design"}` 时恒注入，两相位文案分述。code-analyze 段 SHALL 说明本相位是 test-only 的契约写权相位（回溯本相位重做即可补落盘；白名单含 proposal 时也可回溯 proposal；其它非写权相位不能补）；test-design 段 SHALL 说明 T11 / T14 类失败的责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`——测试向工作流没有 `dev-design`，由 `code-analyze` 承接）：T11 重做 `test-design` 不能补落盘（该相位没有模型写权）；T14 由同一契约写权相位对齐 `design.md` 与接口定义（同名 / 同签名 / 同类型），或由设计决定在 `design.md` 明写「接口面留白 / 无可用契约」及原因。两段均 SHALL 要求回溯目标从白名单内选择，白名单不含写权相位时 `stop` 并说明缺口；段位置 SHALL 与覆盖率归因段同位（失败清单之后、可回溯白名单之前）；其它相位的决策 prompt MUST NOT 含该段。
 
+决策 prompt 的「写权分工（缺陷类型 → 回哪个相位）」段（与 `phase` 无关、恒注入）SHALL 保持两行静态对照（拓扑类 ⇒ 回 proposal 补拓扑声明；登记类 ⇒ 回 dev-design / code-analyze），MUST NOT 掺入相位专属语境。
+
+决策 prompt SHALL 另增「变更清单遗漏的归因」段，注入口径为**粗门控**：`input.phase == "code-review"` 时恒注入。段 SHALL 说明 C8 / C6 指向的文件不在 `design.md` 变更清单内（或清单外随动文件被 C6 点名）时是**变更清单漏登**，不是实现或评审相位的缺陷 ⇒ 回设计相位（`dev-design`）补登清单（术语 / 文案影响面普查，含仅注释 / 文案级文件），不在 implement / code-review 相位直接改，也不放宽 C8 的 diff ⊆ 清单判据；回溯目标 MUST 从白名单内选择，白名单不含写权相位时 `stop` 并说明缺口。该段 SHALL 为静态措辞、零入参，不新增 `DecisionInput` 字段、不扩白名单集合、不读候选报告或失败清单内容；段位置 SHALL 与覆盖率归因段同位（失败清单之后、可回溯白名单之前）；其它相位的决策 prompt MUST NOT 含该段。
+
 决策决议的兑现 SHALL 依赖「每个 fail 条目只触发一次决策」语义：决策会话挂账（decision_session_id）后的同一条目 MUST NOT 重复触发决策分叉（该条目已进入过决策，不再重复分叉）。唯一合法重入路径 SHALL 为决策 backtrack——写面改写最新条目 `backtrack_to` → 下一轮 `phase_next` 的回溯分支先手接管路由（走不到两道分叉判断）→ 目标相位真执行 → 新落账 fail 条目无决策标记，触发点对新条目照常生效。MUST NOT 以「放行同相位重跑」作为兑现面：删掉该幂等闸后，fail 过的相位在重做 pass 后仍会因最新 fail 条目再次分叉、相位永不执行，直烧到 `MAX_ROUNDS=20` 硬失败。
 
 写面 `backtrack` SHALL 对 `backtrack_to` 做白名单二次校验（工具侧兜底）：越权目标 SHALL 被拒绝且不落任何越权回跳账（状态库零变更）。决策收口后 walker SHALL 仍执行 `ensure_backtrack_allowed`（自包含校验无法覆盖的运行时门：白名单随 `phase_next` 动态下发）：通过则返回动作；越权 SHALL **一次即** `Terminal::failed`（文案携 `allowed` 列表；自环文案提示零 agent 步相位不支持重做）——动作裁决 SHALL 写 decision 节点 detail（见「驳回与动作裁决经节点 detail 可见」），MUST NOT 另立 gate 节点。
@@ -337,6 +341,11 @@ Evaluator 会话 SHALL 以 `finish_step` 工具收口（协议定义见 desktop-
 
 - **WHEN** 分别以 `phase = "code-analyze"` / `phase = "test-design"` 与 `phase = "test-execution"` / `phase = "implement"` 组装决策 prompt
 - **THEN** 前两者各含「架构契约资产缺失的归因」段（各恰一处）：code-analyze 段指出本相位即 test-only 写权相位（重做可补落盘，白名单含 proposal 时也可回溯 proposal）；test-design 段指出 T11 / T14 的责任相位是白名单内的契约写权相位（`proposal` / `dev-design` / `code-analyze`；测试向工作流没有 `dev-design`，由 `code-analyze` 承接），T11 重做 test-design 不能补落盘，T14 由同一写权相位对齐两侧；后两者零该段、零残留标题；该段与覆盖率归因段同位（失败清单之后、可回溯白名单之前）
+
+#### Scenario: 变更清单遗漏归因段仅 code-review 注入
+
+- **WHEN** 分别以 `phase = "code-review"` 与其它相位（`proposal` / `dev-design` / `implement` / `test-execution` / `test-design` / `code-analyze` / 空串等）组装决策 prompt
+- **THEN** 前者含「变更清单遗漏的归因」段恰一处：C8 / C6 指向的文件不在 `design.md` 变更清单内（或清单外随动文件被 C6 点名）⇒ 回设计相位（`dev-design`）补登清单（术语 / 文案影响面普查，含仅注释 / 文案级文件），不在 implement / code-review 相位直接改，也不放宽 C8 的 diff ⊆ 清单判据，回溯目标 MUST 从白名单内选择；段位置在失败清单之后、可回溯白名单之前；后者零该段、零残留标题、归因关键词零泄漏；恒注入的「写权分工」段仍只含两行静态对照（拓扑类 / 登记类），不掺入相位专属语境
 
 #### Scenario: 变更目录渲染为目录名而非 id
 
