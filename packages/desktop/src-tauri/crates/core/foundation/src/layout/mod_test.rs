@@ -1396,234 +1396,48 @@ fn 根与change名边界零panic() {
 }
 
 // ===========================================================================
-// 契约索引路径派生（`module-entry-docs-semantics` / AC-5）
+// `graph/` 整族退役（`archi-model-per-element-toml` / AC-7）
 //
-// `archi_graph_dir(root) = archi_dir(root).join(GRAPH_DIR_NAME)`、
-// `archi_graph_rel_dir() = <archi_rel_dir>/graph`；全从 `archi_dir` / `archi_rel_dir`
-// 派生，零新文件名字面量、纯推导零 IO。契约资产目录不另设函数（= `archi_models_dir`）。
+// 模型声明与契约资产同住 `<archi_dir>/models`（每元素一份 toml 与 `<叶段>.md`
+// 同目录伴生）；`archi_graph_dir` / `archi_graph_model_dir` / `archi_graph_rel_dir` /
+// `archi_graph_model_rel_dir` 与段名常量 `GRAPH_DIR_NAME` / `MODEL_DIR_NAME` 全部退场：
+// 产品 `.rs` 与协议条目零命中、零改指别名。
 // ===========================================================================
 
-/// 正向：`archi_graph_dir(root) == archi_dir(root).join("graph")` 逐字相等（三种 root
-/// 形态：绝对 / 含空格与非 ASCII / 空 root）。
+/// 异常（AC-7）：`archi_graph_*` 四函数与两段名常量在产品 `.rs`（`*_test.rs` 除）
+/// 与 `layout/mod.rs` 内零命中（标识符运行时拼出，断言自身不命中）。
 #[test]
-fn archi_graph_dir与archi_dir同源三形态() {
-    use super::{archi_dir, archi_graph_dir};
-
-    for root in [
-        Path::new("/tmp/x"),
-        Path::new("/ws 含 空格/中文根"),
-        Path::new(""),
-    ] {
-        let graph_dir = archi_graph_dir(root);
-        assert_eq!(
-            graph_dir,
-            archi_dir(root).join("graph"),
-            "root = {root:?}: 派生值逐字相等"
-        );
-        assert_eq!(
-            graph_dir.file_name().and_then(|name| name.to_str()),
-            Some("graph"),
-            "尾段恒为 graph（root = {root:?}）"
-        );
-        assert_ne!(graph_dir, archi_dir(root), "索引目录 MUST 比架构域根多一段");
-    }
-}
-
-/// 边界：纯推导零 IO——`root` 指向不存在路径 / 空 Path / 相对路径 / 含 `..` 段 → 正常
-/// 返回、不 panic、不做词法归一、不创建目录。
-#[test]
-fn archi_graph_dir纯推导零io() {
-    use super::archi_graph_dir;
-
-    let before = std::env::temp_dir();
-    for root in [
-        Path::new("/definitely/does/not/exist"),
-        Path::new(""),
-        Path::new("relative/a/b"),
-        Path::new("a/../b"),
-        Path::new("/ws/"),
-    ] {
-        let path = archi_graph_dir(root);
-        assert!(!path.as_os_str().is_empty(), "root = {root:?} 时路径可判");
-        assert!(
-            !path.exists(),
-            "不存在 root 下不创建目录（纯推导零 IO）：{path:?}"
-        );
-    }
-    let after = std::env::temp_dir();
-    assert_eq!(before, after, "调用前后临时目录根零变化");
-}
-
-/// 边界：互不遮蔽——`graph` 与 `models` / `config.json` 平行，两两不相等且互不为前缀
-/// （索引与契约目录分家后仍同层不嵌套）。
-#[test]
-fn archi_graph_dir互不遮蔽() {
-    use super::{archi_config_path, archi_graph_dir, archi_models_dir};
-
-    let root = Path::new("/ws");
-    let graph = archi_graph_dir(root);
-    let others = [
-        ("models", archi_models_dir(root)),
-        ("config", archi_config_path(root)),
+fn archi_graph_族全包零命中() {
+    let retired = [
+        format!("archi_{}", "graph_dir"),
+        format!("archi_{}", "graph_model_dir"),
+        format!("archi_{}", "graph_rel_dir"),
+        format!("archi_{}", "graph_model_rel_dir"),
+        format!("{}_", "GRAPH_DIR_NAME"),
+        format!("{}_", "MODEL_DIR_NAME"),
     ];
-    for (label, other) in &others {
-        assert_ne!(&graph, other, "graph 与 {label} 不相等");
-        assert!(
-            !other.starts_with(&graph) && !graph.starts_with(other),
-            "graph 与 {label} 互不为前缀（{graph:?} / {other:?}）"
-        );
-    }
-}
 
-/// 正向：模型声明目录 `graph/model` 派生自索引目录——以 `archi_graph_dir` 为前缀、
-/// 不与索引目录相等、也不在契约目录 `models/` 之下（模型声明与契约资产按目录分家）。
-#[test]
-fn archi_graph_model_dir派生与分家() {
-    use super::{archi_graph_dir, archi_graph_model_dir, archi_models_dir};
-
-    let root = Path::new("/ws");
-    let model = archi_graph_model_dir(root);
-    assert_eq!(model, archi_graph_dir(root).join("model"), "派生逐字");
-    assert!(
-        model.starts_with(archi_graph_dir(root)),
-        "模型声明目录在索引目录之下"
-    );
-    assert_ne!(model, archi_graph_dir(root), "与索引目录本身不相等");
-    assert!(
-        !model.starts_with(archi_models_dir(root)),
-        "契约目录之下没有模型声明（按目录分家）"
-    );
-}
-
-/// 正向：`archi_graph_model_rel_dir()` 返回 `.dev-team/architecture/graph/model`
-/// 形态——`/` 分隔、零前导 `./`、零尾 `/`，且 `== format!("{}/model", archi_graph_rel_dir())`。
-#[test]
-fn archi_graph_model_rel_dir形态() {
-    use super::{archi_graph_model_rel_dir, archi_graph_rel_dir};
-
-    let relative = archi_graph_model_rel_dir();
-    assert_eq!(
-        relative,
-        format!("{}/model", archi_graph_rel_dir()),
-        "派生值逐字相等"
-    );
-    assert!(
-        relative.starts_with(&archi_graph_rel_dir()),
-        "以 archi_graph_rel_dir() 为前缀"
-    );
-    assert!(!relative.contains('\\'), "`/` 分隔（零反斜杠）：{relative}");
-    assert!(!relative.starts_with("./"), "零前导 `./`：{relative}");
-    assert!(!relative.starts_with('/'), "零前导 `/`：{relative}");
-    assert!(!relative.ends_with('/'), "零尾 `/`：{relative}");
-    assert!(relative.ends_with("/model"), "尾段恰为 model：{relative}");
-    assert!(!relative.contains("//"), "零连续 `//`：{relative}");
-    assert!(
-        !relative.split('/').any(str::is_empty),
-        "零空段（无空字符串路径段）：{relative}"
-    );
-}
-
-/// 正向：`archi_graph_rel_dir()` 返回 `.dev-team/architecture/graph` 形态——`/` 分隔、
-/// 零前导 `./`、零尾 `/`，且 `== format!("{}/graph", archi_rel_dir())`。
-#[test]
-fn archi_graph_rel_dir形态() {
-    use super::{archi_graph_rel_dir, archi_rel_dir};
-
-    let relative = archi_graph_rel_dir();
-    let base = archi_rel_dir();
-    assert_eq!(relative, format!("{base}/graph"), "派生值逐字相等");
-    assert!(relative.starts_with(&base), "以 archi_rel_dir() 为前缀");
-    assert!(!relative.contains('\\'), "`/` 分隔（零反斜杠）：{relative}");
-    assert!(!relative.starts_with("./"), "零前导 `./`：{relative}");
-    assert!(!relative.ends_with('/'), "零尾 `/`：{relative}");
-    assert!(relative.ends_with("/graph"), "尾段恰为 graph：{relative}");
-    assert!(
-        !relative.starts_with('/'),
-        "零前导 `/`（repo 相对）：{relative}"
-    );
-    assert!(!relative.contains("//"), "零连续 `//`：{relative}");
-    assert!(
-        !relative.split('/').any(str::is_empty),
-        "零空段（无空字符串路径段）：{relative}"
-    );
-}
-
-/// 边界：相对族前缀一致——三者共享 `archi_rel_dir()` 前缀且互不相等（改基常量时同源
-/// 随动，以「共同前缀长度相等」表达）。
-#[test]
-fn archi_graph_rel_dir相对族前缀一致() {
-    use super::{archi_graph_rel_dir, archi_models_rel_dir, archi_rel_dir};
-
-    let base = archi_rel_dir();
-    let values = [
-        ("graph", archi_graph_rel_dir()),
-        ("models", archi_models_rel_dir()),
-    ];
-    for (label, value) in &values {
-        assert!(
-            value.starts_with(&base),
-            "{label} 以 archi_rel_dir() 为前缀（实得 {value}）"
-        );
-        let suffix = &value[base.len()..];
-        assert!(
-            suffix.starts_with('/') && !suffix[1..].contains('/'),
-            "{label} 的尾段是单段子目录（同源随动，实得 {suffix}）"
-        );
-    }
-    for (index, (left_label, left)) in values.iter().enumerate() {
-        for (right_label, right) in &values[index + 1..] {
-            assert_ne!(left, right, "{left_label} 与 {right_label} 不相等");
-        }
-    }
-}
-
-/// 边界（AC-5 前置）：来源文件内 `"graph"` 字面量只出现在 `GRAPH_DIR_NAME` 定义一处
-/// （函数体零行内拼段）；退役的 `api` 段字面量零命中。
-#[test]
-fn graph_dir_name零字面量纪律() {
     let source = include_str!("mod.rs");
-    assert_eq!(
-        source.matches("\"graph\"").count(),
-        1,
-        "`\"graph\"` 字面量恰一处（常量定义）"
-    );
-    assert!(
-        source.contains("const GRAPH_DIR_NAME: &str = \"graph\";"),
-        "常量定义在案"
-    );
-    assert!(
-        !source.contains("API_DIR_NAME") && !source.contains("archi_api"),
-        "`api` 段族的三个符号在产品侧零残留"
-    );
-}
+    for name in &retired {
+        assert!(
+            !source.contains(name.as_str()),
+            "`layout/mod.rs` 内零命中：{name}"
+        );
+    }
 
-/// 边界：`"model"` 字面量只出现在 `MODEL_DIR_NAME` 定义一处；两个派生函数体各恰一次
-/// 委托（`join(MODEL_DIR_NAME)` / `format!`），零额外分支。
-#[test]
-fn model_dir_name零字面量纪律() {
-    let source = include_str!("mod.rs");
-    assert_eq!(
-        source.matches("\"model\"").count(),
-        1,
-        "`\"model\"` 字面量恰一处（常量定义）"
-    );
-    assert!(
-        source.contains("const MODEL_DIR_NAME: &str = \"model\";"),
-        "常量定义在案"
-    );
-
-    let dir_body = function_body(source, "pub fn archi_graph_model_dir(");
-    assert_eq!(
-        dir_body.matches("join(MODEL_DIR_NAME)").count(),
-        1,
-        "`archi_graph_model_dir` 体恰一次 `join(MODEL_DIR_NAME)`：{dir_body}"
-    );
-    let rel_body = function_body(source, "pub fn archi_graph_model_rel_dir(");
-    assert_eq!(
-        rel_body.matches("format!").count(),
-        1,
-        "`archi_graph_model_rel_dir` 体恰一次 `format!`：{rel_body}"
-    );
+    let mut src_tauri = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for _ in 0..3 {
+        src_tauri.pop();
+    }
+    for name in &retired {
+        let mut hits: Vec<PathBuf> = Vec::new();
+        scan_for_symbol(&src_tauri.join("crates"), name.as_str(), &mut hits);
+        scan_for_symbol(&src_tauri.join("src"), name.as_str(), &mut hits);
+        assert!(
+            hits.is_empty(),
+            "全包产品 `.rs` 内零 `{name}`：{hits:?}"
+        );
+    }
 }
 
 /// 边界：既有族零变化——`archi_dir` / `archi_models_dir` / `archi_config_path` /
@@ -1676,90 +1490,6 @@ fn 既有族零变化() {
     );
 }
 
-/// 边界（AC-5）：四条机械计数对拍——常量零外溢、`"graph"` 字面量单点、两个派生函数的
-/// 签名行恰两处。判据面（`grep -c`）与 AC-5 原文同源，不另立计数口径。
-#[test]
-fn ac5四条机械计数对拍() {
-    // ① 常量消费面：`GRAPH_DIR_NAME` 在 layout/mod.rs 内恰 4 处（定义 + doc 引用 + 两函数）
-    let source = include_str!("mod.rs");
-    assert_eq!(
-        source.matches("GRAPH_DIR_NAME").count(),
-        4,
-        "`GRAPH_DIR_NAME` 恰四处（常量定义 + doc 引用 + 两函数消费）"
-    );
-
-    // ② `"graph"` 字面量在产品 `.rs` 内恰 1 处（常量定义）：由本文件的
-    //    `graph_dir_name零字面量纪律` 与全包双禁令扫描共同守（此处只断言本文件那一处）
-    assert_eq!(
-        source.matches("\"graph\"").count(),
-        1,
-        "`\"graph\"` 字面量恰一处（常量定义，函数体内零行内拼段）"
-    );
-
-    // ③ 两个派生函数的签名行恰 2 处（交替模式）
-    let signatures = source
-        .lines()
-        .filter(|line| line.contains("archi_graph_dir") || line.contains("archi_graph_rel_dir"))
-        .filter(|line| line.starts_with("pub fn "))
-        .count();
-    assert_eq!(signatures, 2, "两个 `pub fn` 签名行恰两处");
-
-    // ④ 常量零外溢：只有本文件（产品侧）引用该常量
-    let manifests_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // crates/core/foundation → crates/core → crates → src-tauri
-    let mut src_tauri = manifests_root.clone();
-    for _ in 0..3 {
-        src_tauri.pop();
-    }
-    let mut referencing: Vec<PathBuf> = Vec::new();
-    scan_for_constant(&src_tauri.join("crates"), &mut referencing);
-    scan_for_constant(&src_tauri.join("src"), &mut referencing);
-    let leak: Vec<&PathBuf> = referencing
-        .iter()
-        .filter(|path| {
-            path.file_name()
-                .map(|name| name != "mod.rs")
-                .unwrap_or(true)
-        })
-        .collect();
-    assert!(
-        leak.is_empty(),
-        "常量零外溢（只有 layout/mod.rs 引用 `GRAPH_DIR_NAME`），实际外溢：{leak:?}"
-    );
-    assert_eq!(
-        referencing.len(),
-        1,
-        "产品侧引用 `GRAPH_DIR_NAME` 的文件恰 1 个（常量不外溢）：{referencing:?}"
-    );
-}
-
-/// 递归扫描产品 `.rs`（排除 `*_test.rs`）内是否出现 `GRAPH_DIR_NAME`。
-fn scan_for_constant(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            scan_for_constant(&path, out);
-            continue;
-        }
-        let Some(name) = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-        else {
-            continue;
-        };
-        if !name.ends_with(".rs") || name.ends_with("_test.rs") {
-            continue;
-        }
-        let text = fs::read_to_string(&path).unwrap_or_default();
-        if text.contains("GRAPH_DIR_NAME") {
-            out.push(path);
-        }
-    }
-}
-
 // ===========================================================================
 // 删除面与契约目录复用（`module-entry-docs-semantics` / AC-5）
 //
@@ -1767,43 +1497,6 @@ fn scan_for_constant(dir: &Path, out: &mut Vec<PathBuf>) {
 // `.rs` 内零命中；契约资产目录**不新增函数**，直接复用 `archi_models_dir` /
 // `archi_models_rel_dir`（「一个目录两个名字」禁令）。
 // ===========================================================================
-
-/// 边界：超长 root（1200 字符）不 panic，派生仍是「root + `graph` 一段」。
-#[test]
-fn archi_graph_dir超长root不panic() {
-    let long = format!("/{}", "a".repeat(1200));
-    let root = Path::new(long.as_str());
-    let graph = super::archi_graph_dir(root);
-    assert_eq!(
-        graph,
-        super::archi_dir(root).join("graph"),
-        "超长 root 仍逐字拼段"
-    );
-    assert_eq!(
-        graph.file_name().and_then(|name| name.to_str()),
-        Some("graph"),
-        "尾段恒为 graph"
-    );
-}
-
-/// 边界：相对族与绝对族同源——`root.join(archi_graph_rel_dir()) == archi_graph_dir(&root)`
-/// （绝对 root / 尾分隔符 / 空 root 三形态）。
-#[test]
-fn archi_graph_rel_dir与绝对族同源三形态() {
-    use super::{archi_graph_dir, archi_graph_rel_dir};
-
-    for root in [
-        Path::new("/ws 含 空格/中文根"),
-        Path::new("/ws/"),
-        Path::new(""),
-    ] {
-        assert_eq!(
-            root.join(archi_graph_rel_dir()),
-            archi_graph_dir(root),
-            "root = {root:?}：相对族与绝对族同源"
-        );
-    }
-}
 
 /// 异常（AC-5 删除面）：三符号在 `layout/mod.rs` 内零命中，`"api"` 引号字面量零命中；
 /// 全包产品 `.rs`（`*_test.rs` 除）内三符号零命中。
@@ -1930,12 +1623,9 @@ fn 契约目录两函数体形态() {
     );
 }
 
-/// 边界：`archi_models_dir` / `archi_models_rel_dir` 各恰 1 处定义，且与 `graph` 族
-/// 互不遮蔽（不相等、互不为前缀）。
+/// 边界：`archi_models_dir` / `archi_models_rel_dir` 各恰 1 处定义（单点派生）。
 #[test]
-fn 契约目录定义单点且与索引目录互不遮蔽() {
-    use super::{archi_graph_dir, archi_models_dir, archi_models_rel_dir};
-
+fn 契约目录定义单点() {
     let source = include_str!("mod.rs");
     for signature in [
         "pub fn archi_models_dir(root: &Path) -> PathBuf",
@@ -1947,60 +1637,6 @@ fn 契约目录定义单点且与索引目录互不遮蔽() {
             "`{signature}` 恰一处定义"
         );
     }
-
-    let root = Path::new("/ws");
-    assert_ne!(
-        archi_graph_dir(root),
-        archi_models_dir(root),
-        "索引目录与契约目录不相等"
-    );
-    assert!(
-        !archi_graph_dir(root).starts_with(archi_models_dir(root))
-            && !archi_models_dir(root).starts_with(archi_graph_dir(root)),
-        "两目录互不为前缀（分家后的兄弟形态）"
-    );
-    assert_ne!(
-        super::archi_graph_rel_dir(),
-        archi_models_rel_dir(),
-        "相对族两值不相等"
-    );
-}
-
-/// 边界：`graph` 族函数体形态——`archi_graph_dir` 体恰一次 `join(GRAPH_DIR_NAME)`、
-/// `archi_graph_rel_dir` 体恰一次 `format!`，零额外分支、零 `exists()` 调用（纯推导的
-/// 结构证明）。
-#[test]
-fn graph族函数体纯推导() {
-    let source = include_str!("mod.rs");
-    let dir_body = function_body(source, "pub fn archi_graph_dir(");
-    assert_eq!(
-        dir_body.matches("join(GRAPH_DIR_NAME)").count(),
-        1,
-        "`archi_graph_dir` 体恰一次 `join(GRAPH_DIR_NAME)`：{dir_body}"
-    );
-    assert!(
-        !dir_body.contains("format!"),
-        "`archi_graph_dir` 体零 `format!` 分支：{dir_body}"
-    );
-    assert!(
-        !dir_body.contains("exists("),
-        "`archi_graph_dir` 体零 `exists()`（纯推导零 IO）：{dir_body}"
-    );
-
-    let rel_body = function_body(source, "pub fn archi_graph_rel_dir(");
-    assert_eq!(
-        rel_body.matches("format!").count(),
-        1,
-        "`archi_graph_rel_dir` 体恰一次 `format!`：{rel_body}"
-    );
-    assert!(
-        !rel_body.contains("join("),
-        "`archi_graph_rel_dir` 体零 `join` 分支：{rel_body}"
-    );
-    assert!(
-        !rel_body.contains("exists("),
-        "`archi_graph_rel_dir` 体零 `exists()`：{rel_body}"
-    );
 }
 
 /// 取 `signature` 起的函数体原文（到首个行首 `}` 为止）。
@@ -2054,13 +1690,12 @@ fn scan_for_symbol(dir: &Path, needle: &str, out: &mut Vec<PathBuf>) {
 // ===========================================================================
 
 /// 正向：既有派生族（`archi_dir` / `archi_models_dir` / `archi_models_rel_dir` /
-/// `archi_graph_dir` / `archi_graph_rel_dir` / `archi_config_path` / `is_archi_rel_path`）
-/// 返回值零变化（退役只删一段派生，不动既有段）。
+/// `archi_config_path` / `is_archi_rel_path`）返回值零变化（退役只删 `graph` 族一段
+/// 派生，不动既有段）。
 #[test]
 fn 退役后既有派生族取值零变化() {
     use super::{
-        archi_config_path, archi_dir, archi_graph_dir, archi_graph_rel_dir, archi_models_dir,
-        archi_models_rel_dir, is_archi_rel_path,
+        archi_config_path, archi_dir, archi_models_dir, archi_models_rel_dir, is_archi_rel_path,
     };
 
     let root = Path::new("/ws");
@@ -2071,16 +1706,11 @@ fn 退役后既有派生族取值零变化() {
     );
     assert_eq!(archi_models_rel_dir(), ".dev-team/architecture/models");
     assert_eq!(
-        archi_graph_dir(root),
-        root.join(".dev-team/architecture/graph")
-    );
-    assert_eq!(archi_graph_rel_dir(), ".dev-team/architecture/graph");
-    assert_eq!(
         archi_config_path(root),
         root.join(".dev-team/architecture/config.json")
     );
     assert!(is_archi_rel_path(
-        ".dev-team/architecture/graph/model/01-app.toml"
+        ".dev-team/architecture/models/App/01-app.toml"
     ));
     assert!(!is_archi_rel_path("src/models/01-app.toml"));
 }
@@ -2285,48 +1915,4 @@ fn report_slot映射分支数不变() {
     ] {
         assert!(body.contains(word), "映射臂消费常量 {word}");
     }
-}
-
-// ===========================================================================
-// 目录树读数（`graph/` 一级只住 `model/`）：仓内实测
-// ===========================================================================
-
-/// 边界（仓内实测）：本仓 `.dev-team/architecture/graph/` 一级子项集合恰为 `{model}`——
-/// 契约索引文件（`INDEX.toml`）已删除，`graph/` 不再住索引；`archi_graph_dir` 的返回值
-/// 与派生（`archi_graph_rel_dir` / `archi_graph_model_rel_dir`）逐字不变。
-#[test]
-fn 仓内graph目录一级只住model() {
-    use super::{archi_graph_dir, archi_graph_model_rel_dir, archi_graph_rel_dir};
-
-    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(6)
-        .expect("crate 位于 <repo>/packages/desktop/src-tauri/crates/core/foundation")
-        .to_path_buf();
-    let graph_dir = archi_graph_dir(&repo_root);
-    if !graph_dir.is_dir() {
-        // 仓内目录缺席时只锁派生形态（读数用例不因稀疏检出而误红）
-        assert_eq!(archi_graph_rel_dir(), ".dev-team/architecture/graph");
-        assert_eq!(
-            archi_graph_model_rel_dir(),
-            ".dev-team/architecture/graph/model"
-        );
-        return;
-    }
-    let mut children: Vec<String> = std::fs::read_dir(&graph_dir)
-        .expect("读 graph 目录失败")
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    children.sort();
-    assert_eq!(
-        children,
-        vec!["model".to_owned()],
-        "`graph/` 一级只住 `model/`（索引文件已删）"
-    );
-    assert_eq!(archi_graph_rel_dir(), ".dev-team/architecture/graph");
-    assert_eq!(
-        archi_graph_model_rel_dir(),
-        ".dev-team/architecture/graph/model"
-    );
 }

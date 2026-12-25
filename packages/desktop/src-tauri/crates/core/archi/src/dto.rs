@@ -61,7 +61,8 @@ impl ElementKind {
     }
 }
 
-/// 结构诊断种类（封闭十一值：parser 免费五 + 自实现六；线格式 camelCase）。
+/// 结构诊断种类（封闭十四值：parser 免费五 + parse 自实现一 + graph 自实现八；线格式
+/// camelCase）。
 ///
 /// 类型名带 `Archi` 前缀是**线面约束**：specta 的类型注册表按裸类型名唯一，工作区
 /// 配置侧已有同名的 `DiagnosticKind`（两侧同名为注册冲突），故本枚举的导出名带
@@ -91,6 +92,12 @@ pub enum ArchiDiagnosticKind {
     OutsidePath,
     /// 同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9）
     DuplicatePath,
+    /// 单文件多于一个元素表（文件即身份：每元素一份 toml）
+    MultipleElementsInFile,
+    /// 元素声明文件与 FQN 派生路径不一致（文件即身份）
+    MisfiledElement,
+    /// 出边不住在 `from` 元素自己的文件里
+    RelationNotOwned,
 }
 
 /// 进程内词汇名（线面导出名为 `ArchiDiagnosticKind`，见其 doc）。
@@ -111,13 +118,16 @@ impl ArchiDiagnosticKind {
             DiagnosticKind::OrphanHierarchy => "orphanHierarchy",
             DiagnosticKind::OutsidePath => "outsidePath",
             DiagnosticKind::DuplicatePath => "duplicatePath",
+            DiagnosticKind::MultipleElementsInFile => "multipleElementsInFile",
+            DiagnosticKind::MisfiledElement => "misfiledElement",
+            DiagnosticKind::RelationNotOwned => "relationNotOwned",
         }
     }
 
     /// 全部合法值（清单单点：全量常量 = 语料对拍的唯一派生源；知识文本不列
     /// 诊断全量词）。新增
     /// 变体必须同补本常量（长度即红灯），MUST NOT 在消费侧手抄一份词表字面量。
-    pub const ALL: [DiagnosticKind; 11] = [
+    pub const ALL: [DiagnosticKind; 14] = [
         DiagnosticKind::SyntaxError,
         DiagnosticKind::MissingField,
         DiagnosticKind::InvalidValue,
@@ -129,6 +139,9 @@ impl ArchiDiagnosticKind {
         DiagnosticKind::OrphanHierarchy,
         DiagnosticKind::OutsidePath,
         DiagnosticKind::DuplicatePath,
+        DiagnosticKind::MultipleElementsInFile,
+        DiagnosticKind::MisfiledElement,
+        DiagnosticKind::RelationNotOwned,
     ];
 }
 
@@ -1269,8 +1282,8 @@ pub fn change_summary(
     main_root: &Path,
     next_root: &Path,
 ) -> Result<Option<ArchiChangeSummary>, String> {
-    let main_models = foundation::layout::archi_graph_model_dir(main_root);
-    let next_models = foundation::layout::archi_graph_model_dir(next_root);
+    let main_models = foundation::layout::archi_models_dir(main_root);
+    let next_models = foundation::layout::archi_models_dir(next_root);
     if !main_models.exists() && !next_models.exists() {
         return Ok(None);
     }

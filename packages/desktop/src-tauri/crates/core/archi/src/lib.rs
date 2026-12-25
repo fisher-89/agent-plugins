@@ -59,7 +59,7 @@ pub use api::format::{
     artifact_check, format_source, plans, protocol_addresses, HeaderSlots, ProtocolAddress,
 };
 pub use api::naming::verify_protocol;
-pub use api::paths::{api_path, api_rel, is_fqn};
+pub use api::paths::{api_path, api_rel, element_path, is_fqn};
 pub use api::{
     api_ref, api_ref_of, check as api_check, findings, load_contracts, meta, ApiCheckInput,
     ApiError, ApiMeta, ApiSnapshot, ArtifactWriter, GeneratedFile,
@@ -80,11 +80,10 @@ pub use dto::{
     NodeMark, SearchScope,
 };
 pub use edit::{
-    apply_element_delete, apply_element_spec, apply_relation_delete, apply_relation_upsert,
-    delete_warnings, plan_element_delete, plan_element_upsert, plan_relation_delete,
-    plan_relation_upsert, upsert_warnings, DeleteSet, EditError, EditErrorKind, EditWarning,
-    ElementSpec, ModelWrite, RelationSpec, RelationTally, Reorder, WriteAction, WriteCounts,
-    WriteOutcome, REORDER_BLOCKS_CAP,
+    apply_element_spec, apply_relation_delete, apply_relation_upsert, delete_warnings,
+    plan_element_delete, plan_element_upsert, plan_relation_delete, plan_relation_upsert,
+    upsert_warnings, EditError, EditErrorKind, EditWarning, ElementSpec, ModelWrite, RelationSpec,
+    RelationTally, WriteAction, WriteCounts, WriteOutcome,
 };
 pub use model::{Diagnostic, Element, Model, Relation};
 // 六个契约内 op 的跨 crate 单点出口（`resolve` / `edge_facts` / 四个 `trace_*`）；

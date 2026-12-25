@@ -453,7 +453,6 @@ impl ArchiContext {
             WriteAction::Delete => archi::edit::plan_element_delete(
                 &self.root,
                 &parsed.element,
-                parsed.cascade,
                 parsed.expect.as_deref(),
             ),
             WriteAction::Upsert => archi::edit::plan_element_upsert(&self.root, &parsed.spec()),
@@ -491,11 +490,10 @@ impl ArchiContext {
             "action": parsed.action.as_str(),
             "from": &parsed.from,
             "to": &parsed.to,
-            "file": archi::display(&self.root, &outcome.write.file),
-            "hash": &outcome.write.hash,
+            "file": archi::display(&self.root, &outcome.file),
+            "hash": outcome.write.as_ref().map(|write| write.hash.as_str()),
             "created": outcome.created,
             "changed": &outcome.changed,
-            "reordered": &outcome.reordered,
         }))
     }
 
@@ -510,43 +508,53 @@ impl ArchiContext {
         Err(archi::dto::graph_diagnostics_error(&graph.diagnostics))
     }
 
-    /// 保护闸 + 落盘：目标文件只有 `plan_*` 之后才知道，故在执行体内判定（同一
-    /// `ProtectRules`、同一拒串族）；`protect` 缺席即 `Err`（生产不可达——装配侧恒接线）。
+    /// 保护闸 + 落盘（两形态：真删文件 / 原子写）：目标文件只有 `plan_*` 之后才知道，
+    /// 故在执行体内判定（同一 `ProtectRules`、同一拒串族）；`protect` 缺席即 `Err`
+    /// （生产不可达——装配侧恒接线）。删文件不删空目录；写回前 `create_dir_all` 建出
+    /// 目标文件父目录（冷启动无需开关）。
     fn commit(&self, tool: &str, outcome: &WriteOutcome) -> Result<(), String> {
         let rules = self.protect.as_ref().ok_or_else(|| {
             format!("写入保护规则未装配（{tool} 仅在装配侧接线后可用；生产不可达）")
         })?;
-        if let Some(denial) = rules.evaluate_target(tool, &outcome.write.file) {
+        if let Some(denial) = rules.evaluate_target(tool, &outcome.file) {
             return Err(denial);
         }
-        if let Some(parent) = outcome.write.file.parent() {
+        if outcome.removed {
+            return std::fs::remove_file(&outcome.file)
+                .map_err(|error| format!("文件删除失败（{}）：{error}", outcome.file.display()));
+        }
+        let Some(write) = outcome.write.as_ref() else {
+            return Err(format!("{tool} 既未落盘也未删除（内部缺陷）"));
+        };
+        if let Some(parent) = outcome.file.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|error| format!("目录创建失败（{}）：{error}", parent.display()))?;
         }
-        atomic::write_atomic(&outcome.write.file, &outcome.write.content)
+        atomic::write_atomic(&outcome.file, &write.content)
     }
 
     /// 元素写面的响应（三通道：`warnings` / `changed` / 计数；`file` 为 repo 相对 POSIX）。
     ///
-    /// `reordered` 照带（规范化已在 `apply_*` 内完成，零额外解析、零计数重算）。
+    /// 删除臂 `hash = null`（无写后内容可哈希）、`file` 恒在场；`removed` 随响应出线。
     fn element_response(&self, parsed: &ElementWriteInput, outcome: &WriteOutcome) -> Value {
         serde_json::json!({
             "warnings": &outcome.warnings,
             "action": parsed.action.as_str(),
             "element": &parsed.element,
-            "file": archi::display(&self.root, &outcome.write.file),
-            "hash": &outcome.write.hash,
+            "file": archi::display(&self.root, &outcome.file),
+            "hash": outcome.write.as_ref().map(|write| write.hash.as_str()),
+            "removed": outcome.removed,
             "created": outcome.created,
             "changed": &outcome.changed,
             "relations": outcome.relations,
             "counts": outcome.counts,
             "model": outcome.model,
-            "reordered": &outcome.reordered,
         })
     }
 }
 
-/// `archi_element` 的 E1 解析产物（私有）：动作 + 字段面三态 + 内联出边 + 落点 + 乐观锁。
+/// `archi_element` 的 E1 解析产物（私有）：动作 + 字段面三态 + 内联出边 + 乐观锁
+/// （落点由 FQN 自动派生，无落点参数）。
 struct ElementWriteInput {
     action: WriteAction,
     element: String,
@@ -559,9 +567,6 @@ struct ElementWriteInput {
     metadata: Option<BTreeMap<String, String>>,
     relations: Vec<RelationSpec>,
     expect: Option<String>,
-    file: Option<String>,
-    create: bool,
-    cascade: bool,
 }
 
 impl ElementWriteInput {
@@ -618,14 +623,6 @@ impl ElementWriteInput {
         let metadata = optional_metadata(object.get("metadata"), &mut problems);
         let relations = parse_relations(object.get("relations"), &mut problems);
         let expect = expect_of(object.get("expect"), &mut problems);
-        let file = optional_text(object.get("file"), "file", WRITE_LIMITS.file, &mut problems);
-        let create = flag(object.get("create"), "create", &mut problems);
-        let cascade = flag(object.get("cascade"), "cascade", &mut problems);
-        if cascade && action != Some(WriteAction::Delete) {
-            problems.push(
-                "cascade 仅 action = delete（action = upsert 时不得给 cascade = true）".to_owned(),
-            );
-        }
         if !problems.is_empty() {
             return Err(problems.join("；"));
         }
@@ -641,9 +638,6 @@ impl ElementWriteInput {
             metadata,
             relations,
             expect,
-            file,
-            create,
-            cascade,
         })
     }
 
@@ -659,8 +653,6 @@ impl ElementWriteInput {
             summary: self.summary.clone(),
             metadata: self.metadata.clone(),
             relations: self.relations.clone(),
-            file: self.file.clone(),
-            create: self.create,
             expect: self.expect.clone(),
         }
     }
@@ -749,23 +741,6 @@ fn required_text(value: Option<&Value>, name: &str, problems: &mut Vec<String>) 
         }
         None => {
             problems.push(format!("{name} 必填"));
-            None
-        }
-    }
-}
-
-/// 可选字符串（缺失 / `null` ⇒ `None`）。
-fn optional_text(
-    value: Option<&Value>,
-    name: &str,
-    limit: usize,
-    problems: &mut Vec<String>,
-) -> Option<String> {
-    match value {
-        None | Some(Value::Null) => None,
-        Some(Value::String(text)) => Some(bounded(name, text.clone(), limit, problems)),
-        Some(_) => {
-            problems.push(format!("{name} 必须是字符串"));
             None
         }
     }
@@ -1023,18 +998,6 @@ fn optional_domain<T: Copy>(
         Err(message) => {
             problems.push(message);
             None
-        }
-    }
-}
-
-/// 布尔开关（缺失 / `null` = `false`）。
-fn flag(value: Option<&Value>, name: &str, problems: &mut Vec<String>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(value)) => *value,
-        Some(_) => {
-            problems.push(format!("{name} 必须是布尔值"));
-            false
         }
     }
 }

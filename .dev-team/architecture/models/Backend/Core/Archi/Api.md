@@ -20,7 +20,9 @@
 - **协议声明集是跨元素依赖的名字面**：relation 的 `apis ∪ types` 每个名字都要在目标协议
   声明集里；协议跨面 `use` 的名字也必须在对应 relation 的名单里。
 - 生成物两类（Rust / TS 生成模块）落在实现入口同级；比对只出三类差异；写盘另处。
-- `is_fqn` 是路径派生的前置判据（FQN 同时充当文件名叶段与目录段）。
+- `is_fqn` 是路径派生的前置判据（FQN 同时充当文件名叶段与目录段）；`element_path` 是元素
+  模型文件（`<archi_models_dir>/<FQN 段链>/<叶段>.toml`）的唯一派生点——写面自动寻址与
+  `misfiledElement` 判据共用这一条，MUST NOT 在别处另拼。
 
 ## 特殊场景
 

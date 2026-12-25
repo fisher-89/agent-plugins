@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use petgraph::algo::tarjan_scc;
 use petgraph::graph::{DiGraph, NodeIndex};
 
+use foundation::layout::archi_models_rel_dir;
+
 use crate::api::paths;
 use crate::dto::DiagnosticKind;
 use crate::model::{Diagnostic, Model, Relation};
@@ -180,21 +182,76 @@ impl ModelGraph {
         }
     }
 
-    /// 六类自实现结构诊断（一次列全、顺序固定：孤儿层级 → 成环 → 依赖祖先 →
-    /// 未定义引用 → 越界（`path` / `entry` / `api`） → 重复的根 / 入口 / 协议地址；各带
-    /// `file` + `line`）。
+    /// 八类自实现结构诊断（一次列全、顺序固定：文件身份错位 → 出边归属错位 → 孤儿
+    /// 层级 → 成环 → 依赖祖先 → 未定义引用 → 越界（`path` / `entry` / `api`） → 重复的
+    /// 根 / 入口 / 协议地址；各带 `file` + `line`）。
     ///
-    /// 末两组是本图唯一的**归属无定义**判据（I4 / I7 / I8 / I9）：归属函数在那里没有唯一答案，
+    /// 前两类是 O(n) 单趟的「声明位置」不变量（文件即身份：每元素一份 toml、出边住
+    /// `from` 自己的文件）——图判据（成环 / 祖先）不在身份不可信的模型上判。
+    ///
+    /// 末两组是归属无定义判据（I4 / I7 / I8 / I9）：归属函数在那里没有唯一答案，
     /// 故模型整体停摆（`graph_view` 清空 `elements` / `relations`），检查期再也见不到那样
     /// 的图。归一与前缀比较一律经 [`paths`] 的单点原语，MUST NOT 在此自写 trim。
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
         let mut diagnostics: Vec<Diagnostic> = Vec::new();
+        diagnostics.extend(self.misfiled_element());
+        diagnostics.extend(self.relation_not_owned());
         diagnostics.extend(self.orphan_hierarchy());
         diagnostics.extend(self.cycles());
         diagnostics.extend(self.depends_on_ancestor());
         diagnostics.extend(self.unknown_reference());
         diagnostics.extend(self.outside_path());
         diagnostics.extend(self.duplicate_path());
+        diagnostics
+    }
+
+    /// 文件身份错位：元素声明文件 ≠ FQN 派生路径
+    /// （`<archi_models_rel_dir>/<FQN 段链去叶段>/<叶段>.toml`；单段 FQN 的期望为
+    /// `models/<FQN>.toml`）。
+    fn misfiled_element(&self) -> Vec<Diagnostic> {
+        let base = archi_models_rel_dir();
+        let mut diagnostics: Vec<Diagnostic> = Vec::new();
+        for element in &self.model.elements {
+            let expected = expected_element_file(&base, &element.fqn);
+            if element.file == expected {
+                continue;
+            }
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::MisfiledElement,
+                message: format!(
+                    "文件身份错位：{} 声明于 {}，期望 {expected}（每元素一份 toml、路径由 FQN 派生）",
+                    element.fqn, element.file
+                ),
+                file: element.file.clone(),
+                line: element.line,
+                column: None,
+            });
+        }
+        diagnostics
+    }
+
+    /// 出边归属错位：`relation.file` ≠ `from` 元素声明文件（`from` 缺席归
+    /// `unknownReference`，跳过）。
+    fn relation_not_owned(&self) -> Vec<Diagnostic> {
+        let mut diagnostics: Vec<Diagnostic> = Vec::new();
+        for relation in &self.model.relations {
+            let Some(from) = self.model.element(&relation.from) else {
+                continue;
+            };
+            if relation.file == from.file {
+                continue;
+            }
+            diagnostics.push(Diagnostic {
+                kind: DiagnosticKind::RelationNotOwned,
+                message: format!(
+                    "出边归属错位：{} -> {} 声明于 {}，而 {} 声明于 {}——出边须住 from 自己的文件",
+                    relation.from, relation.to, relation.file, relation.from, from.file
+                ),
+                file: relation.file.clone(),
+                line: relation.line,
+                column: None,
+            });
+        }
         diagnostics
     }
 
@@ -451,6 +508,21 @@ impl ModelGraph {
         }
         diagnostics
     }
+}
+
+/// FQN 的期望声明文件（repo 相对）：`<base>/<FQN 段链去叶段>/<叶段>.toml`（单段 FQN
+/// 目录段为空 ⇒ `<base>/<FQN>.toml`）。目录段 / 叶段共用 [`paths`] 的子件（与
+/// `api::paths::element_path` 同一条派生）。
+fn expected_element_file(base: &str, fqn: &str) -> String {
+    let mut expected = base.to_owned();
+    for segment in paths::dir_segments(fqn).unwrap_or_default() {
+        expected.push('/');
+        expected.push_str(&segment);
+    }
+    expected.push('/');
+    expected.push_str(paths::leaf_name(fqn));
+    expected.push_str(".toml");
+    expected
 }
 
 /// 整棵子树切片（邻域原语的唯一实现）：T = `fqn` ∪ 以 `fqn.` 开头的元素；触及 T 的

@@ -972,7 +972,8 @@ export type ArchiDiagnostic = {
 };
 
 /**
- *  结构诊断种类（封闭十一值：parser 免费五 + 自实现六；线格式 camelCase）。
+ *  结构诊断种类（封闭十四值：parser 免费五 + parse 自实现一 + graph 自实现八；线格式
+ *  camelCase）。
  * 
  *  类型名带 `Archi` 前缀是**线面约束**：specta 的类型注册表按裸类型名唯一，工作区
  *  配置侧已有同名的 `DiagnosticKind`（两侧同名为注册冲突），故本枚举的导出名带
@@ -1000,7 +1001,13 @@ export type ArchiDiagnosticKind =
 /**  `path` / `entry` / `api` 声明的地址不在该元素 `path` 覆盖范围内（I4；message 必点名字段） */
 "outsidePath" | 
 /**  同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9） */
-"duplicatePath";
+"duplicatePath" | 
+/**  单文件多于一个元素表（文件即身份：每元素一份 toml） */
+"multipleElementsInFile" | 
+/**  元素声明文件与 FQN 派生路径不一致（文件即身份） */
+"misfiledElement" | 
+/**  出边不住在 `from` 元素自己的文件里 */
+"relationNotOwned";
 
 /**
  *  文档资产：`<叶段>.md` 的段名与体量（**零正文**）。

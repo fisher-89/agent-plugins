@@ -322,7 +322,8 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 }
 
 /// 模型与文档写权的装配单点（相位锁）：`None` = 不挂锁（允许写模型与模块文档），
-/// `Some(两条)` = 挂会话级禁区规则（模型声明目录 + 模块文档目录，两串模板各自单源）。
+/// `Some(一条)` = 挂会话级禁区规则（`**/<archi_models_rel_dir>/**`：模型 toml 与契约
+/// md 同目录伴生，同锁同串）。
 ///
 /// 政策：可写 ⟺ 架构页会话（`source = "archi"`） ∨ change 通用会话
 /// （`source = "change"` ∧ 单段 change id `source_ref`） ∨ (`source = "change"` ∧
@@ -336,14 +337,15 @@ fn archi_matrix(phase: &str, role: &str) -> Option<Vec<&'static str>> {
 /// `code-analyze` 是 test-only 工作流无 `dev-design` 时的契约作者（逆向测绘既有实现并
 /// 维护接口协议）；它与 `proposal` / `dev-design` 同权，不因相位名不同而收窄。
 ///
-/// **锁面恰两条：`graph/model/**` 与 `models/**`**（规则序 = 优先级，模型目录在前）。
-/// 模型声明与模块文档入锁的理由：`apiMissing` 是「应有协议地址而协议文件不在盘」的
-/// `warn` 档判据（协议地址由模型给出），若实现相位能改契约面，最省事的修法恒为
-/// 「改声明迎合代码」，判据随即名不副实。**代价如实记账**：判据在 `implement` 内
-/// 不再可自愈——实现相位发现契约写错或不可实现的唯一出路是 `backtrack` 回契约写权相位
-/// 修订（或请用户改用架构页会话），「飘到 backtrack 为止」是本次政策的显式选择，不是遗漏。
+/// **锁面恰一条：`models/**`**（元素 toml 与契约 md 同目录同锁——删 toml = 删该元素与
+/// 其出边、改 md = 改契约）。入锁的理由：`apiMissing` 是「应有协议地址而协议文件不在盘」
+/// 的 `warn` 档判据、契约判据含 `error` 档（协议地址由模型给出），若实现相位能改契约面，
+/// 最省事的修法恒为「改声明迎合代码」，判据随即名不副实。**代价如实记账**：判据在
+/// `implement` 内不再可自愈——实现相位发现契约写错或不可实现的唯一出路是 `backtrack`
+/// 回契约写权相位修订（或请用户改用架构页会话），「飘到 backtrack 为止」是本次政策的
+/// 显式选择，不是遗漏。
 ///
-/// 协议文件（`.i.rs` / `.i.ts`）与架构域看护配置**不在锁面**
+/// `<archi_dir>` 其它子树（`.i.rs` / `.i.ts` 协议文件与架构域看护配置）**不在锁面**
 /// （协议文件随实现入口同级、是手写真相，实现相位不许改它是提示词纪律而非相位锁；
 /// 写闸按语法 + 命名校验它；配置不是模型也不是契约）。
 fn model_write_lock(provenance: &SessionProvenance) -> Option<Vec<agent::SessionProtectRule>> {
@@ -361,16 +363,10 @@ fn model_write_lock(provenance: &SessionProvenance) -> Option<Vec<agent::Session
             }
         }
     }
-    Some(vec![
-        agent::SessionProtectRule {
-            glob: format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
-            reason: crate::sdk::protect::session_lock_template().to_owned(),
-        },
-        agent::SessionProtectRule {
-            glob: format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
-            reason: crate::sdk::protect::contract_lock_template().to_owned(),
-        },
-    ])
+    Some(vec![agent::SessionProtectRule {
+        glob: format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
+        reason: crate::sdk::protect::session_lock_template().to_owned(),
+    }])
 }
 
 /// 解析产物（组合根内聚）：引擎 kind + 组装好的连接配置 + 快照定型双面 +

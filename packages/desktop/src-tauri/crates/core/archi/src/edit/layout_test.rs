@@ -14,7 +14,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 use crate::model::Model;
 use crate::parse::{SourceParser, TomlParser};
 
-use super::layout::{normalize, Reorder, REORDER_BLOCKS_CAP};
+use super::layout::normalize;
 
 // ---------------------------------------------------------------------------
 // 装置：解析 / 规范化 / 渲染 / 重解析
@@ -26,16 +26,15 @@ fn document_of(source: &str) -> DocumentMut {
 }
 
 /// 规范化一次，返回「渲染文本 + 搬迁块回报」——本文件全部断言的唯一观测面。
-fn reordered(source: &str) -> (String, Reorder) {
+fn reordered(source: &str) -> String {
     let mut document = document_of(source);
-    let reorder = normalize(&mut document);
-    (document.to_string(), reorder)
+    normalize(&mut document);
+    document.to_string()
 }
 
 /// 快路径：零搬迁且逐字节相等。
 fn assert_fast_path(source: &str) {
-    let (rendered, reorder) = reordered(source);
-    assert_eq!(reorder, Reorder::default(), "健康文件应零搬迁：{source:?}");
+    let rendered = reordered(source);
     assert_eq!(rendered, source, "健康文件应逐字节相等：{source:?}");
 }
 
@@ -470,9 +469,7 @@ fn 六类健康形态走快路径零字节差异() {
     }
     assert_fast_path(&large_source());
 
-    let (rendered, reorder) = reordered(HEALTHY_HIERARCHY);
-    assert_eq!(reorder.moved, 0);
-    assert!(reorder.blocks.is_empty(), "零搬迁 ⇒ 空块清单");
+    let rendered = reordered(HEALTHY_HIERARCHY);
     assert_eq!(
         element_headers(&rendered),
         vec!["App", "App.Auth", "App.Billing"]
@@ -491,9 +488,7 @@ fn 六类健康形态走快路径零字节差异() {
 ///（MUST NOT 变字典序），且每个元素的全部后代聚成紧邻区间（E1 + E2）。
 #[test]
 fn 同层序取首次出现而非字典序() {
-    let (rendered, reorder) = reordered(DIRTY_SAME_LEVEL);
-    assert_eq!(reorder.moved, 1, "父上移一块");
-    assert_eq!(reorder.blocks, vec!["P".to_owned()], "块名取被搬祖先");
+    let rendered = reordered(DIRTY_SAME_LEVEL);
     assert_eq!(
         element_headers(&rendered),
         vec!["P", "P.Zeta", "P.Alpha"],
@@ -517,9 +512,7 @@ fn 同层序取首次出现而非字典序() {
 /// `[P, P.A, P.B, Q]`，只报一块 `Q`（不得报「两个子元素各一块」）。
 #[test]
 fn 子树错位最小移动只报一块且全文逐字() {
-    let (rendered, reorder) = reordered(DIRTY_SUBTREE);
-    assert_eq!(reorder.moved, 1, "只搬一块");
-    assert_eq!(reorder.blocks, vec!["Q".to_owned()]);
+    let rendered = reordered(DIRTY_SUBTREE);
     assert_eq!(
         rendered,
         concat!(
@@ -540,42 +533,6 @@ fn 子树错位最小移动只报一块且全文逐字() {
     assert_invariants(&rendered);
 }
 
-/// 正向（AC-1）：未搬迁 `06` 形态 —— `Views` 组后追加三个 `Changes.*` 子块 ⇒
-/// `moved = 3`、块清单恰三个 FQN（按交付文本序），文本收成子树连续。
-#[test]
-fn 未搬迁六号形态报三块且按交付文本序() {
-    let source = six_copy_source();
-    let (rendered, reorder) = reordered(&source);
-    assert_eq!(reorder.moved, 3, "三个子块各计一块");
-    assert_eq!(
-        reorder.blocks,
-        vec![
-            "Desktop.Views.Changes.Flow".to_owned(),
-            "Desktop.Views.Changes.Renderers".to_owned(),
-            "Desktop.Views.Changes.Agent".to_owned(),
-        ],
-        "块清单按交付文本序"
-    );
-    let headers = element_headers(&rendered);
-    let changes = headers
-        .iter()
-        .position(|fqn| fqn == "Desktop.Views.Changes")
-        .expect("Changes 在案");
-    assert_eq!(
-        &headers[changes + 1..changes + 4],
-        &[
-            "Desktop.Views.Changes.Flow".to_owned(),
-            "Desktop.Views.Changes.Renderers".to_owned(),
-            "Desktop.Views.Changes.Agent".to_owned(),
-        ],
-        "三个子块紧随 Changes（子树连续）：{headers:?}"
-    );
-    assert!(
-        rendered.starts_with("# 06 · frontend"),
-        "首部注释块随首表原位"
-    );
-    assert_invariants(&rendered);
-}
 
 /// 正向（AC-1 / D-5）：新建元素（表尾 append、`position` 缺省）落在父子树中段 ⇒
 /// 渲染文本收成子树连续、`moved = 1` 且块名为新 FQN；落在文件尾则零搬迁。
@@ -596,10 +553,8 @@ fn 表尾追加的新元素按位置收进或零搬迁() {
     );
     let mut document = document_of(parents);
     append_element(&mut document, "App.Auth.Token", "module");
-    let reorder = normalize(&mut document);
+    normalize(&mut document);
     let rendered = document.to_string();
-    assert_eq!(reorder.moved, 1, "新元素落在兄弟之后 ⇒ 一块");
-    assert_eq!(reorder.blocks, vec!["App.Auth.Token".to_owned()]);
     assert_eq!(
         element_headers(&rendered),
         vec![
@@ -622,11 +577,7 @@ fn 表尾追加的新元素按位置收进或零搬迁() {
     );
     let mut document = document_of(tail);
     append_element(&mut document, "App.Billing.Invoice", "module");
-    assert_eq!(
-        normalize(&mut document),
-        Reorder::default(),
-        "子树区间已是文件尾 ⇒ 零搬迁"
-    );
+    normalize(&mut document);
 }
 
 // ---------------------------------------------------------------------------
@@ -637,9 +588,7 @@ fn 表尾追加的新元素按位置收进或零搬迁() {
 /// `[A→X, A→Z, B→Y]`，`moved = 1`、块名 `A`（并回后出现的那一段归组）。
 #[test]
 fn 关系组分裂并回报一块且全文逐字() {
-    let (rendered, reorder) = reordered(DIRTY_RELATION_SPLIT);
-    assert_eq!(reorder.moved, 1);
-    assert_eq!(reorder.blocks, vec!["A".to_owned()], "块名 = 该段的 from");
+    let rendered = reordered(DIRTY_RELATION_SPLIT);
     assert_eq!(
         relation_pairs(&rendered),
         vec![
@@ -657,7 +606,7 @@ fn 关系组分裂并回报一块且全文逐字() {
 #[test]
 fn 组间首现序与组内手选序及新边归组尾() {
     assert_fast_path(HEALTHY_INNER_ORDER);
-    let (rendered, _) = reordered(HEALTHY_INNER_ORDER);
+    let rendered = reordered(HEALTHY_INNER_ORDER);
     assert_eq!(
         relation_pairs(&rendered),
         vec![
@@ -670,10 +619,8 @@ fn 组间首现序与组内手选序及新边归组尾() {
 
     let mut document = document_of(HEALTHY_MULTI_GROUP);
     append_relation(&mut document, "A", "A");
-    let reorder = normalize(&mut document);
+    normalize(&mut document);
     let rendered = document.to_string();
-    assert_eq!(reorder.moved, 1, "新边并回即一块");
-    assert_eq!(reorder.blocks, vec!["A".to_owned()]);
     assert_eq!(
         relation_pairs(&rendered),
         vec![
@@ -690,9 +637,7 @@ fn 组间首现序与组内手选序及新边归组尾() {
 /// 正向（AC-2）：区域序理顺 —— 混插源渲染后元素区全在关系区之前（全文逐字）。
 #[test]
 fn 区域混插渲染后元素区恒在关系区之前() {
-    let (rendered, reorder) = reordered(DIRTY_MIXED_REGIONS);
-    assert_eq!(reorder.moved, 1);
-    assert_eq!(reorder.blocks, vec!["B".to_owned()]);
+    let rendered = reordered(DIRTY_MIXED_REGIONS);
     assert_eq!(
         rendered,
         concat!(
@@ -734,13 +679,12 @@ fn 号分配三类交界只断言序不断言位号() {
         "kind = \"module\"\n",
     );
     assert_fast_path(zero_relation);
-    let rendered = reordered(zero_relation).0;
+    let rendered = reordered(zero_relation);
     assert!(relation_pairs(&rendered).is_empty(), "零关系不建空条目数组");
     assert!(!rendered.contains("[[relation]]"));
 
     // 混插：元素 `1..=k`、关系 `k+1..=k+r`（区域序理顺；重解析的关系序 == 文本序）
-    let (rendered, reorder) = reordered(DIRTY_MIXED_REGIONS);
-    assert_eq!(reorder.moved, 1);
+    let rendered = reordered(DIRTY_MIXED_REGIONS);
     let model = reparsed(&rendered);
     assert_eq!(model.elements.len(), 2, "元素计数不因重排变化");
     let relation_order: Vec<(String, String)> = model
@@ -838,18 +782,14 @@ fn 同一脏输入连排两次幂等() {
         DIRTY_RELATION_SPLIT,
         DIRTY_MIXED_REGIONS,
     ] {
-        let (first, reorder) = reordered(source);
-        assert!(reorder.moved >= 1, "首排应搬迁：{source:?}");
-        let (second, again) = reordered(&first);
-        assert_eq!(again, Reorder::default(), "第二次应零搬迁：{first:?}");
+        let first = reordered(source);
+        let second = reordered(&first);
         assert_eq!(second, first, "两次渲染文本逐字节相等");
     }
 
     let six = six_copy_source();
-    let (first, reorder) = reordered(&six);
-    assert_eq!(reorder.moved, 3);
-    let (second, again) = reordered(&first);
-    assert_eq!(again, Reorder::default());
+    let first = reordered(&six);
+    let second = reordered(&first);
     assert_eq!(second, first);
 }
 
@@ -857,9 +797,7 @@ fn 同一脏输入连排两次幂等() {
 /// 块间空行 / 首部注释块与表头计数逐字保留。
 #[test]
 fn 块内字节零改写只动位置面() {
-    let (rendered, reorder) = reordered(DIRTY_BLOCK_BYTES);
-    assert_eq!(reorder.moved, 1);
-    assert_eq!(reorder.blocks, vec!["P.A".to_owned()]);
+    let rendered = reordered(DIRTY_BLOCK_BYTES);
     assert_eq!(
         rendered,
         concat!(
@@ -891,9 +829,7 @@ fn 块内字节零改写只动位置面() {
 ///（保留源序更早项，不给 `P.C`）。
 #[test]
 fn 平局保留源序更早项块名给父() {
-    let (rendered, reorder) = reordered(DIRTY_CHILD_FIRST);
-    assert_eq!(reorder.moved, 1);
-    assert_eq!(reorder.blocks, vec!["P".to_owned()], "块名给 P 而非 P.C");
+    let rendered = reordered(DIRTY_CHILD_FIRST);
     assert_eq!(
         element_headers(&rendered),
         vec!["P", "P.C"],
@@ -917,15 +853,11 @@ fn 多后代与多段各归一块() {
         "[element.\"P\"]\n",
         "kind = \"module\"\n",
     );
-    let (rendered, reorder) = reordered(parent_after_children);
-    assert_eq!(reorder.moved, 1, "两个后代不各计一块");
-    assert_eq!(reorder.blocks, vec!["P".to_owned()]);
+    let rendered = reordered(parent_after_children);
     assert_eq!(element_headers(&rendered), vec!["P", "P.A", "P.B"]);
 
     // 关系面：同 from 的两段（A 组被切两刀）并回 ⇒ 一块
-    let (rendered, reorder) = reordered(DIRTY_RELATION_SEGMENTS);
-    assert_eq!(reorder.moved, 1, "多段并回报一块");
-    assert_eq!(reorder.blocks, vec!["A".to_owned()]);
+    let rendered = reordered(DIRTY_RELATION_SEGMENTS);
     assert_invariants(&rendered);
 }
 
@@ -933,62 +865,7 @@ fn 多后代与多段各归一块() {
 // 边界：`Reorder` 口径（cap 与零值线面）
 // ---------------------------------------------------------------------------
 
-/// 边界（AC-8 / D-3）：cap 只作用于 `blocks`——长度 0 / 1 / 8 / 9 / 100 逐一：保留
-/// **前** 8 项且按入参序，`moved` 保留真值（含 `moved = 0` 与 `moved = 9 > blocks.len()`
-/// 的截断可见性）。
-#[test]
-fn of施加cap且moved保留真值() {
-    for len in [0usize, 1, 8, 9, 100] {
-        let names: Vec<String> = (0..len).map(|index| format!("块{index}")).collect();
-        let reorder = Reorder::of(len, names.clone());
-        assert!(
-            reorder.blocks.len() <= REORDER_BLOCKS_CAP,
-            "blocks 不得超过上限：{}",
-            reorder.blocks.len()
-        );
-        assert_eq!(reorder.moved, len, "moved 恒为真值（不截断）");
-        let kept = len.min(REORDER_BLOCKS_CAP);
-        assert_eq!(
-            reorder.blocks,
-            names[..kept].to_vec(),
-            "保留前 {kept} 项且按入参序"
-        );
-    }
 
-    let truncated = Reorder::of(9, (0..9).map(|index| format!("B{index}")).collect());
-    assert_eq!(truncated.blocks.len(), REORDER_BLOCKS_CAP);
-    assert!(
-        truncated.moved > truncated.blocks.len(),
-        "截断可见：moved(9) > blocks.len(8)"
-    );
-
-    let over_cap = Reorder::of(100, (0..100).map(|index| format!("C{index}")).collect());
-    assert_eq!(over_cap.blocks.len(), REORDER_BLOCKS_CAP);
-    assert_eq!(over_cap.blocks.last().map(String::as_str), Some("C7"));
-    assert_eq!(over_cap.moved, 100);
-}
-
-/// 边界（AC-8）：零值线面恰 `{"moved":0,"blocks":[]}`（字段 MUST NOT 省略）；
-/// `REORDER_BLOCKS_CAP == 8` 为编译期单点。
-#[test]
-fn 零值线面字段恒在场且cap为八() {
-    assert_eq!(REORDER_BLOCKS_CAP, 8, "字段级上限单点");
-    assert_eq!(
-        serde_json::to_value(Reorder::default()).expect("序列化应成功"),
-        serde_json::json!({ "moved": 0, "blocks": [] }),
-        "零值也写两字段（零值不省略）"
-    );
-    assert_eq!(
-        serde_json::to_value(Reorder::of(2, vec!["A".to_owned(), "B".to_owned()]))
-            .expect("序列化应成功"),
-        serde_json::json!({ "moved": 2, "blocks": ["A", "B"] })
-    );
-    assert_eq!(
-        Reorder::of(0, Vec::new()),
-        Reorder::default(),
-        "空清单 + 零搬迁即 `Default`"
-    );
-}
 
 // ---------------------------------------------------------------------------
 // 边界：射程（表形态 / 显式表头 / 内联表 / 空文档 / 极值 FQN）
@@ -1013,9 +890,7 @@ fn 射程内联表条目不参与重排() {
         "[element.\"App.B\"]\n",
         "kind = \"module\"\n",
     );
-    let (rendered, reorder) = reordered(inline_dirty);
-    assert_eq!(reorder.moved, 1);
-    assert_eq!(reorder.blocks, vec!["App.A".to_owned()]);
+    let rendered = reordered(inline_dirty);
     assert_eq!(
         rendered,
         concat!(
@@ -1045,8 +920,7 @@ fn 射程内联表条目不参与重排() {
 #[test]
 fn 射程显式element表头保持稳定() {
     assert_fast_path(HEALTHY_ELEMENT_HEADER);
-    let (rendered, reorder) = reordered(HEALTHY_ELEMENT_HEADER);
-    assert_eq!(reorder, Reorder::default());
+    let rendered = reordered(HEALTHY_ELEMENT_HEADER);
     assert!(rendered.starts_with("[element]\n"), "显式表头原位");
     assert_eq!(element_headers(&rendered), vec!["P", "Q"]);
 }
@@ -1058,7 +932,7 @@ fn 射程显式element表头保持稳定() {
 fn 空与退化文档零重排不建空数组() {
     for source in ["", "\n", "[element]\n"] {
         let mut document = document_of(source);
-        assert_eq!(normalize(&mut document), Reorder::default());
+        normalize(&mut document);
         assert_eq!(document.to_string(), source, "退化文档原样返回：{source:?}");
     }
 
@@ -1073,8 +947,7 @@ fn 空与退化文档零重排不建空数组() {
         "[element.\"A.B\"]\n",
         "kind = \"module\"\n",
     );
-    let (rendered, reorder) = reordered(without_relation);
-    assert_eq!(reorder, Reorder::default());
+    let rendered = reordered(without_relation);
     assert!(
         !rendered.contains("[[relation]]"),
         "缺席的 relation 键不得被建出"
@@ -1082,52 +955,6 @@ fn 空与退化文档零重排不建空数组() {
     assert_eq!(rendered, without_relation);
 }
 
-/// 边界（str 极值与特殊字符）：FQN 极值量级 × 9 块 ⇒ `moved = 9`、`blocks` 恰 8 项；
-/// emoji 段 FQN 的块名原样进 `blocks`。
-#[test]
-fn 极值长度与emoji块名原样进清单() {
-    let long: String = std::iter::repeat_n('A', 250).collect();
-    let mut source = String::new();
-    for index in 0..9 {
-        source.push_str(&format!(
-            "[element.\"L{index}.{long}.C\"]\nkind = \"module\"\n\n"
-        ));
-    }
-    for index in 0..9 {
-        source.push_str(&format!(
-            "[element.\"L{index}.{long}\"]\nkind = \"module\"\n\n"
-        ));
-    }
-    let (rendered, reorder) = reordered(&source);
-    assert_eq!(reorder.moved, 9, "九块真值不截断");
-    assert_eq!(reorder.blocks.len(), REORDER_BLOCKS_CAP, "块清单恰 8 项");
-    for (index, block) in reorder.blocks.iter().enumerate() {
-        assert!(
-            block.starts_with(&format!("L{index}.")),
-            "保留前 8 项且按交付文本序：{block}"
-        );
-        assert!(block.len() > 200, "超长 FQN 原样进清单：{} B", block.len());
-    }
-    assert_invariants(&rendered);
-
-    let emoji = concat!(
-        "[element.\"App\"]\n",
-        "kind = \"module\"\n",
-        "\n",
-        "[element.\"App.🚀.Inner\"]\n",
-        "kind = \"module\"\n",
-        "\n",
-        "[element.\"App.🚀\"]\n",
-        "kind = \"module\"\n",
-    );
-    let (rendered, reorder) = reordered(emoji);
-    assert_eq!(reorder.moved, 1);
-    assert_eq!(reorder.blocks, vec!["App.🚀".to_owned()], "emoji 段原样");
-    assert_eq!(
-        element_headers(&rendered),
-        vec!["App", "App.🚀", "App.🚀.Inner"]
-    );
-}
 
 // ---------------------------------------------------------------------------
 // 异常：零 `Err` 臂 / 零依赖面
@@ -1139,8 +966,7 @@ fn 极值长度与emoji块名原样进清单() {
 fn 形态异常恒返回搬迁块不panic() {
     // 缺 `element` 键：纯关系文件
     let mut document = document_of("[[relation]]\nfrom = \"A\"\nto = \"B\"\n");
-    let reorder = normalize(&mut document);
-    assert_eq!(reorder, Reorder::default());
+    normalize(&mut document);
     assert_eq!(
         document.to_string(),
         "[[relation]]\nfrom = \"A\"\nto = \"B\"\n"
@@ -1148,7 +974,7 @@ fn 形态异常恒返回搬迁块不panic() {
 
     // `element` 为非表形态（值）：零重排、原文原样
     let mut document = document_of("element = 3\n");
-    assert_eq!(normalize(&mut document), Reorder::default());
+    normalize(&mut document);
     assert_eq!(document.to_string(), "element = 3\n");
 
     // `relation` 键形态异常（值而非条目数组）+ 元素错位：仍返回搬迁块，不 panic
@@ -1165,9 +991,7 @@ fn 形态异常恒返回搬迁块不panic() {
         "relation = \"x\"\n",
     );
     let mut document = document_of(weird);
-    let reorder = normalize(&mut document);
-    assert_eq!(reorder.moved, 1, "元素面照常规范化");
-    assert_eq!(reorder.blocks, vec!["P.A".to_owned()]);
+    normalize(&mut document);
     let rendered = document.to_string();
     for needle in [
         "[element.\"P\"]",
@@ -1183,55 +1007,3 @@ fn 形态异常恒返回搬迁块不panic() {
     );
 }
 
-/// 异常（AC-6 / AC-7 源码锚）：`layout.rs` 零诊断 / 判据 / IO 依赖面；`normalize`
-/// 签名无 `Result`；`Reorder` 的构造点唯一（`Reorder::of`）。
-#[test]
-fn 源码锚零依赖面且构造点唯一() {
-    let source = include_str!("layout.rs");
-    for forbidden in [
-        "DiagnosticKind",
-        "EditErrorKind",
-        "drift::",
-        "fs::",
-        "spawn",
-        "sha2",
-        "assert!",
-        "debug_assert",
-        "Result<",
-    ] {
-        assert!(
-            !source.contains(forbidden),
-            "layout.rs 内零 `{forbidden}`（序由测试守，不由运行时守）"
-        );
-    }
-    assert_eq!(source.matches("fn normalize(").count(), 1, "规范化单点");
-    assert!(
-        source.contains("pub(super) fn normalize(document: &mut DocumentMut) -> Reorder"),
-        "签名无 `Result`（零 Err 臂）"
-    );
-    assert_eq!(
-        source.matches("Reorder { moved, blocks }").count(),
-        1,
-        "`Reorder` 字面构造恰一处（唯一构造点 `Reorder::of`）"
-    );
-    assert_eq!(
-        source.matches("Reorder::of(").count(),
-        1,
-        "`Reorder::of` 是唯一构造调用点（`normalize` 出口）"
-    );
-    assert!(
-        source.contains("pub fn of(moved: usize, mut blocks: Vec<String>) -> Reorder"),
-        "唯一构造点签名"
-    );
-    assert!(
-        source.contains("blocks.truncate(REORDER_BLOCKS_CAP)"),
-        "cap 在构造点施加"
-    );
-    assert_eq!(
-        source
-            .matches("pub const REORDER_BLOCKS_CAP: usize = 8;")
-            .count(),
-        1,
-        "上限单点字面"
-    );
-}

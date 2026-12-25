@@ -19,6 +19,9 @@
 - 三条降级护栏：元素无代码 / 引用方命中 unresolved / 引入方零跨元素事实——缺证据 ≠ 缺实现。
 - `status` 五值：`noChanges` 与 `skipped` MUST NOT 被当成「通过」。报告带版本号（本版 5）。
 - 档位唯一派生点 `severity` / `drift_severity`；看护配置 `load_config` 是唯一读面。
+- **哈希覆盖面**：`modelHash` 覆盖 `models/**/*.toml`（按 repo 相对路径字典序累加）；`assets_hash`
+  覆盖 `models/` 下 `.toml` / `.md` / `.schema.json`（收口自检的「本轮是否动过架构资产」判据）；
+  `file_hash` / `file_hash_of` 是写面乐观锁（文件名单值语义，与前者不可比）。
 
 ## 特殊场景
 

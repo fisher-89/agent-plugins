@@ -1,4 +1,4 @@
-# 02 · core 分层（33 元素 / 92 关系）
+# 02 · core 分层（33 元素 / 93 关系）
 # 与基础设施无关的领域与流程引擎；出边只沿本层内部的依赖方向，全部边 = Cargo [dependencies] 的 workspace 内声明。
 
 [element."Backend.Core"]
@@ -656,6 +656,11 @@ from = "Backend.Core.Archi.Graph"
 to = "Backend.Core.Archi.Model"
 desc = "图节点 / 边索引读模型 AST"
 types = ["Diagnostic", "Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Foundation"
+desc = "文件身份错位判据（misfiledElement）的期望路径经布局单点派生"
 
 [[relation]]
 from = "Backend.Core.Archi.Parse"

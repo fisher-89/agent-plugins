@@ -446,6 +446,11 @@ trait Ops {
     fn is_fqn(fqn: &str) -> bool {
         super::paths::is_fqn(fqn)
     }
+
+    /// 元素模型文件（toml）的派生单点：`<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（与 `contract_path` 同款、共用 `is_fqn` 闸与目录段 / 叶段派生子件）。写面自动寻址与 `misfiledElement` 判据共用这一条派生；FQN 形态非法 → `None`。
+    fn element_path(root: &std::path::Path, fqn: &str) -> Option<std::path::PathBuf> {
+        super::paths::element_path(root, fqn)
+    }
 }
 
 impl Ops for () {}

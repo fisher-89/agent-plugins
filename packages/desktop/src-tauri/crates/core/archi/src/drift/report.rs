@@ -8,7 +8,7 @@
 //! 声明的 `ArchiApiFindingKind`）** 各持一份 `ALL` 常量（`ALL` / `as_str` 以同 crate
 //! 的 inherent impl 留在本文件）——新增变体必须同补 `ALL`（长度即红灯），
 //! 语料对拍覆盖全部取值。三组词汇 MUST NOT 复用既有 DTO 词汇（`DiagnosticKind` 结构
-//! 诊断十一类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
+//! 诊断十四类 / `EdgeMark` / `NodeMark` 画布标记）——混用会让「结构错」「漂移违例」两类
 //! 在类型上不可辨。（观察项那一组词汇已退役：`unfulfilledDeclaration` /
 //! `unusedDeclaration` 两值并入漂移组。）
 //!

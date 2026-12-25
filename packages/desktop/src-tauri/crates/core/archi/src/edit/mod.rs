@@ -1,41 +1,39 @@
-//! 写回原语族：纯函数 `apply_*`（源文本进、交付文本 + 搬迁块 [`Reorder`] 出）与计划函数
-//! `plan_*`（读盘定位 + 纯函数 + 待落盘产物 [`ModelWrite`] + 反馈面 [`WriteOutcome`]）。
+//! 写回原语族：纯函数 `apply_*`（源文本进、交付文本出）与计划函数 `plan_*`（读盘定位 +
+//! 纯函数 + 待落盘产物 [`ModelWrite`] + 删除标志 + 反馈面 [`WriteOutcome`]）。
 //!
-//! 三层形状固定：`apply_*` 只碰文本（零文件系统）；`plan_*` 只读盘
-//! （`parse_dir` 结构诊断前置 → 存在性 / 落点 / 端点前置 → 读源 → `expect` → `apply_*`
-//! → 填 `hash` → 装反馈面）；反馈面（[`warnings`]）只重述既有判据面的词。
-//! **零写盘、零子进程、零 Tauri**——模型落盘不在本模块（落盘单点是 infra 侧的原子写，
-//! 壳层命令面与 agent 写工具共用一份实现）。
+//! 三层形状固定：`apply_*` 只碰文本（零文件系统）；`plan_*` 只读盘（`parse_dir` 结构
+//! 诊断前置 → 存在性 / 落点 / 端点前置 → 读源 → `expect` → `apply_*` → 填 `hash` → 装
+//! 反馈面）；反馈面（[`warnings`]）只重述既有判据面的词。**零写盘、零子进程、零 Tauri**
+//! ——模型落盘不在本模块（落盘单点是 infra 侧的原子写与真删文件两形态，壳层命令面与
+//! agent 写工具共用一份实现）。
 //!
-//! 产出顺序固定为「改 AST → **规范化** → 渲染 → 表头计数回填 → 重解析自证零诊断 →
-//! 回读逐字段一致」，且被自证 / 被回读的文本**逐字等于**交出的 `content`（MUST NOT
-//! 先验后改）。渲染经 `toml_edit`：既有键原位不动（更新时沿用原值的 decor），新键追加到
-//! 元素表尾，新建元素按 `kind` / `api` / `entry` / `path` / `doc` / `summary` /
-//! `metadata` 规范序整表写出。
+//! 产出顺序固定为「改 AST → **规范化** → 渲染 → 重解析自证零诊断 → 回读逐字段一致」，
+//! 且被自证 / 被回读的文本**逐字等于**交出的 `content`（MUST NOT 先验后改）。渲染经
+//! `toml_edit`：既有键原位不动（更新时沿用原值的 decor），新键追加到元素表尾，新建元素
+//! 按 `kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 规范序整表写出。
 //!
-//! **写入序不变量**（[`layout`] 的唯一职责）：交付文本恒满足 E1 父先于子 / E2 子树连续
-//! （元素面）与 R1 同一 `from` 组连续（关系面）；规范序 = DFS + 同层首次出现序、组连续 +
-//! 组间首次出现序 + 组内原样，取**最小移动**形式——对已合规的文件是 no-op，同层手排序与
-//! 块内字节（键序 / decor / 注释 / 空行）逐字保留。搬迁块经 [`WriteOutcome::reordered`]
-//! 报出。三条边界：**射程**单文件 + 表形态（内联表形态的元素条目不参与）；**不进自证链**
-//! （规范化没有 `Err` 臂，一个美观缺陷 MUST NOT 升级为写入失败——序由测试守）；**零暴露
-//! 面**（序违例不产诊断 / warning，也不设任何手动触发入口）。
+//! **写入序不变量（[`layout`] 的唯一职责）**：交付文本恒满足 **section 序**——元素区恒
+//! 在关系区之前（`[element."<FQN>"]` 一行 + 其后的若干 `[[relation]]`）；多元素残留文件
+//! 仍按既有元素面 DFS + 同层首次出现序归一。**零暴露面**：序违例不产诊断 / warning，
+//! 也不设任何手动触发入口（规范化无 `Err` 臂，美观缺陷 MUST NOT 升级为写入失败——序由
+//! 测试守）。
 //!
 //! **内联出边**：[`ElementSpec::relations`] 在一次元素写回里批量 upsert / delete 出边，
-//! 四条约束——同批 `to` 唯一、`action = delete` 项禁带字段、内联边只作用于目标文件
-//! （已声明在他处即 [`EditErrorKind::RelationOwnedElsewhere`]）、未列出的既有边零改动。
+//! 四条约束——同批 `to` 唯一、`action = delete` 项禁带字段、内联边只作用于 `from` 自己
+//! 的文件（错位由装载期 `relationNotOwned` 诊断挡下）、未列出的既有边零改动。
 //!
-//! **落点四情形**：既有元素落其声明文件（不同 `file` 即拒绝）；新建省略 `file` 落**父
-//! 元素**文件；单段 FQN 省略 `file` 即拒绝；给了 `file` 而目标文件缺席必须同时给
-//! [`ElementSpec::create`]（新文件表头由本模块按写后重解析计数生成）；模型声明目录缺席
-//! 且 `create = true` ⇒ 放行（目录建出归写盘消费面）。
+//! **自动寻址**：落点由 FQN 派生（[`element_path`] 单点）——新建元素恒落
+//! `models/<FQN 段链去叶段>/<叶段>.toml`（父目录由写盘消费面 `create_dir_all` 建出，
+//! 冷启动无需开关；新文件表头为 `# <FQN>` 一行）；既有元素仍落其 `element.file`（声明处
+//! 是真相）。新建的 FQN 形态须过 `is_fqn` ∧ 字符卫生（空白 / 引号 / 方括号 / `#` / 换行）。
 //!
-//! **删除与级联**：删除纯函数只有一个形态 [`apply_element_delete`]（[`DeleteSet`] =
-//! 元素集 + 关系对集；单元素删除是集合恰一个元素的退化形）。`cascade` 只承诺**同一模型
-//! 文件内**的子树与出入边闭包，闭包跨文件即 [`EditErrorKind::CascadeCrossFile`]。
+//! **删除 = 真删文件**：`plan_element_delete` 只判存在性与阻塞（子元素 / 入边——出边住
+//! `from` 自己的文件、随文件同生共死），放行即交 `WriteOutcome { removed: true,
+//! write: None }`；被删元素与别的元素同文件（手改多元素残留）时回落为「重写文件删块」
+//! （判据 = 写后重解析 `elements.len() == 0` 才走 remove）。
 //!
-//! 关系面的落点 = 既有 `(from, to)` 的**声明文件**（可以不是 `from` 元素文件）、新增
-//! 关系的 `from` 元素文件；同一 `(from, to)` 多处声明（模型面跨文件 / 同一源内）即
+//! 关系面的落点 = 既有 `(from, to)` 的**声明文件**；新增关系落 `element_path(from)`
+//! （= `from` 元素自己的文件）。同一 `(from, to)` 多处声明（模型面跨文件 / 同一源内）即
 //! fail-closed——改哪条、删哪条都是静默裁决。
 //!
 //! 三态语义：可清空位以 `Option<Option<T>>`（或「`Some` 空集合」同构）表达——`None`
@@ -51,20 +49,19 @@ mod layout;
 mod messages;
 pub mod warnings;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use foundation::layout::archi_graph_model_dir;
 use serde::Serialize;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
 
+use crate::api::paths::{element_path, is_fqn};
 use crate::drift::file_hash_of;
 use crate::dto::ElementKind;
 use crate::graph::ModelGraph;
 use crate::model::{Diagnostic, Element, Model, Relation};
 use crate::parse::{self, SourceParser, TomlParser};
 
-pub use layout::{Reorder, REORDER_BLOCKS_CAP};
 pub use messages::{EditError, EditErrorKind};
 pub use warnings::{delete_warnings, upsert_warnings, EditWarning};
 
@@ -81,7 +78,8 @@ pub struct ModelWrite {
     pub hash: String,
 }
 
-/// 元素写回规格：`fqn` + 可写字段的三态 + `kind`（新建判别）+ 内联出边 + 落点 + 乐观锁。
+/// 元素写回规格：`fqn` + 可写字段的三态 + `kind`（新建判别）+ 内联出边 + 乐观锁
+/// （落点由 FQN 自动派生，无 `file` / `create` 参数）。
 #[derive(Debug, Clone, Default)]
 pub struct ElementSpec {
     /// 目标元素完整限定名
@@ -103,10 +101,6 @@ pub struct ElementSpec {
     pub metadata: Option<BTreeMap<String, String>>,
     /// 内联出边（省略 / 空数组 = 出边不动；批量四条见模块 doc）
     pub relations: Vec<RelationSpec>,
-    /// 新建落点（repo 相对、模型声明目录一级 `*.toml`）；既有元素只允许同值
-    pub file: Option<String>,
-    /// 新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）
-    pub create: bool,
     /// 目标文件**当前**内容哈希（`None` = 不校验）
     pub expect: Option<String>,
 }
@@ -156,29 +150,6 @@ pub struct RelationSpec {
     pub action: WriteAction,
 }
 
-/// 删除动作的唯一入参形态：待删元素集 + 待删关系对集。
-///
-/// 单元素删除只是「集合恰含一个 FQN」的退化形——MUST NOT 另有第二种删除形态。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DeleteSet {
-    /// 待删元素 FQN
-    pub elements: BTreeSet<String>,
-    /// 待删关系对 `(from, to)`
-    pub relations: BTreeSet<(String, String)>,
-}
-
-impl DeleteSet {
-    /// 单元素退化形。
-    pub fn of(fqn: impl Into<String>) -> DeleteSet {
-        let mut elements = BTreeSet::new();
-        elements.insert(fqn.into());
-        DeleteSet {
-            elements,
-            relations: BTreeSet::new(),
-        }
-    }
-}
-
 /// 元素 / 关系计数（本文件 `counts` 与全模型 `model` 共用一形）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct WriteCounts {
@@ -201,11 +172,17 @@ pub struct RelationTally {
     pub unchanged: usize,
 }
 
-/// 计划层产物：待落盘三元组 + 反馈面（`warnings` 恒在场，空数组 = 无异常）。
+/// 计划层产物：目标文件 + 删除标志 + 待落盘三元组（写回时 `Some`、删除时 `None`）+
+/// 反馈面（`warnings` 恒在场，空数组 = 无异常）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteOutcome {
-    /// 待落盘产物（绝对路径 + 全文 + 写后哈希）
-    pub write: ModelWrite,
+    /// 目标模型文件（写与删共用；绝对路径）
+    pub file: PathBuf,
+    /// 本次是否真删文件（`true` = 该元素 toml 已删、出边随文件同生共死；空目录不删）
+    pub removed: bool,
+    /// 待落盘产物（绝对路径 + 全文 + 写后哈希）；写回时 `Some`，删除时 `None`
+    /// （没有待写文本 / 没有写后哈希，响应 `hash = null`）
+    pub write: Option<ModelWrite>,
     /// 已落盘、未阻断的事实（七条判据的子集；关系写面恒空）
     pub warnings: Vec<EditWarning>,
     /// 实际变化的参数面字段名（空 = 幂等）
@@ -218,8 +195,6 @@ pub struct WriteOutcome {
     pub counts: WriteCounts,
     /// 全模型计数（前值 ± 本次增量）
     pub model: WriteCounts,
-    /// 本次写回顺带搬迁的块（规范化所报；零值形态 `{"moved":0,"blocks":[]}` 恒在场）
-    pub reordered: Reorder,
 }
 
 // ---------------------------------------------------------------------------
@@ -231,11 +206,7 @@ pub struct WriteOutcome {
 ///
 /// 元素字段写回之后按 [`RelationSpec::action`] 逐条 upsert / delete 内联出边，未列出的
 /// 既有边零改动；被回读的对象是**同一份**交付文本（自证与回读共用 [`finish`] 的收口）。
-/// 产出 = 交付文本 + 本次顺带搬迁的块（规范化所报，见 [`layout::normalize`]）。
-pub fn apply_element_spec(
-    source: &str,
-    spec: &ElementSpec,
-) -> Result<(String, Reorder), EditError> {
+pub fn apply_element_spec(source: &str, spec: &ElementSpec) -> Result<String, EditError> {
     check_relation_batch(&spec.relations)?;
     let mut document = parse_source(source)?;
     let declared = document
@@ -271,90 +242,18 @@ pub fn apply_element_spec(
         table.insert(&spec.fqn, Item::Table(entry));
     }
     let expected = apply_inline_relations(&mut document, &spec.fqn, &spec.relations)?;
-    let reorder = layout::normalize(&mut document);
+    layout::normalize(&mut document);
     finish(document, |model| {
         verify_element(model, spec)?;
         verify_inline_relations(model, &spec.fqn, &spec.relations)?;
         verify_relation_count(model, expected)
     })
-    .map(|content| (content, reorder))
-}
-
-/// 单文件删除：按集合删关系对与元素表。
-///
-/// 缺 `element` 表 ⇒ `ElementTableMissing`；元素刻意 / 关系缺席 ⇒ `ElementNotFound` /
-/// `RelationNotFound`（事实段列该文件现有元素 / 关系对）。子元素与引用前置归
-/// [`plan_element_delete`]（跨文件、级联闭包）。产出 = 交付文本 + [`Reorder`]。
-pub fn apply_element_delete(source: &str, set: &DeleteSet) -> Result<(String, Reorder), EditError> {
-    let mut document = parse_source(source)?;
-    if !set.relations.is_empty() {
-        let entries = relation_entries_mut(&mut document)?;
-        let mut missing: Vec<String> = Vec::new();
-        for (from, to) in &set.relations {
-            let hits = relation_indexes(entries, from, to);
-            if hits.len() >= 2 {
-                return Err(relation_duplicated_in_source(from, to, hits.len()));
-            }
-            match hits.first().copied() {
-                Some(index) => {
-                    entries.remove(index);
-                }
-                None => missing.push(relation_pair_of(from, to)),
-            }
-        }
-        if !missing.is_empty() {
-            return Err(relation_absent_error(entries, &missing.join(" / ")));
-        }
-    }
-    if !set.elements.is_empty() {
-        let table = document
-            .as_table_mut()
-            .get_mut("element")
-            .and_then(Item::as_table_like_mut)
-            .ok_or_else(|| error(EditErrorKind::ElementTableMissing, "无从定位元素"))?;
-        let mut missing: Vec<String> = Vec::new();
-        for fqn in &set.elements {
-            if table.remove(fqn).is_none() {
-                missing.push(fqn.clone());
-            }
-        }
-        if !missing.is_empty() {
-            let existing: Vec<&str> = table.iter().map(|(key, _)| key).collect();
-            return Err(error(
-                EditErrorKind::ElementNotFound,
-                format!(
-                    "{}（现有元素：{}）",
-                    missing.join(" / "),
-                    existing.join(" / ")
-                ),
-            ));
-        }
-    }
-    let reorder = layout::normalize(&mut document);
-    finish(document, |model| {
-        for fqn in &set.elements {
-            if model.element(fqn).is_some() {
-                return Err(error(
-                    EditErrorKind::ReadBackMismatch,
-                    format!("{fqn} 仍可回读——未删净"),
-                ));
-            }
-        }
-        for (from, to) in &set.relations {
-            verify_relation_absent(model, from, to)?;
-        }
-        Ok(())
-    })
-    .map(|content| (content, reorder))
 }
 
 /// 单文件关系 upsert：命中 `(from, to)` 走原地三态改写（条数不变），缺席则追加一条
 /// `[[relation]]`（键缺席 ⇒ 新建条目数组，不报缺表）。同一源内该对多处声明 ⇒
 /// `RelationDuplicated`（改哪条都是静默裁决）。`apis` / `types` 的 `Some(&[])` 翻成删键
 /// （MUST NOT 渲染空数组——空数组与省略同义，parser 判 `invalidValue`）。
-///
-/// 新条目先 append 到条目数组尾，规范化随后并回其 `from` 组组尾（R1）。产出 = 交付文本
-/// + [`Reorder`]。
 pub fn apply_relation_upsert(
     source: &str,
     from: &str,
@@ -362,7 +261,7 @@ pub fn apply_relation_upsert(
     desc: Option<Option<&str>>,
     apis: Option<&[String]>,
     types: Option<&[String]>,
-) -> Result<(String, Reorder), EditError> {
+) -> Result<String, EditError> {
     let mut document = parse_source(source)?;
     let entries = relation_entries_mut(&mut document)?;
     let before = entries.len();
@@ -382,22 +281,17 @@ pub fn apply_relation_upsert(
             before + 1
         }
     };
-    let reorder = layout::normalize(&mut document);
+    layout::normalize(&mut document);
     finish(document, |model| {
         verify_relation_upsert(model, from, to, desc, apis, types)?;
         verify_relation_count(model, expected)
     })
-    .map(|content| (content, reorder))
 }
 
 /// 单文件删关系条目：命中**唯一**条目即删该条，缺席 ⇒ `RelationNotFound`（事实段列该
 /// 文件现有关系对）；同一源内该对多处声明 ⇒ `RelationDuplicated`（一次删多条是静默
-/// 裁决）。产出 = 交付文本 + [`Reorder`]。
-pub fn apply_relation_delete(
-    source: &str,
-    from: &str,
-    to: &str,
-) -> Result<(String, Reorder), EditError> {
+/// 裁决）。
+pub fn apply_relation_delete(source: &str, from: &str, to: &str) -> Result<String, EditError> {
     let mut document = parse_source(source)?;
     let entries = relation_entries_mut(&mut document)?;
     let before = entries.len();
@@ -409,12 +303,11 @@ pub fn apply_relation_delete(
         return Err(relation_absent_error(entries, &relation_pair_of(from, to)));
     };
     entries.remove(index);
-    let reorder = layout::normalize(&mut document);
+    layout::normalize(&mut document);
     finish(document, |model| {
         verify_relation_absent(model, from, to)?;
         verify_relation_count(model, before - 1)
     })
-    .map(|content| (content, reorder))
 }
 
 // ---------------------------------------------------------------------------
@@ -424,9 +317,9 @@ pub fn apply_relation_delete(
 /// 元素 upsert 的计划：定位 + 前置 + 读源 + `expect` + [`apply_element_spec`] + `hash`
 /// + 反馈面（`changed` / `created` / `relations` / `counts` / `model` / `warnings`）。
 ///
-/// 落点四情形（设计 D-4）：既有元素落其声明文件；新建省略 `file` 落父元素文件；单段
-/// FQN 省略 `file` 即拒绝；给了 `file` 而目标文件缺席必须同时给 `create`——新文件表头由
-/// 本函数按写后重解析计数生成后再自证。
+/// 落点自动寻址（设计 D-6）：既有元素落其声明文件（声明处是真相）；新建元素恒落
+/// [`element_path`]（父目录由写盘消费面建出，冷启动无需开关）——新文件表头为
+/// `# <FQN>` 一行。
 pub fn plan_element_upsert(root: &Path, spec: &ElementSpec) -> Result<WriteOutcome, EditError> {
     let graph = load_model(root)?;
     let model = graph.model();
@@ -444,23 +337,16 @@ pub fn plan_element_upsert(root: &Path, spec: &ElementSpec) -> Result<WriteOutco
     if creating {
         check_create(&spec.fqn, spec.kind)?;
     }
-    let target = check_target(
-        root,
-        &spec.fqn,
-        spec.file.as_deref(),
-        spec.create,
-        existing,
-        model,
-    )?;
+    let target = check_target(root, &spec.fqn, existing, model)?;
     check_relation_batch(&spec.relations)?;
-    check_inline_relations(root, model, &spec.fqn, &target.file, &spec.relations)?;
+    check_inline_relations(model, &spec.fqn, &spec.relations)?;
     let changed = changed_fields(existing, spec);
     let tally = relation_tally(model, &spec.fqn, &spec.relations);
     let source = read_source(&target.file, creating)?;
     check_expect(&target.file, &source, spec.expect.as_deref())?;
-    let (body, reorder) = apply_element_spec(&source, spec)?;
+    let body = apply_element_spec(&source, spec)?;
     let content = if target.fresh {
-        new_file_content(&target.file, &body)?
+        new_file_content(&spec.fqn, &body)?
     } else {
         body
     };
@@ -472,26 +358,27 @@ pub fn plan_element_upsert(root: &Path, spec: &ElementSpec) -> Result<WriteOutco
         .map(|element| upsert_warnings(root, model, element, &changed, creating))
         .unwrap_or_default();
     Ok(WriteOutcome {
-        write,
+        file: write.file.clone(),
+        removed: false,
+        write: Some(write),
         warnings,
         changed,
         created: creating,
         relations: tally,
         counts,
         model: model_counts(model, element_delta(creating), relation_delta(tally)),
-        reordered: reorder,
     })
 }
 
-/// 元素删除的计划：元素必须存在。
+/// 元素删除的计划：元素必须存在；阻塞只看子元素（`DeleteHasChildren`）与入边
+/// （`DeleteHasRelations`）——出边住 `from` 自己的文件、随文件同生共死。
 ///
-/// `cascade = false`（缺省）有直接子元素 / 被任一关系引用即拒绝（fail-closed，措辞逐字
-/// 保留）；`cascade = true` 先算**同一模型文件内**的闭包（子树 ∪ 出入边），跨文件即
-/// [`EditErrorKind::CascadeCrossFile`] 且零文本产出。
+/// 放行即真删文件（`WriteOutcome { removed: true, write: None }`）；被删元素与别的元素
+/// 同文件（手改多元素残留）时回落为「重写文件删块」（判据 = 写后重解析
+/// `elements.len() == 0` 才走 remove）。**不删空目录**。
 pub fn plan_element_delete(
     root: &Path,
     fqn: &str,
-    cascade: bool,
     expect: Option<&str>,
 ) -> Result<WriteOutcome, EditError> {
     let graph = load_model(root)?;
@@ -502,58 +389,66 @@ pub fn plan_element_delete(
             format!("{fqn}（模型共 {} 个元素）", model.elements.len()),
         )
     })?;
-    let declared_file = element.file.clone();
-    let set = if cascade {
-        cascade_set(&graph, fqn, &declared_file)?
-    } else {
-        let children = graph.children(fqn);
-        if !children.is_empty() {
-            return Err(error(
-                EditErrorKind::DeleteHasChildren,
-                format!("{fqn} 的子元素：{}", children.join(" / ")),
-            ));
-        }
-        let blocking: BTreeSet<String> = graph
-            .depends_on(fqn)
-            .into_iter()
-            .chain(graph.depended_by(fqn))
-            .map(relation_pair)
-            .collect();
-        if !blocking.is_empty() {
-            return Err(error(
-                EditErrorKind::DeleteHasRelations,
-                format!(
-                    "{fqn}：{}",
-                    blocking.into_iter().collect::<Vec<String>>().join(" / ")
-                ),
-            ));
-        }
-        DeleteSet::of(fqn)
-    };
-    let file = root.join(&declared_file);
+    let children = graph.children(fqn);
+    if !children.is_empty() {
+        return Err(error(
+            EditErrorKind::DeleteHasChildren,
+            format!("{fqn} 的子元素：{}", children.join(" / ")),
+        ));
+    }
+    let incoming: Vec<String> = graph
+        .depended_by(fqn)
+        .into_iter()
+        .map(relation_pair)
+        .collect();
+    if !incoming.is_empty() {
+        return Err(error(
+            EditErrorKind::DeleteHasRelations,
+            format!("{fqn}：{}", incoming.join(" / ")),
+        ));
+    }
+    let file = root.join(&element.file);
     let source = read_source(&file, false)?;
     check_expect(&file, &source, expect)?;
-    let (content, reorder) = apply_element_delete(&source, &set)?;
-    let write = write_of(file, &content);
-    let written = recount(&write.content)?;
+    let relations_in_file = model
+        .relations
+        .iter()
+        .filter(|relation| relation.file == element.file)
+        .count() as isize;
+    let warnings = delete_warnings(root, element);
+    let remaining_source = remove_element_block(&source, fqn)?;
+    let remaining = recount(&remaining_source)?;
+    if remaining.elements.is_empty() {
+        return Ok(WriteOutcome {
+            file,
+            removed: true,
+            write: None,
+            warnings,
+            changed: Vec::new(),
+            created: false,
+            relations: RelationTally::default(),
+            counts: WriteCounts::default(),
+            model: model_counts(model, -1, -relations_in_file),
+        });
+    }
+    let write = write_of(file.clone(), &remaining_source);
+    let counts = counts_of(&remaining);
+    let relation_delta = remaining.relations.len() as isize - relations_in_file;
     Ok(WriteOutcome {
-        write,
-        warnings: delete_warnings(root, element),
+        file,
+        removed: false,
+        write: Some(write),
+        warnings,
         changed: Vec::new(),
         created: false,
         relations: RelationTally::default(),
-        counts: counts_of(&written),
-        model: model_counts(
-            model,
-            -(set.elements.len() as isize),
-            -(set.relations.len() as isize),
-        ),
-        reordered: reorder,
+        counts,
+        model: model_counts(model, -1, relation_delta),
     })
 }
 
-/// 关系 upsert 的计划：两端点须在案；落点 = 既有 `(from, to)` 的**声明文件**（可以
-/// 不是 `from` 元素文件）、新增关系落 `from` 元素声明文件；模型面多处声明 fail-closed。
+/// 关系 upsert 的计划：两端点须在案；落点 = 既有 `(from, to)` 的**声明文件**、新增关系
+/// 落 [`element_path`]（= `from` 元素自己的文件）；模型面多处声明 fail-closed。
 ///
 /// 反馈面薄形：`warnings` 恒空、`relations` 计一条、`changed` 为 `desc` / `apis` / `types`
 /// 的子集。
@@ -568,22 +463,29 @@ pub fn plan_relation_upsert(
 ) -> Result<WriteOutcome, EditError> {
     let graph = load_model(root)?;
     let model = graph.model();
-    let (from_element, _) = endpoints(model, from, to)?;
+    endpoints(model, from, to)?;
     let hits = relation_hits(model, from, to);
     check_relation_unique(&hits)?;
     let file = match hits.first() {
         Some(relation) => root.join(&relation.file),
-        None => root.join(&from_element.file),
+        None => element_path(root, from).ok_or_else(|| {
+            error(
+                EditErrorKind::FqnInvalid,
+                format!("{from} 无法派生模型文件路径（FQN 形态非法）"),
+            )
+        })?,
     };
     let created = hits.is_empty();
     let changed = relation_changed(hits.first().copied(), desc, apis, types);
     let source = read_source(&file, false)?;
     check_expect(&file, &source, expect)?;
-    let (content, reorder) = apply_relation_upsert(&source, from, to, desc, apis, types)?;
-    let write = write_of(file, &content);
+    let content = apply_relation_upsert(&source, from, to, desc, apis, types)?;
+    let write = write_of(file.clone(), &content);
     let written = recount(&write.content)?;
     Ok(WriteOutcome {
-        write,
+        file,
+        removed: false,
+        write: Some(write),
         warnings: Vec::new(),
         changed: changed.clone(),
         created,
@@ -595,12 +497,11 @@ pub fn plan_relation_upsert(
         },
         counts: counts_of(&written),
         model: model_counts(model, 0, isize::from(created)),
-        reordered: reorder,
     })
 }
 
-/// 关系删除的计划：两端点须在案；既有 `(from, to)` 的**声明文件**即落点（可以不是
-/// `from` 元素文件）；模型面缺席 / 多处声明都在读盘前 fail-closed。
+/// 关系删除的计划：两端点须在案；既有 `(from, to)` 的**声明文件**即落点；模型面缺席 /
+/// 多处声明都在读盘前 fail-closed。
 ///
 /// 反馈面同薄形：`warnings` 恒空、`relations` 计一条（`deleted`）、`changed` 空。
 pub fn plan_relation_delete(
@@ -633,11 +534,13 @@ pub fn plan_relation_delete(
     let file = root.join(&relation.file);
     let source = read_source(&file, false)?;
     check_expect(&file, &source, expect)?;
-    let (content, reorder) = apply_relation_delete(&source, from, to)?;
-    let write = write_of(file, &content);
+    let content = apply_relation_delete(&source, from, to)?;
+    let write = write_of(file.clone(), &content);
     let written = recount(&write.content)?;
     Ok(WriteOutcome {
-        write,
+        file,
+        removed: false,
+        write: Some(write),
         warnings: Vec::new(),
         changed: Vec::new(),
         created: false,
@@ -649,7 +552,6 @@ pub fn plan_relation_delete(
         },
         counts: counts_of(&written),
         model: model_counts(model, 0, -1),
-        reordered: reorder,
     })
 }
 
@@ -673,27 +575,18 @@ fn write_of(file: PathBuf, content: &str) -> ModelWrite {
     }
 }
 
-/// 自证链收口：渲染 → 重解析取计数（诊断非空即早失败）→ 表头回填 → 重解析自证 →
-/// `verify` 回读。被自证 / 被回读的文本逐字等于返回值。
+/// 自证链收口（一趟）：渲染 → 重解析自证零诊断 → `verify` 回读。被自证 / 被回读的文本
+/// 逐字等于返回值。首部注释块内的存量计数括号是惰性注释——MUST NOT 回填或删除。
 fn finish(
     document: DocumentMut,
     verify: impl FnOnce(&Model) -> Result<(), EditError>,
 ) -> Result<String, EditError> {
-    let rendered = document.to_string();
-    let counted = TomlParser::parse(&rendered);
-    if !counted.diagnostics.is_empty() {
-        return Err(self_check_failure(&counted.diagnostics));
+    let content = document.to_string();
+    let parsed = TomlParser::parse(&content);
+    if !parsed.diagnostics.is_empty() {
+        return Err(self_check_failure(&parsed.diagnostics));
     }
-    let content = backfill_header_counts(
-        &rendered,
-        counted.model.elements.len(),
-        counted.model.relations.len(),
-    );
-    let verified = TomlParser::parse(&content);
-    if !verified.diagnostics.is_empty() {
-        return Err(self_check_failure(&verified.diagnostics));
-    }
-    verify(&verified.model)?;
+    verify(&parsed.model)?;
     Ok(content)
 }
 
@@ -716,70 +609,6 @@ fn diagnostic_kinds(diagnostics: &[Diagnostic]) -> String {
         .map(|diagnostic| diagnostic.kind.as_str())
         .collect::<Vec<&str>>()
         .join(" / ")
-}
-
-/// 首部注释块（从首行起连续的空行 / `#` 注释行）内的**第一处**
-/// `（<数字> 元素 / <数字> 关系）` 回填两个数字；无该括号即原样返回（MUST NOT 新增），
-/// 块外零改动。
-fn backfill_header_counts(rendered: &str, elements: usize, relations: usize) -> String {
-    let header = &rendered[..header_block_end(rendered)];
-    let mut cursor = 0;
-    while let Some(offset) = header[cursor..].find('（') {
-        let open = cursor + offset;
-        let body = open + '（'.len_utf8();
-        let Some(element_end) = digit_end(header, body) else {
-            cursor = body;
-            continue;
-        };
-        let Some(after_mark) = header[element_end..]
-            .strip_prefix(" 元素 / ")
-            .map(|_| element_end + " 元素 / ".len())
-        else {
-            cursor = body;
-            continue;
-        };
-        let Some(relation_end) = digit_end(header, after_mark) else {
-            cursor = body;
-            continue;
-        };
-        if !header[relation_end..].starts_with(" 关系）") {
-            cursor = body;
-            continue;
-        }
-        // 拼接域是**整份渲染文本**：`header` 只是它的前缀，尾段从 `relation_end` 一路
-        // 带出首部注释块之后的全部正文（只收窄到 `header` 会截断整个模型表）。
-        let mut output = String::with_capacity(rendered.len() + 8);
-        output.push_str(&rendered[..body]);
-        output.push_str(&elements.to_string());
-        output.push_str(" 元素 / ");
-        output.push_str(&relations.to_string());
-        output.push_str(&rendered[relation_end..]);
-        return output;
-    }
-    rendered.to_owned()
-}
-
-/// 首部注释块的结束字节偏移（首行起连续的空行 / `#` 注释行；遇首个其它行即止）。
-fn header_block_end(rendered: &str) -> usize {
-    let mut end = 0;
-    for line in rendered.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        if !(trimmed.is_empty() || trimmed.starts_with('#')) {
-            break;
-        }
-        end += line.len();
-    }
-    end
-}
-
-/// 从 `start` 起连续 ASCII 数字的结束偏移（零个数字即 `None`）。
-fn digit_end(text: &str, start: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut index = start;
-    while index < bytes.len() && bytes[index].is_ascii_digit() {
-        index += 1;
-    }
-    (index > start).then_some(index)
 }
 
 /// `element` 表（缺席即建隐式外层表，渲染成 `[element."<FQN>"]` 单层表头）。
@@ -1226,25 +1055,10 @@ fn relation_delta(tally: RelationTally) -> isize {
     tally.created as isize - tally.deleted as isize
 }
 
-/// 新建文件的表头前置（D-5）：渲染完成后按写后重解析计数起手，再解析最终文本自证零诊断
-/// ——被交付的文本恒等于被自证的文本。
-///
-/// `<名>` = 文件名去 `.toml` 后缀的**字面**（不剥序号、不猜语义）。
-fn new_file_content(file: &Path, body: &str) -> Result<String, EditError> {
-    let counted = TomlParser::parse(body);
-    if !counted.diagnostics.is_empty() {
-        return Err(self_check_failure(&counted.diagnostics));
-    }
-    let name = file
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    let stem = name.strip_suffix(".toml").unwrap_or(name);
-    let content = format!(
-        "# {stem}（{} 元素 / {} 关系）\n\n{body}",
-        counted.model.elements.len(),
-        counted.model.relations.len()
-    );
+/// 新建文件的表头前置：首行恒 `# <FQN>` 一行（无括号、无计数，取 FQN 不取文件名），
+/// 空行后接正文；再解析最终文本自证零诊断——被交付的文本恒等于被自证的文本。
+fn new_file_content(fqn: &str, body: &str) -> Result<String, EditError> {
+    let content = format!("# {fqn}\n\n{body}");
     let verified = TomlParser::parse(&content);
     if !verified.diagnostics.is_empty() {
         return Err(self_check_failure(&verified.diagnostics));
@@ -1390,34 +1204,20 @@ fn check_relation_batch(relations: &[RelationSpec]) -> Result<(), EditError> {
     Ok(())
 }
 
-/// 内联出边的落点与端点前置：跨文件声明即点名并指向 `archi_relation`，端点缺席即
-/// [`EditErrorKind::RelationEndpointMissing`]。
+/// 内联出边的端点前置：端点缺席即 [`EditErrorKind::RelationEndpointMissing`]、同一
+/// `(from, to)` 多处声明即 `RelationDuplicated`（内联边只可能落在 `from` 自己的文件，
+/// 错位由装载期 `relationNotOwned` 诊断挡下）。
 fn check_inline_relations(
-    root: &Path,
     model: &Model,
     from: &str,
-    target: &Path,
     relations: &[RelationSpec],
 ) -> Result<(), EditError> {
     if relations.is_empty() {
         return Ok(());
     }
-    let target_relative = crate::api::display(root, target);
     for spec in relations {
         let hits = relation_hits(model, from, &spec.to);
         check_relation_unique(&hits)?;
-        if let Some(relation) = hits.first() {
-            if relation.file != target_relative {
-                return Err(error(
-                    EditErrorKind::RelationOwnedElsewhere,
-                    format!(
-                        "{} 现声明于 {}——内联边只作用于目标文件 {target_relative}；这条改用 archi_relation（落其声明文件）",
-                        relation_pair_of(from, &spec.to),
-                        relation.file
-                    ),
-                ));
-            }
-        }
         if model.element(&spec.to).is_none() {
             return Err(error(
                 EditErrorKind::RelationEndpointMissing,
@@ -1506,58 +1306,50 @@ fn verify_inline_relations(
     Ok(())
 }
 
-/// 级联闭包（**同一模型文件内**）：子树递归 ∪ 任一端在闭包内的关系；跨文件即
-/// [`EditErrorKind::CascadeCrossFile`] 且零文本产出（一次计划只承载一个文件、一次原子写）。
-fn cascade_set(graph: &ModelGraph, fqn: &str, declared_file: &str) -> Result<DeleteSet, EditError> {
-    let model = graph.model();
-    let mut elements: BTreeSet<String> = BTreeSet::new();
-    collect_subtree(graph, fqn, &mut elements);
-    let mut relations: BTreeSet<(String, String)> = BTreeSet::new();
-    for relation in &model.relations {
-        if elements.contains(&relation.from) || elements.contains(&relation.to) {
-            relations.insert((relation.from.clone(), relation.to.clone()));
-        }
-    }
-    let mut crossing: Vec<String> = Vec::new();
-    for member in &elements {
-        if let Some(element) = model.element(member) {
-            if element.file != declared_file {
-                crossing.push(format!("{member}（{}）", element.file));
-            }
-        }
-    }
-    for (from, to) in &relations {
-        for relation in relation_hits(model, from, to) {
-            if relation.file != declared_file {
-                crossing.push(format!("{}（{}）", relation_pair(relation), relation.file));
-            }
-        }
-    }
-    if !crossing.is_empty() {
-        crossing.sort();
-        crossing.dedup();
+/// 删元素块的文本回落（多元素残留文件，手改）：删该元素的 `[element."<FQN>"]` 表与
+/// 该 `from` 的 `[[relation]]` 条目 → 规范化 → 渲染 → 重解析自证 → 回读确认元素缺席。
+/// 写后重解析 `elements.len() == 0` 即走真删文件（[`plan_element_delete`] 判）。
+fn remove_element_block(source: &str, fqn: &str) -> Result<String, EditError> {
+    let mut document = parse_source(source)?;
+    let table = document
+        .as_table_mut()
+        .get_mut("element")
+        .and_then(Item::as_table_like_mut)
+        .ok_or_else(|| error(EditErrorKind::ElementTableMissing, "无从定位元素"))?;
+    if table.remove(fqn).is_none() {
         return Err(error(
-            EditErrorKind::CascadeCrossFile,
-            format!(
-                "{fqn} 的级联闭包跨出 {declared_file}：{}——cascade 只作用于同一模型文件，跨文件请逐文件删除",
-                crossing.join(" / ")
-            ),
+            EditErrorKind::ElementNotFound,
+            format!("{fqn}（该文件没有这个元素）"),
         ));
     }
-    Ok(DeleteSet {
-        elements,
-        relations,
+    if let Some(entries) = document
+        .as_table_mut()
+        .get_mut("relation")
+        .and_then(Item::as_array_of_tables_mut)
+    {
+        let mut index = entries.len();
+        while index > 0 {
+            index -= 1;
+            let owned = entries
+                .get(index)
+                .and_then(|entry| entry.get("from"))
+                .and_then(Item::as_str)
+                == Some(fqn);
+            if owned {
+                entries.remove(index);
+            }
+        }
+    }
+    layout::normalize(&mut document);
+    finish(document, |model| {
+        if model.element(fqn).is_some() {
+            return Err(error(
+                EditErrorKind::ReadBackMismatch,
+                format!("{fqn} 仍可回读——未删净"),
+            ));
+        }
+        Ok(())
     })
-}
-
-/// 子树递归收集（含自身；`children` 是 FQN 最长前缀推导的单点）。
-fn collect_subtree(graph: &ModelGraph, fqn: &str, out: &mut BTreeSet<String>) {
-    if !out.insert(fqn.to_owned()) {
-        return;
-    }
-    for child in graph.children(fqn) {
-        collect_subtree(graph, child, out);
-    }
 }
 
 /// 关系缺席的错误装配（独立删边与内联删边共用同一文案族——MUST NOT 为内联路径另写
@@ -1588,17 +1380,18 @@ fn load_model(root: &Path) -> Result<ModelGraph, EditError> {
     Ok(ModelGraph::build(outcome.model))
 }
 
-/// 新建元素的写面卫生前置：FQN 形态（要渲染成键，含这些字符会产出不可读的键）→
-/// `kind` 必填。只作用于**新建**——既有元素的 FQN 形态仍只由 parser 判。
+/// 新建元素的写面卫生前置：`is_fqn` 闸（拦 `/`、`\`、空段——FQN 直接当路径拼）∧ 字符
+/// 卫生（要渲染成键，含这些字符会产出不可读的键）→ `kind` 必填。只作用于**新建**——
+/// 既有元素的 FQN 形态仍只由 parser 判。
 fn check_create(fqn: &str, kind: Option<ElementKind>) -> Result<(), EditError> {
-    let invalid = fqn.is_empty()
+    let invalid = !is_fqn(fqn)
         || fqn
             .chars()
             .any(|ch| ch.is_whitespace() || matches!(ch, '"' | '[' | ']' | '#'));
     if invalid {
         return Err(error(
             EditErrorKind::FqnInvalid,
-            format!("{fqn:?} 含空白 / 引号 / 方括号 / # / 换行（写面要把它渲染成键）"),
+            format!("{fqn:?} 不过 is_fqn（/、\\、空段）或含空白 / 引号 / 方括号 / # / 换行（写面要把它拼成路径与键）"),
         ));
     }
     if kind.is_none() {
@@ -1617,101 +1410,40 @@ struct TargetPlan {
     fresh: bool,
 }
 
-/// 落点四情形：既有元素落其声明文件（给了不同 `file` 即拒绝）；新建省略 `file` 落
-/// **父元素**文件；单段 FQN 省略 `file` 即拒绝（新分层的落点必是人的判断）；给了
-/// `file` 而目标文件缺席必须同时给 `create`（防拼错名字造出幽灵文件）。模型声明目录缺席
-/// 且 `create = true` ⇒ 放行（目录建出归写盘消费面）。
+/// 落点自动寻址（两情形）：既有元素落其声明文件（声明处是真相）；新建元素恒落
+/// [`element_path`]（父目录由写盘消费面 `create_dir_all` 建出，冷启动无需开关）。
 ///
-/// 祖先须显式声明是既有前置：多段 FQN 的父元素不在案即 [`EditErrorKind::ParentMissing`]，
-/// 与落点是否显式给出无关（否则会造出 `orphanHierarchy`）。MUST NOT 按 `kind` / 首段 FQN
-/// 推落点——文件名里的语义序号不可推导。
+/// 祖先须显式声明是既有前置：多段 FQN 的父元素不在案即 [`EditErrorKind::ParentMissing`]
+/// （否则会造出 `orphanHierarchy`）；FQN 派生不出路径（形态非法）⇒
+/// [`EditErrorKind::FqnInvalid`]。
 fn check_target(
     root: &Path,
     fqn: &str,
-    file: Option<&str>,
-    create: bool,
     existing: Option<&Element>,
     model: &Model,
 ) -> Result<TargetPlan, EditError> {
     if let Some(element) = existing {
-        if let Some(given) = file {
-            if given != element.file {
-                return Err(error(
-                    EditErrorKind::TargetInvalid,
-                    format!(
-                        "{fqn} 现声明于 {}，不接受改落点 {given}（迁文件属独立语义）",
-                        element.file
-                    ),
-                ));
-            }
-        }
         return Ok(TargetPlan {
             file: root.join(&element.file),
             fresh: false,
         });
     }
-    let parent_file = match fqn.rsplit_once('.') {
-        Some((parent, _)) => {
-            let parent_element = model.element(parent).ok_or_else(|| {
-                error(
-                    EditErrorKind::ParentMissing,
-                    format!("{fqn} 的父 {parent} 未声明——祖先须显式声明，先声明父元素"),
-                )
-            })?;
-            Some(parent_element.file.clone())
-        }
-        None => None,
-    };
-    let Some(file) = file else {
-        let Some(parent_file) = parent_file else {
+    if let Some((parent, _)) = fqn.rsplit_once('.') {
+        if model.element(parent).is_none() {
             return Err(error(
-                EditErrorKind::TargetInvalid,
-                format!(
-                    "{fqn} 是单段 FQN（无父元素）——新建必须给出 file（模型声明目录一级的 *.toml）"
-                ),
+                EditErrorKind::ParentMissing,
+                format!("{fqn} 的父 {parent} 未声明——祖先须显式声明，先声明父元素"),
             ));
-        };
-        return Ok(TargetPlan {
-            file: root.join(&parent_file),
-            fresh: false,
-        });
-    };
-    if !is_single_model_file_name(file) {
-        return Err(error(
-            EditErrorKind::TargetInvalid,
-            format!("{file} 不在模型声明目录一级"),
-        ));
+        }
     }
-    let dir = archi_graph_model_dir(root);
-    if !dir.is_dir() && !create {
-        return Err(error(
-            EditErrorKind::TargetInvalid,
-            format!(
-                "{} 不存在——冷启动建模型需给 create = true（自动建出模型声明目录）",
-                dir.display()
-            ),
-        ));
-    }
-    let path = dir.join(file);
-    let fresh = !path.is_file();
-    if fresh && !create {
-        return Err(error(
-            EditErrorKind::TargetInvalid,
-            format!("{file} 不存在——新建文件需给 create = true（防拼错名字造出幽灵文件）"),
-        ));
-    }
-    Ok(TargetPlan { file: path, fresh })
-}
-
-/// 名称是否「模型声明目录一级的 `*.toml`」（单段、非绝对）。
-fn is_single_model_file_name(file: &str) -> bool {
-    let path = Path::new(file);
-    !file.is_empty()
-        && file.ends_with(".toml")
-        && !path.is_absolute()
-        && !file.contains('/')
-        && !file.contains('\\')
-        && path.components().count() == 1
+    let file = element_path(root, fqn).ok_or_else(|| {
+        error(
+            EditErrorKind::FqnInvalid,
+            format!("{fqn:?} 无法派生模型文件路径（FQN 形态非法）"),
+        )
+    })?;
+    let fresh = !file.is_file();
+    Ok(TargetPlan { file, fresh })
 }
 
 /// 读源：新建且目标文件尚不存在 ⇒ 空源（新文件的合法起点）；其余读失败即

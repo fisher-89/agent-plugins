@@ -125,6 +125,24 @@ impl SourceParser for TomlParser {
 /// 在此产出带位置的 `invalidValue`——serde 层只能给类型错的位置，拿不到逐项 `span`。
 fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    if raw.element.len() > 1 {
+        let mut declared: Vec<(&str, std::ops::Range<usize>)> = raw
+            .element.keys().map(|key| (key.get_ref().as_str(), key.span()))
+            .collect();
+        declared.sort_by_key(|(_, span)| span.start);
+        let fqns: Vec<&str> = declared.iter().map(|(fqn, _)| *fqn).collect();
+        let second = declared[1].1.clone();
+        diagnostics.push(Diagnostic {
+            kind: DiagnosticKind::MultipleElementsInFile,
+            message: format!(
+                "单文件多于一个元素（文件即身份：每元素一份 toml）：{}——一个文件只许一个元素表",
+                fqns.join(" / ")
+            ),
+            file: String::new(),
+            line: line_of(source, second.start),
+            column: Some(column_of(source, second.start)),
+        });
+    }
     let mut elements: Vec<Element> = Vec::with_capacity(raw.element.len());
     for (key, raw_element) in raw.element {
         let span = key.span();

@@ -130,7 +130,7 @@ pub struct ArchiDiagnostic {
     pub column: Option<u32>,
 }
 
-/// 结构诊断种类（封闭十一值：parser 免费五 + 自实现六；线格式 camelCase）。 类型名带 `Archi` 前缀是**线面约束**：specta 的类型注册表按裸类型名唯一，工作区 配置侧已有同名的 `DiagnosticKind`（两侧同名为注册冲突），故本枚举的导出名带 前缀；进程内仍以 [`DiagnosticKind`] 别名引用。
+/// 结构诊断种类（封闭十四值：parser 免费五 + parse 自实现一 + graph 自实现八；线格式 camelCase）。 类型名带 `Archi` 前缀是**线面约束**：specta 的类型注册表按裸类型名唯一，工作区 配置侧已有同名的 `DiagnosticKind`（两侧同名为注册冲突），故本枚举的导出名带 前缀；进程内仍以 [`DiagnosticKind`] 别名引用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ArchiDiagnosticKind {
@@ -156,6 +156,12 @@ pub enum ArchiDiagnosticKind {
     OutsidePath,
     /// 同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9）
     DuplicatePath,
+    /// 单文件元素表 > 1（「每元素一份 toml」的机械判据；位置取第 2 个元素表头，message 列全部 FQN）
+    MultipleElementsInFile,
+    /// 元素 FQN ≠ 路径派生 FQN（`element.file` ≠ `<archi_models_rel_dir>/<dir_segments>/<leaf_name>.toml`；单段 FQN 期望 `models/<FQN>.toml`）
+    MisfiledElement,
+    /// `relation.file` ≠ `from` 元素声明文件（出边归属 = `from` 元素所在文件；`from` 缺席归 `unknownReference`，跳过）
+    RelationNotOwned,
 }
 
 /// 文档资产：`<叶段>.md` 的段名与体量（**零正文**）。 文档无结构（段名任意），故只报段名让调用方判断「要不要整读」；正文一律用 `read` 取。

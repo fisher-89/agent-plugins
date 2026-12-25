@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use foundation::layout::archi_graph_model_dir;
+use foundation::layout::archi_models_dir;
 
 use crate::dto::{DiagnosticKind, ElementKind};
 
@@ -50,14 +50,14 @@ impl Drop for TempDir {
 
 /// 在 `<root>/.dev-team/architecture/graph/model/` 下落一个模型声明文件。
 fn write_model(root: &Path, name: &str, content: &str) {
-    let dir = archi_graph_model_dir(root);
+    let dir = archi_models_dir(root);
     fs::create_dir_all(&dir).expect("创建模型声明目录失败");
     fs::write(dir.join(name), content).expect("写模型文件失败");
 }
 
 /// 在 `<root>/.dev-team/architecture/graph/model/` 下落一个非 UTF-8 文件（读盘失败面）。
 fn write_broken_model(root: &Path, name: &str) {
-    let dir = archi_graph_model_dir(root);
+    let dir = archi_models_dir(root);
     fs::create_dir_all(&dir).expect("创建模型声明目录失败");
     fs::write(dir.join(name), [0xff_u8, 0xfe, 0x00, 0x80]).expect("写坏文件失败");
 }
@@ -376,7 +376,7 @@ fn 模型目录不存在返回空模型零诊断() {
 #[test]
 fn 空目录与空文件与仅注释文件均为空模型() {
     let empty_dir = TempDir::new("empty-dir");
-    fs::create_dir_all(archi_graph_model_dir(empty_dir.root())).expect("建空目录");
+    fs::create_dir_all(archi_models_dir(empty_dir.root())).expect("建空目录");
     let outcome = parse_dir(empty_dir.root());
     assert!(outcome.diagnostics.is_empty());
     assert!(outcome.model.elements.is_empty());
@@ -415,7 +415,7 @@ fn 非toml与子目录文件不参与聚合() {
         "x.toml.bak",
         "[element.\"App.Bak\"]\nkind = \"module\"\n",
     );
-    let nested = archi_graph_model_dir(temp.root()).join("nested");
+    let nested = archi_models_dir(temp.root()).join("nested");
     fs::create_dir_all(&nested).expect("建子目录");
     fs::write(
         nested.join("y.toml"),

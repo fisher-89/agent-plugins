@@ -20,7 +20,6 @@ fn variant(kind: EditErrorKind) -> &'static str {
         EditErrorKind::ElementNotTable => "ElementNotTable",
         EditErrorKind::ParentMissing => "ParentMissing",
         EditErrorKind::RelationEndpointMissing => "RelationEndpointMissing",
-        EditErrorKind::TargetInvalid => "TargetInvalid",
         EditErrorKind::ElementKindMissing => "ElementKindMissing",
         EditErrorKind::ElementAlreadyExists => "ElementAlreadyExists",
         EditErrorKind::FqnInvalid => "FqnInvalid",
@@ -34,21 +33,18 @@ fn variant(kind: EditErrorKind) -> &'static str {
         EditErrorKind::RelationDuplicated => "RelationDuplicated",
         EditErrorKind::RelationDeleteHasFields => "RelationDeleteHasFields",
         EditErrorKind::RelationDuplicateInBatch => "RelationDuplicateInBatch",
-        EditErrorKind::CascadeCrossFile => "CascadeCrossFile",
-        EditErrorKind::RelationOwnedElsewhere => "RelationOwnedElsewhere",
         EditErrorKind::RenderSelfCheck => "RenderSelfCheck",
         EditErrorKind::ReadBackMismatch => "ReadBackMismatch",
     }
 }
 
-/// 判据句文案表（design 数据模型表第二列，23 条逐字；变体名 → 判据句）。
-const CRITERIA: [(&str, &str); 23] = [
+/// 判据句文案表（design 数据模型表第二列，20 条逐字；变体名 → 判据句）。
+const CRITERIA: [(&str, &str); 20] = [
     ("ModelHasDiagnostics", "模型存在结构诊断，拒绝写回"),
     ("ElementNotFound", "元素不存在"),
     ("ElementNotTable", "元素声明不是表形态"),
     ("ParentMissing", "父元素不在案"),
     ("RelationEndpointMissing", "关系端点元素不存在"),
-    ("TargetInvalid", "落点非法"),
     ("ElementKindMissing", "新建元素缺 kind"),
     ("ElementAlreadyExists", "元素已在案"),
     ("FqnInvalid", "元素 FQN 形态非法"),
@@ -65,8 +61,6 @@ const CRITERIA: [(&str, &str); 23] = [
         "RelationDuplicateInBatch",
         "同一批 relations 重复声明同一目标",
     ),
-    ("CascadeCrossFile", "级联闭包跨模型文件"),
-    ("RelationOwnedElsewhere", "内联边声明在别的模型文件"),
     ("RenderSelfCheck", "写回渲染自证失败"),
     ("ReadBackMismatch", "回读不一致"),
 ];
@@ -230,8 +224,8 @@ fn 零Display与Error实现() {
 /// 边界：`error(kind, "字面量")` 与 `error(kind, String)` 两入参形态产出的值相等。
 #[test]
 fn 构造单点两入参形态同值() {
-    let from_literal: EditError = error(EditErrorKind::TargetInvalid, "落点事实");
-    let from_string = error(EditErrorKind::TargetInvalid, String::from("落点事实"));
+    let from_literal: EditError = error(EditErrorKind::ElementNotFound, "落点事实");
+    let from_string = error(EditErrorKind::ElementNotFound, String::from("落点事实"));
     assert_eq!(from_literal, from_string, "`impl Into<String>` 两臂同值");
 }
 
@@ -243,8 +237,6 @@ fn 四新变体在册() {
     for kind in [
         EditErrorKind::RelationDeleteHasFields,
         EditErrorKind::RelationDuplicateInBatch,
-        EditErrorKind::CascadeCrossFile,
-        EditErrorKind::RelationOwnedElsewhere,
     ] {
         assert!(
             EditErrorKind::ALL.contains(&kind),

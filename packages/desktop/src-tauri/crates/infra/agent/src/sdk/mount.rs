@@ -93,12 +93,10 @@ pub(crate) struct WriteLimits {
     pub(crate) text: usize,
     /// `entry` / `doc` 指针
     pub(crate) pointer: usize,
-    /// `file`（模型声明目录一级 `*.toml`）
-    pub(crate) file: usize,
 }
 
 /// 两写工具入参上限的唯一定义（256 / 32 / 1024 / 32 / 64 / 512 / 64 / 128 / 512 /
-/// 1024 / 256）；`apis` / `types` 条数不设上限（单项长度照限）。
+/// 1024）；`apis` / `types` 条数不设上限（单项长度照限）。
 pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
     fqn: 256,
     path_items: 32,
@@ -110,7 +108,6 @@ pub(crate) const WRITE_LIMITS: WriteLimits = WriteLimits {
     relation_api: 128,
     text: 512,
     pointer: 1024,
-    file: 256,
 };
 
 /// `propose_config` 专用工具名（config 会话唯一提案出口）：常量本体驻执行体模块
@@ -462,8 +459,9 @@ fn archi_check_definition() -> ToolDefinition {
 /// 全由封闭词表派生，上限取 [`WRITE_LIMITS`]）。
 ///
 /// 描述面只答四件事（形态归本工具参数面与 parser 诊断）：写盘原子且坏
-/// 文本不可产出、`expect` ↔ `hash` 闭环、`cascade` 只同一模型文件、**写入把目标文件归一
-/// 到规范序**（手改拆开的子树会被合回，顺带搬家的块经 `reordered` 报出）。
+/// 文本不可产出、`expect` ↔ `hash` 闭环、**落点自动派生**（无 `file` / `create`；
+/// 新建恒落 `models/<FQN 段链去叶段>/<叶段>.toml`，既有落其声明文件）、**删除 = 真删
+/// 文件**（阻塞只看子元素与入边——出边住 `from` 自己的文件、随文件同生共死）。
 fn archi_element_definition() -> ToolDefinition {
     ToolDefinition {
         name: ARCHI_ELEMENT_TOOL.to_owned(),
@@ -471,11 +469,10 @@ fn archi_element_definition() -> ToolDefinition {
             "写架构模型的一个元素（元素 upsert / delete，可内联出边）：参数面即字段清单，",
             "工具负责渲染 + 重解析自证 + 回读 ⇒ 坏文本不可产出（任一失败即 Err 且零落盘）。",
             "三态：字段省略 = 不动、给 null = 清空、给值 = 设值。",
+            "落点自动派生：新建元素恒落 models/<FQN 段链去叶段>/<叶段>.toml（父目录自动建出），既有元素落其声明文件。",
+            "删除 = 真删文件（阻塞只看子元素与入边——出边随文件同生共死），响应 hash = null。",
             "乐观锁：expect 填目标文件当前内容哈希（上一轮响应的 hash 或 archi_detail 的 fileHash 可直接用），",
             "不匹配即 Err 且不写盘；响应里的 hash 就是写后新值。",
-            "cascade 只作用于**同一模型文件内**的子树与出入边（闭包跨文件即 Err 点名文件与阻塞项）。",
-            "写入还会把目标文件归一到规范序（子树连续 + 关系组连续）：手改拆开的子树会在下一次工具写时被合回，",
-            "顺带搬家的块经响应 reordered 报出（moved 为块数真值、blocks 至多 8 项）；",
             "字段值域与形态看本工具各参数（参数面即字段清单）；写完用 archi_check 自查"
         )
         .to_owned(),
@@ -485,7 +482,7 @@ fn archi_element_definition() -> ToolDefinition {
                 "action": {
                     "type": "string",
                     "enum": WriteAction::ALL.map(WriteAction::as_str),
-                    "description": "必填：upsert（建或改）/ delete（删；只取 element / cascade / expect）"
+                    "description": "必填：upsert（建或改）/ delete（删；只取 element / expect）"
                 },
                 "element": {
                     "type": "string",
@@ -568,19 +565,6 @@ fn archi_element_definition() -> ToolDefinition {
                 "expect": {
                     "type": "string",
                     "description": "目标文件当前内容哈希（sha256:<hex>）：省略 = 不校验；取上一轮响应的 hash 或 archi_detail 的 fileHash"
-                },
-                "file": {
-                    "type": "string",
-                    "maxLength": WRITE_LIMITS.file,
-                    "description": "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）；模型声明目录不存在时也自动建出（冷启动首个元素）"
-                },
-                "create": {
-                    "type": "boolean",
-                    "description": "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false；模型声明目录不存在时也自动建出（冷启动首个元素）"
-                },
-                "cascade": {
-                    "type": "boolean",
-                    "description": "仅 action = delete：级联删除同一模型文件内的子树与出入边；缺省 false。配 action = upsert 即 Err"
                 }
             },
             "required": ["action", "element"]
@@ -590,7 +574,8 @@ fn archi_element_definition() -> ToolDefinition {
 
 /// `archi_relation` 定义（单条关系 upsert / delete；响应是薄形，不付全量重解析）。
 ///
-/// 描述面与 `archi_element` 同四件事（关系面口径的第四件：同 `from` 组连续）。
+/// 描述面与 `archi_element` 同四件事（关系面口径的落点：既有边落其声明文件、新增边落
+/// `from` 元素自己的文件）。
 fn archi_relation_definition() -> ToolDefinition {
     ToolDefinition {
         name: ARCHI_RELATION_TOOL.to_owned(),
@@ -600,8 +585,6 @@ fn archi_relation_definition() -> ToolDefinition {
             "落点 = 该关系声明的文件；新增关系落 from 元素所在文件。",
             "乐观锁：expect 填目标文件当前内容哈希（上一轮响应的 hash 或 archi_detail 的 fileHash），",
             "不匹配即 Err 且不写盘；响应里的 hash 就是写后新值。",
-            "写入还会把目标文件归一到规范序（同一 from 的关系条目连续）：手改拆开的关系组会在下一次工具写时被并回，",
-            "顺带搬家的块经响应 reordered 报出（moved 为块数真值、blocks 至多 8 项）；",
             "一次只动一条边——同一元素的多条边用 archi_element 的内联 relations，判据读数用 archi_check 取"
         )
         .to_owned(),

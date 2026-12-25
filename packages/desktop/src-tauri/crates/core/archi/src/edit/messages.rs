@@ -27,7 +27,7 @@ impl EditError {
     }
 }
 
-/// 写面判据（封闭二十三值：前置组二十一 + 自证组二）。
+/// 写面判据（封闭二十值：前置组十八 + 自证组二）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditErrorKind {
     /// 模型结构诊断非空（写坏模型 = 读出错）
@@ -40,13 +40,11 @@ pub enum EditErrorKind {
     ParentMissing,
     /// 关系端点元素未声明
     RelationEndpointMissing,
-    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）
-    TargetInvalid,
     /// 新建元素缺 `kind`
     ElementKindMissing,
     /// 元素已在案（给 `kind` 即新建意图，与在案冲突）
     ElementAlreadyExists,
-    /// 新建元素的 FQN 形态非法（含空白 / 引号 / 方括号 / `#` / 换行）
+    /// 新建元素的 FQN 形态非法（含空白 / 引号 / 方括号 / `#` / 换行，或不过 `is_fqn`：`/`、`\`、空段）
     FqnInvalid,
     /// 模型文件读取失败
     SourceReadFailed,
@@ -58,7 +56,7 @@ pub enum EditErrorKind {
     ExpectMismatch,
     /// 元素仍有已声明子元素，拒绝删除
     DeleteHasChildren,
-    /// 元素仍被关系引用，拒绝删除
+    /// 元素仍被入边引用，拒绝删除
     DeleteHasRelations,
     /// 目标关系不在案
     RelationNotFound,
@@ -68,10 +66,6 @@ pub enum EditErrorKind {
     RelationDeleteHasFields,
     /// 同一批 `relations` 重复声明同一目标（先 upsert 后 delete 取决于数组序）
     RelationDuplicateInBatch,
-    /// 级联闭包跨模型文件（一次计划只承载一个文件）
-    CascadeCrossFile,
-    /// 内联边已声明在别的模型文件（一次计划只写一个文件）
-    RelationOwnedElsewhere,
     /// 渲染后重解析出诊断（自证失败，零文本产出）
     RenderSelfCheck,
     /// 回读值与规格不一致（零文本产出）
@@ -87,7 +81,6 @@ impl EditErrorKind {
             EditErrorKind::ElementNotTable => "元素声明不是表形态",
             EditErrorKind::ParentMissing => "父元素不在案",
             EditErrorKind::RelationEndpointMissing => "关系端点元素不存在",
-            EditErrorKind::TargetInvalid => "落点非法",
             EditErrorKind::ElementKindMissing => "新建元素缺 kind",
             EditErrorKind::ElementAlreadyExists => "元素已在案",
             EditErrorKind::FqnInvalid => "元素 FQN 形态非法",
@@ -96,26 +89,23 @@ impl EditErrorKind {
             EditErrorKind::ElementTableMissing => "模型源缺少 element 表",
             EditErrorKind::ExpectMismatch => "目标文件已变",
             EditErrorKind::DeleteHasChildren => "元素仍有已声明子元素，拒绝删除",
-            EditErrorKind::DeleteHasRelations => "元素仍被关系引用，拒绝删除",
+            EditErrorKind::DeleteHasRelations => "元素仍被入边引用，拒绝删除",
             EditErrorKind::RelationNotFound => "关系不存在",
             EditErrorKind::RelationDuplicated => "关系多处声明",
             EditErrorKind::RelationDeleteHasFields => "内联删边项带了字段",
             EditErrorKind::RelationDuplicateInBatch => "同一批 relations 重复声明同一目标",
-            EditErrorKind::CascadeCrossFile => "级联闭包跨模型文件",
-            EditErrorKind::RelationOwnedElsewhere => "内联边声明在别的模型文件",
             EditErrorKind::RenderSelfCheck => "写回渲染自证失败",
             EditErrorKind::ReadBackMismatch => "回读不一致",
         }
     }
 
     /// 全部判据（与 `criterion()` 的分支集合逐值相等——长度即对拍判据）。
-    pub const ALL: [EditErrorKind; 23] = [
+    pub const ALL: [EditErrorKind; 20] = [
         EditErrorKind::ModelHasDiagnostics,
         EditErrorKind::ElementNotFound,
         EditErrorKind::ElementNotTable,
         EditErrorKind::ParentMissing,
         EditErrorKind::RelationEndpointMissing,
-        EditErrorKind::TargetInvalid,
         EditErrorKind::ElementKindMissing,
         EditErrorKind::ElementAlreadyExists,
         EditErrorKind::FqnInvalid,
@@ -129,8 +119,6 @@ impl EditErrorKind {
         EditErrorKind::RelationDuplicated,
         EditErrorKind::RelationDeleteHasFields,
         EditErrorKind::RelationDuplicateInBatch,
-        EditErrorKind::CascadeCrossFile,
-        EditErrorKind::RelationOwnedElsewhere,
         EditErrorKind::RenderSelfCheck,
         EditErrorKind::ReadBackMismatch,
     ];

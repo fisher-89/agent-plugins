@@ -12,14 +12,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use foundation::layout::archi_graph_model_dir;
+use foundation::layout::archi_models_dir;
 use serde_json::json;
 
 use crate::dto::{self, DiagnosticKind};
 use crate::edit::{EditErrorKind, ElementSpec, RelationSpec, WriteAction};
 use crate::model::{Model, ParseOutcome, Relation};
 use crate::parse::{SourceParser, TomlParser, ELEMENT_FIELD_NAMES};
-use crate::{apply_element_spec, apply_relation_upsert, is_fqn, plan_relation_upsert, Reorder};
+use crate::{apply_element_spec, apply_relation_upsert, is_fqn, plan_relation_upsert};
 
 // ---------------------------------------------------------------------------
 // 解析 / 断言 helper
@@ -138,7 +138,7 @@ impl TempDir {
 
     /// 落一个模型文件并返回其绝对路径。
     fn write_model(&self, name: &str, content: &str) -> PathBuf {
-        let dir = archi_graph_model_dir(&self.0);
+        let dir = archi_models_dir(&self.0);
         fs::create_dir_all(&dir).expect("创建模型声明目录失败");
         let path = dir.join(name);
         fs::write(&path, content).expect("写模型文件失败");
@@ -653,7 +653,7 @@ const WRITE_SOURCE: &str = concat!(
 /// 正向：`types = None` ⇒ 既有键与值原地不动。
 #[test]
 fn 写面types为None时原地不动() {
-    let (content, _) =
+    let content =
         apply_relation_upsert(WRITE_SOURCE, "App.Auth", "App.Billing", None, None, None)
             .expect("只读三态写应成功");
     assert!(
@@ -672,7 +672,7 @@ fn 写面types为None时原地不动() {
 #[test]
 fn 写面types空集合删键() {
     let empty: Vec<String> = Vec::new();
-    let (content, _) = apply_relation_upsert(
+    let content = apply_relation_upsert(
         WRITE_SOURCE,
         "App.Auth",
         "App.Billing",
@@ -704,7 +704,7 @@ fn 写面types空集合删键() {
 #[test]
 fn 写面types设值回读逐项相等() {
     let types = vec!["TypeB".to_owned(), "TypeC".to_owned()];
-    let (content, _) = apply_relation_upsert(
+    let content = apply_relation_upsert(
         WRITE_SOURCE,
         "App.Auth",
         "App.Billing",
@@ -735,7 +735,7 @@ fn 写面新建关系键序五键() {
     );
     let apis = vec!["ApiX".to_owned()];
     let types = vec!["TypeA".to_owned()];
-    let (content, _) = apply_relation_upsert(
+    let content = apply_relation_upsert(
         source,
         "App.Auth",
         "App.Billing",
@@ -896,8 +896,7 @@ fn 写面types同值重放即幂等() {
     assert!(first.changed.is_empty(), "同值 ⇒ changed 空");
     assert!(!first.created, "既有边不新建");
     assert_eq!(first.relations.unchanged, 1, "unchanged 计一条");
-    assert_eq!(first.reordered, Reorder::default(), "零搬迁");
-    fs::write(&path, &first.write.content).expect("落盘首轮结果");
+    fs::write(&path, &first.write.as_ref().expect("写回").content).expect("落盘首轮结果");
 
     let second = plan_relation_upsert(
         temp.root(),
@@ -911,28 +910,27 @@ fn 写面types同值重放即幂等() {
     .expect("重放应成功");
     assert!(second.changed.is_empty(), "重放 ⇒ changed 仍空");
     assert_eq!(second.relations.unchanged, 1, "unchanged 仍一条");
-    assert_eq!(second.reordered, Reorder::default(), "重放零搬迁");
     assert_eq!(
-        second.write.content, first.write.content,
+        second.write.as_ref().expect("写回").content, first.write.as_ref().expect("写回").content,
         "文本逐字节相等（键序不重排）"
     );
     assert_eq!(
         fs::read_to_string(&path).expect("读盘失败"),
-        first.write.content,
+        first.write.as_ref().expect("写回").content,
         "盘上字节与首轮一致"
     );
     assert!(
-        relation_key_order(&second.write.content)
+        relation_key_order(&second.write.as_ref().expect("写回").content)
             .iter()
             .position(|key| key == "types")
             .is_some_and(|index| index > 0),
         "`types` 仍在原键位：{:?}",
-        relation_key_order(&second.write.content)
+        relation_key_order(&second.write.as_ref().expect("写回").content)
     );
 
     // 纯函数面同判：对首轮产出再喂同参 ⇒ 文本逐字节相等
-    let (again, _) = apply_relation_upsert(
-        &first.write.content,
+    let again = apply_relation_upsert(
+        &first.write.as_ref().expect("写回").content,
         "App.Auth",
         "App.Billing",
         None,
@@ -940,7 +938,7 @@ fn 写面types同值重放即幂等() {
         Some(&types),
     )
     .expect("同值纯函数面应成功");
-    assert_eq!(again, first.write.content, "纯函数面幂等");
+    assert_eq!(again, first.write.as_ref().expect("写回").content, "纯函数面幂等");
 }
 
 /// 异常：形态越界只由写后重解析自证（写面零第二份形态判据）。

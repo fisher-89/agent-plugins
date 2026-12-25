@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use foundation::layout::archi_graph_model_dir;
+use foundation::layout::archi_models_dir;
 
 use crate::dto::DiagnosticKind;
 use crate::model::{Diagnostic, Model, ParseOutcome};
@@ -29,34 +29,18 @@ pub trait SourceParser {
 /// 模型源文件扩展名（唯一收面判据）。
 const MODEL_FILE_SUFFIX: &str = ".toml";
 
-/// 聚合入口：模型声明目录（`<graph>/model`）下全部 `.toml` 按**文件名**字典序
-/// 解析 → 合并（元素 / 关系按文件序 + 各自声明序）→ 跨文件重复 FQN 检出 → 文件
-/// 相对路径回填。
+/// 聚合入口：`<archi_models_dir>` 下**递归**全部 `.toml`（每元素一份，与 `<叶段>.md`
+/// 同目录伴生）按 **repo 相对路径字典序**（`/` 归一）解析 → 合并（元素 / 关系按文件序 +
+/// 各自声明序）→ 跨文件重复 FQN 检出 → 文件相对路径回填。
 ///
-/// 模型声明目录缺席 / 空目录 → 空模型零诊断（冷启动合法起点，不报错）；单文件
-/// 读取失败 → `syntaxError` 诊断（读取面 MUST NOT 静默丢文件）。
+/// 收面判据恰为「递归 + `.toml` 后缀」：同目录的 `.md` / `.schema.json` 不进收面；
+/// `<archi_dir>/graph/` 整族已退役（不双扫、无兼容分支）。目录缺席 / 零 `*.toml` →
+/// 空模型零诊断（冷启动合法起点，不报错）；单文件读取失败 → `syntaxError` 诊断
+/// （读取面 MUST NOT 静默丢文件）。
 pub fn parse_dir(root: &Path) -> ParseOutcome {
-    let dir = archi_graph_model_dir(root);
+    let dir = archi_models_dir(root);
     let mut files: Vec<(String, PathBuf)> = Vec::new();
-    let Ok(reader) = fs::read_dir(&dir) else {
-        return ParseOutcome {
-            model: Model::empty(),
-            diagnostics: Vec::new(),
-        };
-    };
-    for entry in reader.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if !name.ends_with(MODEL_FILE_SUFFIX) {
-            continue;
-        }
-        files.push((name.to_owned(), path));
-    }
+    collect_model_files(root, &dir, &mut files);
     files.sort_by(|left, right| left.0.cmp(&right.0));
 
     let mut model = Model::empty();
@@ -103,6 +87,35 @@ pub fn parse_dir(root: &Path) -> ParseOutcome {
         }
     }
     ParseOutcome { model, diagnostics }
+}
+
+/// 递归收集 `dir` 下全部 `.toml` 文件（不跟随符号链接；目录缺席即零条目）。键取
+/// repo 相对路径（`/` 分隔）——聚合序按它字典序。
+fn collect_model_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if metadata.is_dir() {
+            collect_model_files(root, &path, out);
+            continue;
+        }
+        if !metadata.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !name.ends_with(MODEL_FILE_SUFFIX) {
+            continue;
+        }
+        let relative = relative_path(root, &path).unwrap_or_else(|| name.to_owned());
+        out.push((relative, path));
+    }
 }
 
 /// 绝对路径 → repo 相对路径（`/` 分隔）单点：解析聚合层与文档关联层共用同一

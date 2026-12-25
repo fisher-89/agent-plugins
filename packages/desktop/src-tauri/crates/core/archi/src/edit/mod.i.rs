@@ -13,16 +13,6 @@ use crate::dto::api_gen::ElementKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// 删除动作的唯一入参形态：待删元素集 + 待删关系对集。 单元素删除只是「集合恰含一个 FQN」的退化形——MUST NOT 另有第二种删除形态。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DeleteSet {
-    /// 待删元素 FQN
-    pub elements: Vec<String>,
-    /// 待删关系对 `(from, to)`
-    pub relations: Vec<serde_json::Value>,
-}
-
 /// 写面错误：失败的判据（封闭枚举）+ 当前事实。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +23,7 @@ pub struct EditError {
     pub facts: String,
 }
 
-/// 写面判据（封闭二十三值：前置组二十一 + 自证组二）。
+/// 写面判据（封闭二十值：前置组十八 + 自证组二）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
 pub enum EditErrorKind {
@@ -47,13 +37,11 @@ pub enum EditErrorKind {
     ParentMissing,
     /// 关系端点元素未声明
     RelationEndpointMissing,
-    /// 落点非法（缺 `file` / 逃出模型声明目录一级 / 目录缺席且 `create = false` / 改既有元素落点）
-    TargetInvalid,
     /// 新建元素缺 `kind`
     ElementKindMissing,
     /// 元素已在案（给 `kind` 即新建意图，与在案冲突）
     ElementAlreadyExists,
-    /// 新建元素的 FQN 形态非法（含空白 / 引号 / 方括号 / `#` / 换行）
+    /// 新建元素的 FQN 形态非法（含空白 / 引号 / 方括号 / `#` / 换行，或不过 `is_fqn`：`/`、`\`、空段）
     FqnInvalid,
     /// 模型文件读取失败
     SourceReadFailed,
@@ -65,7 +53,7 @@ pub enum EditErrorKind {
     ExpectMismatch,
     /// 元素仍有已声明子元素，拒绝删除
     DeleteHasChildren,
-    /// 元素仍被关系引用，拒绝删除
+    /// 元素仍被入边引用，拒绝删除
     DeleteHasRelations,
     /// 目标关系不在案
     RelationNotFound,
@@ -75,10 +63,6 @@ pub enum EditErrorKind {
     RelationDeleteHasFields,
     /// 同一批 `relations` 重复声明同一目标（先 upsert 后 delete 取决于数组序）
     RelationDuplicateInBatch,
-    /// 级联闭包跨模型文件（一次计划只承载一个文件）
-    CascadeCrossFile,
-    /// 内联边已声明在别的模型文件（一次计划只写一个文件）
-    RelationOwnedElsewhere,
     /// 渲染后重解析出诊断（自证失败，零文本产出）
     RenderSelfCheck,
     /// 回读值与规格不一致（零文本产出）
@@ -97,7 +81,7 @@ pub struct EditWarning {
     pub message: String,
 }
 
-/// 元素写回规格：`fqn` + 可写字段的三态 + `kind`（新建判别）+ 内联出边 + 落点 + 乐观锁。
+/// 元素写回规格：`fqn` + 可写字段的三态 + `kind`（新建判别）+ 内联出边 + 乐观锁（落点由 FQN 自动派生，无 `file` / `create` 参数）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ElementSpec {
@@ -119,10 +103,6 @@ pub struct ElementSpec {
     pub metadata: Option<BTreeMap<String, String>>,
     /// 内联出边（省略 / 空数组 = 出边不动；批量四条见模块 doc）
     pub relations: Vec<RelationSpec>,
-    /// 新建落点（repo 相对、模型声明目录一级 `*.toml`）；既有元素只允许同值
-    pub file: Option<String>,
-    /// 新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）
-    pub create: bool,
     /// 目标文件**当前**内容哈希（`None` = 不校验）
     pub expect: Option<String>,
 }
@@ -169,16 +149,6 @@ pub struct RelationTally {
     pub unchanged: u64,
 }
 
-/// 一次写回顺带搬迁的块回报（恒在场：零值也写 `{"moved":0,"blocks":[]}`）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Reorder {
-    /// 搬迁的**块数真值**（元素块 + 关系块；永不截断）
-    pub moved: u64,
-    /// 各块的首元素 FQN（元素面）/ `from` FQN（关系面），按交付文本序、至多 [`REORDER_BLOCKS_CAP`] 项
-    pub blocks: Vec<String>,
-}
-
 /// 写面动作（封闭二值）：内联出边的 `action` 与两写工具的顶层 `action` 共用这一份词表。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "PascalCase")]
@@ -199,13 +169,17 @@ pub struct WriteCounts {
     pub relations: u64,
 }
 
-/// 计划层产物：待落盘三元组 + 反馈面（`warnings` 恒在场，空数组 = 无异常）。
+/// 计划层产物：目标文件 + 删除标志 + 待落盘三元组（写回时 `Some`、删除时 `None`）+ 反馈面（`warnings` 恒在场，空数组 = 无异常）。写面回执 MUST NOT 再出现搬迁报告字段。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WriteOutcome {
-    /// 待落盘产物（绝对路径 + 全文 + 写后哈希）
-    pub write: ModelWrite,
-    /// 已落盘、未阻断的事实（七条判据的子集；关系写面恒空）
+    /// 目标模型文件（写与删共用；实现面为绝对路径）
+    pub file: std::path::PathBuf,
+    /// 本次是否真删文件（`true` = 该元素 toml 已删、出边随文件同生共死；空目录不删）
+    pub removed: bool,
+    /// 待落盘产物（绝对路径 + 全文 + 写后哈希；写回时 `Some`，删除时 `None`——没有待写文本 / 没有写后哈希，响应 `hash = null`）
+    pub write: Option<ModelWrite>,
+    /// 已落盘、未阻断的事实（六条判据的子集；关系写面恒空）
     pub warnings: Vec<EditWarning>,
     /// 实际变化的参数面字段名（空 = 幂等）
     pub changed: Vec<String>,
@@ -217,8 +191,6 @@ pub struct WriteOutcome {
     pub counts: WriteCounts,
     /// 全模型计数（前值 ± 本次增量）
     pub model: WriteCounts,
-    /// 本次写回顺带搬迁的块（规范化所报；零值形态 `{"moved":0,"blocks":[]}` 恒在场）
-    pub reordered: Reorder,
 }
 
 #[allow(dead_code, async_fn_in_trait)]

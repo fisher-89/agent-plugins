@@ -1,15 +1,14 @@
 //! 架构会话知识拼装（`preamble` 的生产者，三处消费：`source = "archi"` 会话、
 //! `source = "change"` 的写权相位与 change 通用会话）：静态骨架 md（`include_str!`
-//! 编译期内嵌）+ 两处目录
-//! 路径拼成单条文本。骨架的「写两件」是**模型**写面（`archi_element` / `archi_relation`）；
-//! 工具面按可用面分层：全相位读四件（`archi_search` / `archi_detail` / `archi_resolve` /
-//! `archi_check`）+ 两格例外（`archi_trace` / `archi_contract`，限定在登记与接触面的写权
-//! 会话与 change 通用会话）+ 写两件（`archi_element` / `archi_relation`）。
+//! 编译期内嵌）+ 一处目录路径拼成单条文本。骨架的「写两件」是**模型**写面
+//! （`archi_element` / `archi_relation`）；工具面按可用面分层：全相位读四件
+//! （`archi_search` / `archi_detail` / `archi_resolve` / `archi_check`）+ 两格例外
+//! （`archi_trace` / `archi_contract`，限定在登记与接触面的写权会话与 change 通用会话）
+//! + 写两件（`archi_element` / `archi_relation`）。
 //!
 //! 纪律：
-//! 1. **目录路径只从代码派生**：模型声明目录与资产目录（文档 `<叶段>.md`）取自
-//!    `foundation::layout` 的相对路径派生族，作为唯一程序追加
-//!    段——骨架 MUST NOT 手写目录字面量；
+//! 1. **目录路径只从代码派生**：模型与契约同住的目录取自 `foundation::layout` 的相对
+//!    路径派生族，作为唯一程序追加段——骨架 MUST NOT 手写目录字面量；
 //! 2. **尽力增强、不炸 run**：拼装失败（骨架为空 / 含占位符）降级 [`knowledge`]
 //!    为 `None`，装配层只丢 `preamble` 位，工具面与 run 不受影响。
 
@@ -29,8 +28,9 @@ pub(crate) fn knowledge() -> Option<String> {
 }
 
 /// 骨架 + 目录路径段拼装：骨架 trim 后为空 / 含 `<>` 占位符即 `Err`（触发点写进
-/// 文案），否则以 `skeleton.trim_end()` 起手追加两处 `foundation::layout` 派生路径
-/// （模型声明目录 / 资产目录及其派生文档 `<叶段>.md`；协议文件落实现入口同级，不进资产目录）。
+/// 文案），否则以 `skeleton.trim_end()` 起手追加一段 `foundation::layout` 派生目录方位
+/// （`<archi_models_rel_dir>`：元素 toml 与 `<叶段>.md` 同目录伴生；协议文件落实现入口
+/// 同级，不进本目录）。
 pub(crate) fn build(skeleton: &str) -> Result<String, String> {
     if skeleton.trim().is_empty() {
         return Err("知识骨架为空".to_owned());
@@ -40,10 +40,9 @@ pub(crate) fn build(skeleton: &str) -> Result<String, String> {
     }
     Ok(format!(
         "{}\n\n\
-         模型目录：{}；\
-         资产目录：{}/<分层目录…>/<叶段>.md（理由）；协议文件落实现入口同级的 <入口主干>.i.<ext>（手写真相）",
+         模型目录：{}（每元素一份 <段链去叶段>/<叶段>.toml，与同目录 <叶段>.md 伴生；\
+         协议文件落实现入口同级的 <入口主干>.i.<ext>，手写真相）",
         skeleton.trim_end(),
-        foundation::layout::archi_graph_model_rel_dir(),
         foundation::layout::archi_models_rel_dir(),
     ))
 }

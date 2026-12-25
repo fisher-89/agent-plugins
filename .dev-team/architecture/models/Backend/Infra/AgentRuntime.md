@@ -62,11 +62,15 @@ DB 只读两支、explore 笔记、配置提案）执行成受控的工作区操
 - **写工具走写保护规则集**：内置 + 用户同型规则、首个命中即定；archi 写面共用同一规则集。
   `archi_contract(generate)` 逐份评估目标，任一份命中即整批零写盘。写盘只经原子写单点
   （同目录临时文件 + rename；父目录缺失即失败不代建）。
+- **会话相位锁单条**：模型与契约同目录后只挂一条 `**/{archi_models_rel_dir}/**` 规则（拒串
+  单模板、四要素含契约侧指路）；`archi` 源会话与 proposal / dev-design / code-analyze 不挂锁；
+  收口自检的 `touched` 认同一前缀。
 - **架构工具八支（读五写三）**：`detail` / `search` / `resolve` / `trace` / `check` +
   `element` / `relation` / `contract`。写面三通道落盘链固定（入参解析与硬闸 → 结构诊断前置
   → 零写盘 plan → 过保护规则 → 原子写 → 三通道响应），任一前置失败即零落盘；响应一律经
-  core 单点投影。出口收口：六支走 L1 上限，`resolve` / `trace` 自带上限免截断（按字节截断
-  会产出不可解析的半截 JSON）。
+  core 单点投影。写面落点由 FQN 自动派生（无 `file` / `create` / `cascade` 参数）；
+  `archi_element(delete)` 恒真删元素 toml（响应 `hash: null`，键面零 `reordered`）。出口收口：
+  六支走 L1 上限，`resolve` / `trace` 自带上限免截断（按字节截断会产出不可解析的半截 JSON）。
 - **DB 只读工具语义单源在 store**：工具只做过滤 / 排序 / 投影 / 分页的转交与自纠文案装配；
   workspace 库 = 会话 root 的既有实例，全局库经共享出口取得——MUST NOT 二次开库（redb 单
   句柄）。

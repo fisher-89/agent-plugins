@@ -1078,22 +1078,13 @@ fn now_timestamp() -> String {
         .unwrap_or_default()
 }
 
-/// 模型声明文件清单（`graph/model/*.toml`，按文件名序；缺席 → 空）。
+/// 模型文件清单（`models/**/*.toml` —— 与 `<叶段>.md` 同目录伴生，递归收面，按 repo
+/// 相对路径字典序；目录缺席 → 空）。
 fn model_files(root: &Path) -> Vec<PathBuf> {
-    let dir = foundation::layout::archi_graph_model_dir(root);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension == "toml")
-        })
-        .collect();
-    files.sort();
+    let dir = foundation::layout::archi_models_dir(root);
+    let mut files: Vec<PathBuf> = Vec::new();
+    collect_by_extension(&dir, &|name| name.ends_with(".toml"), &mut files);
+    files.sort_by_key(|file| repo_relative(root, file));
     files
 }
 
@@ -1102,11 +1093,19 @@ fn model_file_count(root: &Path) -> usize {
     model_files(root).len()
 }
 
-/// `graph/model/*.toml` 聚合哈希（按文件名序逐份累加字节 → `sha256:<hex>`；读失败
-/// 按空内容参与累加，哈希仍确定）。累加输入仅文件名 + 字节、不含父目录——模型声明
-/// 目录迁移不改变哈希。
+/// repo 相对路径（`/` 归一）——递归收面的稳定排序键。
+fn repo_relative(root: &Path, file: &Path) -> String {
+    file.strip_prefix(root)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// `models/**/*.toml` 聚合哈希：按 repo 相对路径字典序逐份累加字节 → `sha256:<hex>`
+/// （读失败按空内容参与累加，哈希仍确定）。累加输入 = 相对 `models/` 的路径 + 字节——
+/// 模型目录之上迁移不改变哈希。
 fn model_hash(root: &Path) -> String {
-    let dir = foundation::layout::archi_graph_model_dir(root);
+    let dir = foundation::layout::archi_models_dir(root);
     hash_files(&model_files(root), &dir, &read_bytes)
 }
 
@@ -1163,8 +1162,8 @@ pub fn file_hash_of(path: &Path, content: &str) -> String {
     })
 }
 
-/// 架构资产聚合哈希（三类覆盖面：`graph/model/*.toml`、`models/**/*.md`、
-/// `models/**/*.schema.json`）。
+/// 架构资产聚合哈希（三类覆盖面：`models/**/*.toml`（模型）、`models/**/*.md`（文档）、
+/// `models/**/*.schema.json`（接口）——模型与契约同目录伴生）。
 ///
 /// 用途单一是收口自检的「本轮是否动过架构资产」判据：MUST NOT 写进报告、MUST NOT
 /// 取代报告的 `modelHash`、MUST NOT 当作任何缓存的失效依据。同一份盘面必得同一值
@@ -1176,26 +1175,16 @@ pub fn assets_hash(root: &Path) -> String {
 
 /// 三类资产的盘面清单（相对 `root` 的路径字典序——稳定序是哈希确定性的前提）。
 ///
-/// 覆盖面只有模型、文档、接口三类：模型声明目录与契约资产目录按目录分家，`graph/` 一级
-/// 不再住任何文件（索引已退役），故本清单零「`graph/` 一级文件」分支。
+/// 覆盖面只有模型、文档、接口三类，同住 `<archi_models_dir>`（按后缀筛）：
+/// `.toml` / `.md` / `.schema.json`。
 fn collect_assets(root: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();
     collect_by_extension(
-        &foundation::layout::archi_graph_model_dir(root),
-        &|name| name.ends_with(".toml"),
-        &mut files,
-    );
-    collect_by_extension(
         &foundation::layout::archi_models_dir(root),
-        &|name| name.ends_with(".md") || name.ends_with(".schema.json"),
+        &|name| name.ends_with(".toml") || name.ends_with(".md") || name.ends_with(".schema.json"),
         &mut files,
     );
-    files.sort_by_key(|file| {
-        file.strip_prefix(root)
-            .unwrap_or(file)
-            .to_string_lossy()
-            .replace('\\', "/")
-    });
+    files.sort_by_key(|file| repo_relative(root, file));
     files
 }
 

@@ -1,0 +1,3527 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Blocking waiting for file lock on package cache
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\foundation)
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\notification)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\archi)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\config)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\exec)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\workflow)
+error[E0432]: unresolved import `super::archi_graph_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1410:28
+     |
+1410 |     use super::{archi_dir, archi_graph_dir};
+     |                            ^^^^^^^^^^^^^^^ no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1410 -     use super::{archi_dir, archi_graph_dir};
+1410 +     use super::{archi_dir, archi_rel_dir};
+     |
+
+error[E0432]: unresolved import `super::archi_graph_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1436:9
+     |
+1436 |     use super::archi_graph_dir;
+     |         ^^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1436 -     use super::archi_graph_dir;
+1436 +     use super::archi_rel_dir;
+     |
+
+error[E0432]: unresolved import `super::archi_graph_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1461:36
+     |
+1461 |     use super::{archi_config_path, archi_graph_dir, archi_models_dir};
+     |                                    ^^^^^^^^^^^^^^^ no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1461 -     use super::{archi_config_path, archi_graph_dir, archi_models_dir};
+1461 +     use super::{archi_config_path, archi_rel_dir, archi_models_dir};
+     |
+
+error[E0432]: unresolved imports `super::archi_graph_dir`, `super::archi_graph_model_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1482:17
+     |
+1482 |     use super::{archi_graph_dir, archi_graph_model_dir, archi_models_dir};
+     |                 ^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+     |                 |
+     |                 no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1482 -     use super::{archi_graph_dir, archi_graph_model_dir, archi_models_dir};
+1482 +     use super::{archi_rel_dir, archi_graph_model_dir, archi_models_dir};
+     |
+help: a similar name exists in the module
+     |
+1482 -     use super::{archi_graph_dir, archi_graph_model_dir, archi_models_dir};
+1482 +     use super::{archi_graph_dir, archi_models_dir, archi_models_dir};
+     |
+
+error[E0432]: unresolved imports `super::archi_graph_model_rel_dir`, `super::archi_graph_rel_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1502:17
+     |
+1502 |     use super::{archi_graph_model_rel_dir, archi_graph_rel_dir};
+     |                 ^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^ no `archi_graph_rel_dir` in `layout`
+     |                 |
+     |                 no `archi_graph_model_rel_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1502 -     use super::{archi_graph_model_rel_dir, archi_graph_rel_dir};
+1502 +     use super::{archi_models_rel_dir, archi_graph_rel_dir};
+     |
+help: a similar name exists in the module
+     |
+1502 -     use super::{archi_graph_model_rel_dir, archi_graph_rel_dir};
+1502 +     use super::{archi_graph_model_rel_dir, archi_rel_dir};
+     |
+
+error[E0432]: unresolved import `super::archi_graph_rel_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1530:17
+     |
+1530 |     use super::{archi_graph_rel_dir, archi_rel_dir};
+     |                 ^^^^^^^^^^^^^^^^^^^ no `archi_graph_rel_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1530 -     use super::{archi_graph_rel_dir, archi_rel_dir};
+1530 +     use super::{archi_rel_dir, archi_rel_dir};
+     |
+
+error[E0432]: unresolved import `super::archi_graph_rel_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1555:17
+     |
+1555 |     use super::{archi_graph_rel_dir, archi_models_rel_dir, archi_rel_dir};
+     |                 ^^^^^^^^^^^^^^^^^^^ no `archi_graph_rel_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1555 -     use super::{archi_graph_rel_dir, archi_models_rel_dir, archi_rel_dir};
+1555 +     use super::{archi_rel_dir, archi_models_rel_dir, archi_rel_dir};
+     |
+
+error[E0432]: unresolved imports `super::archi_graph_dir`, `super::archi_graph_rel_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1793:17
+     |
+1793 |     use super::{archi_graph_dir, archi_graph_rel_dir};
+     |                 ^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^ no `archi_graph_rel_dir` in `layout`
+     |                 |
+     |                 no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1793 -     use super::{archi_graph_dir, archi_graph_rel_dir};
+1793 +     use super::{archi_rel_dir, archi_graph_rel_dir};
+     |
+help: a similar name exists in the module
+     |
+1793 -     use super::{archi_graph_dir, archi_graph_rel_dir};
+1793 +     use super::{archi_graph_dir, archi_rel_dir};
+     |
+
+error[E0432]: unresolved import `super::archi_graph_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:1937:17
+     |
+1937 |     use super::{archi_graph_dir, archi_models_dir, archi_models_rel_dir};
+     |                 ^^^^^^^^^^^^^^^ no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+1937 -     use super::{archi_graph_dir, archi_models_dir, archi_models_rel_dir};
+1937 +     use super::{archi_rel_dir, archi_models_dir, archi_models_rel_dir};
+     |
+
+error[E0432]: unresolved imports `super::archi_graph_dir`, `super::archi_graph_rel_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:2062:39
+     |
+2062 |         archi_config_path, archi_dir, archi_graph_dir, archi_graph_rel_dir, archi_models_dir,
+     |                                       ^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^ no `archi_graph_rel_dir` in `layout`
+     |                                       |
+     |                                       no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+2062 -         archi_config_path, archi_dir, archi_graph_dir, archi_graph_rel_dir, archi_models_dir,
+2062 +         archi_config_path, archi_dir, archi_rel_dir, archi_graph_rel_dir, archi_models_dir,
+     |
+help: a similar name exists in the module
+     |
+2062 -         archi_config_path, archi_dir, archi_graph_dir, archi_graph_rel_dir, archi_models_dir,
+2062 +         archi_config_path, archi_dir, archi_graph_dir, archi_rel_dir, archi_models_dir,
+     |
+
+error[E0432]: unresolved imports `super::archi_graph_dir`, `super::archi_graph_model_rel_dir`, `super::archi_graph_rel_dir`
+    --> crates\core\foundation\src\layout\mod_test.rs:2299:17
+     |
+2299 |     use super::{archi_graph_dir, archi_graph_model_rel_dir, archi_graph_rel_dir};
+     |                 ^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^ no `archi_graph_rel_dir` in `layout`
+     |                 |                |
+     |                 |                no `archi_graph_model_rel_dir` in `layout`
+     |                 no `archi_graph_dir` in `layout`
+     |
+help: a similar name exists in the module
+     |
+2299 -     use super::{archi_graph_dir, archi_graph_model_rel_dir, archi_graph_rel_dir};
+2299 +     use super::{archi_rel_dir, archi_graph_model_rel_dir, archi_graph_rel_dir};
+     |
+help: a similar name exists in the module
+     |
+2299 -     use super::{archi_graph_dir, archi_graph_model_rel_dir, archi_graph_rel_dir};
+2299 +     use super::{archi_graph_dir, archi_models_rel_dir, archi_graph_rel_dir};
+     |
+help: a similar name exists in the module
+     |
+2299 -     use super::{archi_graph_dir, archi_graph_model_rel_dir, archi_graph_rel_dir};
+2299 +     use super::{archi_graph_dir, archi_graph_model_rel_dir, archi_rel_dir};
+     |
+
+error[E0425]: cannot find function `archi_graph_dir` in module `super`
+    --> crates\core\foundation\src\layout\mod_test.rs:1776:24
+     |
+1776 |     let graph = super::archi_graph_dir(root);
+     |                        ^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:181:1
+     |
+ 181 | pub fn archi_rel_dir() -> String {
+     | -------------------------------- similarly named function `archi_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+1776 -     let graph = super::archi_graph_dir(root);
+1776 +     let graph = super::archi_rel_dir(root);
+     |
+
+error[E0425]: cannot find function `archi_graph_rel_dir` in module `super`
+    --> crates\core\foundation\src\layout\mod_test.rs:1963:16
+     |
+1963 |         super::archi_graph_rel_dir(),
+     |                ^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+1963 -         super::archi_graph_rel_dir(),
+1963 +         super::archi_models_rel_dir(),
+     |
+
+Some errors have detailed explanations: E0425, E0432.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `foundation` (lib test) due to 13 previous errors
+warning: build failed, waiting for other jobs to finish...
+       Fixed crates\core\archi\src\parse\toml.rs (1 fix)
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> crates\core\archi\src\edit\mod_test.rs:21:5
+   |
+21 | use foundation::layout::archi_graph_model_dir;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+21 - use foundation::layout::archi_graph_model_dir;
+21 + use foundation::layout::archi_models_dir;
+   |
+
+error[E0432]: unresolved imports `crate::DeleteSet`, `crate::Reorder`
+  --> crates\core\archi\src\edit\mod_test.rs:29:27
+   |
+29 |     plan_relation_upsert, DeleteSet, EditError, EditErrorKind, ElementSpec, ModelWrite, Reorder,
+   |                           ^^^^^^^^^ no `DeleteSet` in the root                          ^^^^^^^ no `Reorder` in the root
+
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> crates\core\archi\src\parse\mod_test.rs:12:5
+   |
+12 | use foundation::layout::archi_graph_model_dir;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+12 - use foundation::layout::archi_graph_model_dir;
+12 + use foundation::layout::archi_models_dir;
+   |
+
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> crates\core\archi\src\dto_test.rs:12:5
+   |
+12 | use foundation::layout::archi_graph_model_dir;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+12 - use foundation::layout::archi_graph_model_dir;
+12 + use foundation::layout::archi_models_dir;
+   |
+
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> crates\core\archi\src\lib_test.rs:15:5
+   |
+15 | use foundation::layout::archi_graph_model_dir;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+15 - use foundation::layout::archi_graph_model_dir;
+15 + use foundation::layout::archi_models_dir;
+   |
+
+error[E0432]: unresolved import `crate::Reorder`
+  --> crates\core\archi\src\lib_test.rs:22:86
+   |
+22 | use crate::{apply_element_spec, apply_relation_upsert, is_fqn, plan_relation_upsert, Reorder};
+   |                                                                                      ^^^^^^^ no `Reorder` in the root
+
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> crates\core\archi\src\resolve_test.rs:14:45
+   |
+14 | use foundation::layout::{archi_config_path, archi_graph_model_dir, archi_models_dir};
+   |                                             ^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+14 - use foundation::layout::{archi_config_path, archi_graph_model_dir, archi_models_dir};
+14 + use foundation::layout::{archi_config_path, archi_models_dir, archi_models_dir};
+   |
+
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> crates\core\archi\src\trace_test.rs:14:5
+   |
+14 | use foundation::layout::archi_graph_model_dir;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+14 - use foundation::layout::archi_graph_model_dir;
+14 + use foundation::layout::archi_models_dir;
+   |
+
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> crates\core\archi\src\tree_test.rs:14:45
+   |
+14 | use foundation::layout::{archi_config_path, archi_graph_model_dir};
+   |                                             ^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+14 - use foundation::layout::{archi_config_path, archi_graph_model_dir};
+14 + use foundation::layout::{archi_config_path, archi_models_dir};
+   |
+
+error[E0432]: unresolved imports `super::layout::Reorder`, `super::layout::REORDER_BLOCKS_CAP`
+  --> crates\core\archi\src\edit\layout_test.rs:17:32
+   |
+17 | use super::layout::{normalize, Reorder, REORDER_BLOCKS_CAP};
+   |                                ^^^^^^^  ^^^^^^^^^^^^^^^^^^ no `REORDER_BLOCKS_CAP` in `edit::layout`
+   |                                |
+   |                                no `Reorder` in `edit::layout`
+
+error[E0432]: unresolved import `super::backfill_header_counts`
+  --> crates\core\archi\src\edit\mod_test.rs:34:5
+   |
+34 |     backfill_header_counts, check_create, check_expect, check_relation_unique, check_target,
+   |     ^^^^^^^^^^^^^^^^^^^^^^ no `backfill_header_counts` in `edit`
+
+error[E0433]: cannot find `Reorder` in `crate`
+    --> crates\core\archi\src\edit\mod_test.rs:5813:63
+     |
+5813 |     let construct: fn(usize, Vec<String>) -> Reorder = crate::Reorder::of;
+     |                                                               ^^^^^^^ could not find `Reorder` in the crate root
+
+error[E0425]: cannot find function `apply_element_delete` in module `super`
+   --> crates\core\archi\src\edit\mod_test.rs:50:12
+    |
+ 50 |       super::apply_element_delete(source, set).map(|(content, _)| content)
+    |              ^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\archi\src\edit\mod.rs:379:1
+    |
+379 | / pub fn plan_element_delete(
+380 | |     root: &Path,
+381 | |     fqn: &str,
+382 | |     expect: Option<&str>,
+...   |
+447 | |     })
+448 | | }
+    | |_- similarly named function `plan_element_delete` defined here
+    |
+help: a function with a similar name exists
+    |
+ 50 -     super::apply_element_delete(source, set).map(|(content, _)| content)
+ 50 +     super::plan_element_delete(source, set).map(|(content, _)| content)
+    |
+
+error[E0425]: cannot find function `apply_element_delete` in module `super`
+    --> crates\core\archi\src\edit\mod_test.rs:5289:37
+     |
+5289 |       let (content, reorder) = super::apply_element_delete(DELETE_SOURCE, &set).expect("删除应成功");
+     |                                       ^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\archi\src\edit\mod.rs:379:1
+     |
+ 379 | / pub fn plan_element_delete(
+ 380 | |     root: &Path,
+ 381 | |     fqn: &str,
+ 382 | |     expect: Option<&str>,
+...    |
+ 447 | |     })
+ 448 | | }
+     | |_- similarly named function `plan_element_delete` defined here
+     |
+help: a function with a similar name exists
+     |
+5289 -     let (content, reorder) = super::apply_element_delete(DELETE_SOURCE, &set).expect("删除应成功");
+5289 +     let (content, reorder) = super::plan_element_delete(DELETE_SOURCE, &set).expect("删除应成功");
+     |
+help: consider importing this function
+     |
+  16 + use crate::edit::mod_test::apply_element_delete;
+     |
+help: if you import `apply_element_delete`, refer to it directly
+     |
+5289 -     let (content, reorder) = super::apply_element_delete(DELETE_SOURCE, &set).expect("删除应成功");
+5289 +     let (content, reorder) = apply_element_delete(DELETE_SOURCE, &set).expect("删除应成功");
+     |
+
+error[E0425]: cannot find function `apply_element_delete` in module `super`
+    --> crates\core\archi\src\edit\mod_test.rs:5299:16
+     |
+5299 |           super::apply_element_delete(RELATIONS_SOURCE, &relations).expect("删关系应成功");
+     |                  ^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\archi\src\edit\mod.rs:379:1
+     |
+ 379 | / pub fn plan_element_delete(
+ 380 | |     root: &Path,
+ 381 | |     fqn: &str,
+ 382 | |     expect: Option<&str>,
+...    |
+ 447 | |     })
+ 448 | | }
+     | |_- similarly named function `plan_element_delete` defined here
+     |
+help: a function with a similar name exists
+     |
+5299 -         super::apply_element_delete(RELATIONS_SOURCE, &relations).expect("删关系应成功");
+5299 +         super::plan_element_delete(RELATIONS_SOURCE, &relations).expect("删关系应成功");
+     |
+help: consider importing this function
+     |
+  16 + use crate::edit::mod_test::apply_element_delete;
+     |
+help: if you import `apply_element_delete`, refer to it directly
+     |
+5299 -         super::apply_element_delete(RELATIONS_SOURCE, &relations).expect("删关系应成功");
+5299 +         apply_element_delete(RELATIONS_SOURCE, &relations).expect("删关系应成功");
+     |
+
+error[E0425]: cannot find function `apply_element_delete` in module `super`
+    --> crates\core\archi\src\edit\mod_test.rs:5429:35
+     |
+5429 |       let (text, expected) = super::apply_element_delete(&source, &set).expect("删除应成功");
+     |                                     ^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\archi\src\edit\mod.rs:379:1
+     |
+ 379 | / pub fn plan_element_delete(
+ 380 | |     root: &Path,
+ 381 | |     fqn: &str,
+ 382 | |     expect: Option<&str>,
+...    |
+ 447 | |     })
+ 448 | | }
+     | |_- similarly named function `plan_element_delete` defined here
+     |
+help: a function with a similar name exists
+     |
+5429 -     let (text, expected) = super::apply_element_delete(&source, &set).expect("删除应成功");
+5429 +     let (text, expected) = super::plan_element_delete(&source, &set).expect("删除应成功");
+     |
+help: consider importing this function
+     |
+  16 + use crate::edit::mod_test::apply_element_delete;
+     |
+help: if you import `apply_element_delete`, refer to it directly
+     |
+5429 -     let (text, expected) = super::apply_element_delete(&source, &set).expect("删除应成功");
+5429 +     let (text, expected) = apply_element_delete(&source, &set).expect("删除应成功");
+     |
+
+error[E0425]: cannot find value `REORDER_BLOCKS_CAP` in the crate root
+    --> crates\core\archi\src\edit\mod_test.rs:5812:23
+     |
+5812 |     assert_eq!(crate::REORDER_BLOCKS_CAP, 8, "上限单点经 crate 根可达");
+     |                       ^^^^^^^^^^^^^^^^^^ not found in the crate root
+
+error[E0609]: no field `moved` on type `()`
+   --> crates\core\archi\src\edit\layout_test.rs:601:24
+    |
+601 |     assert_eq!(reorder.moved, 1, "新元素落在兄弟之后 ⇒ 一块");
+    |                        ^^^^^ unknown field
+
+error[E0609]: no field `blocks` on type `()`
+   --> crates\core\archi\src\edit\layout_test.rs:602:24
+    |
+602 |     assert_eq!(reorder.blocks, vec!["App.Auth.Token".to_owned()]);
+    |                        ^^^^^^ unknown field
+
+error[E0609]: no field `moved` on type `()`
+   --> crates\core\archi\src\edit\layout_test.rs:675:24
+    |
+675 |     assert_eq!(reorder.moved, 1, "新边并回即一块");
+    |                        ^^^^^ unknown field
+
+error[E0609]: no field `blocks` on type `()`
+   --> crates\core\archi\src\edit\layout_test.rs:676:24
+    |
+676 |     assert_eq!(reorder.blocks, vec!["A".to_owned()]);
+    |                        ^^^^^^ unknown field
+
+error[E0609]: no field `moved` on type `()`
+    --> crates\core\archi\src\edit\layout_test.rs:1169:24
+     |
+1169 |     assert_eq!(reorder.moved, 1, "元素面照常规范化");
+     |                        ^^^^^ unknown field
+
+error[E0609]: no field `blocks` on type `()`
+    --> crates\core\archi\src\edit\layout_test.rs:1170:24
+     |
+1170 |     assert_eq!(reorder.blocks, vec!["P.A".to_owned()]);
+     |                        ^^^^^^ unknown field
+
+error[E0308]: mismatched types
+  --> crates\core\archi\src\edit\mod_test.rs:46:50
+   |
+46 |     super::apply_element_spec(source, spec).map(|(content, _)| content)
+   |                                                  ^^^^^^^^^^^^
+   |                                                  |
+   |                                                  expected `String`, found `(_, _)`
+   |                                                  expected due to this
+   |
+   = note: expected struct `std::string::String`
+               found tuple `(_, _)`
+
+error[E0308]: mismatched types
+  --> crates\core\archi\src\edit\mod_test.rs:61:76
+   |
+61 |     super::apply_relation_upsert(source, from, to, desc, apis, types).map(|(content, _)| content)
+   |                                                                            ^^^^^^^^^^^^
+   |                                                                            |
+   |                                                                            expected `String`, found `(_, _)`
+   |                                                                            expected due to this
+   |
+   = note: expected struct `std::string::String`
+               found tuple `(_, _)`
+
+error[E0308]: mismatched types
+  --> crates\core\archi\src\edit\mod_test.rs:65:57
+   |
+65 |     super::apply_relation_delete(source, from, to).map(|(content, _)| content)
+   |                                                         ^^^^^^^^^^^^
+   |                                                         |
+   |                                                         expected `String`, found `(_, _)`
+   |                                                         expected due to this
+   |
+   = note: expected struct `std::string::String`
+               found tuple `(_, _)`
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+   --> crates\core\archi\src\edit\mod_test.rs:728:9
+    |
+728 |         file: None,
+    |         ^^^^ `edit::ElementSpec` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+   --> crates\core\archi\src\edit\mod_test.rs:729:9
+    |
+729 |         create: false,
+    |         ^^^^^^ `edit::ElementSpec` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1005:9
+     |
+1005 |         file: Some("99-other.toml".to_owned()),
+     |         ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `fqn`, `kind`, `api`, `entry`, `path` ... and 4 others
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1674:27
+     |
+1674 |     assert_eq!(plan.write.file, auth_path, "定位到声明所在文件的绝对路径");
+     |                           ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1674 |     assert_eq!(plan.write.unwrap().file, auth_path, "定位到声明所在文件的绝对路径");
+     |                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1676:20
+     |
+1676 |         plan.write.content.contains("summary = \"认证域\""),
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1676 |         plan.write.unwrap().content.contains("summary = \"认证域\""),
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1678:20
+     |
+1678 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1678 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1681:20
+     |
+1681 |         plan.write.hash.starts_with("sha256:"),
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1681 |         plan.write.unwrap().hash.starts_with("sha256:"),
+     |                    +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1683:20
+     |
+1683 |         plan.write.hash
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1683 |         plan.write.unwrap().hash
+     |                    +++++++++
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1696:9
+     |
+1696 |         file: Some("07-new.toml".to_owned()),
+     |         ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:1697:9
+     |
+1697 |         create: true,
+     |         ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1702:20
+     |
+1702 |         plan.write.file,
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1702 |         plan.write.unwrap().file,
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1707:20
+     |
+1707 |         plan.write.content.contains("[element.\"App.New\"]"),
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1707 |         plan.write.unwrap().content.contains("[element.\"App.New\"]"),
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1709:20
+     |
+1709 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1709 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1711:25
+     |
+1711 |     assert!(!plan.write.file.exists(), "plan 零写盘（新文件仍不存在）");
+     |                         ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1711 |     assert!(!plan.write.unwrap().file.exists(), "plan 零写盘（新文件仍不存在）");
+     |                         +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1722:20
+     |
+1722 |         plan.write.hash,
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1722 |         plan.write.unwrap().hash,
+     |                    +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1723:34
+     |
+1723 |         file_hash_of(&plan.write.file, &plan.write.content),
+     |                                  ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1723 |         file_hash_of(&plan.write.unwrap().file, &plan.write.content),
+     |                                  +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1723:52
+     |
+1723 |         file_hash_of(&plan.write.file, &plan.write.content),
+     |                                                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1723 |         file_hash_of(&plan.write.file, &plan.write.unwrap().content),
+     |                                                    +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1727:27
+     |
+1727 |     fs::write(&plan.write.file, &plan.write.content).expect("模拟壳层落盘");
+     |                           ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1727 |     fs::write(&plan.write.unwrap().file, &plan.write.content).expect("模拟壳层落盘");
+     |                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1727:45
+     |
+1727 |     fs::write(&plan.write.file, &plan.write.content).expect("模拟壳层落盘");
+     |                                             ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1727 |     fs::write(&plan.write.file, &plan.write.unwrap().content).expect("模拟壳层落盘");
+     |                                             +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1729:20
+     |
+1729 |         plan.write.hash,
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1729 |         plan.write.unwrap().hash,
+     |                    +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1730:31
+     |
+1730 |         file_hash(&plan.write.file),
+     |                               ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1730 |         file_hash(&plan.write.unwrap().file),
+     |                               +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1739:37
+     |
+1739 |             expect: Some(plan.write.hash.clone()),
+     |                                     ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1739 |             expect: Some(plan.write.unwrap().hash.clone()),
+     |                                     +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1744:24
+     |
+1744 |     assert!(next.write.content.contains("summary = \"摘要2\""));
+     |                        ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1744 |     assert!(next.write.unwrap().content.contains("summary = \"摘要2\""));
+     |                        +++++++++
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1755:9
+     |
+1755 |         file: Some("02-other.toml".to_owned()),
+     |         ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `kind`, `api`, `entry`, `path`, `doc` ... and 3 others
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:1759:45
+     |
+1759 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1790:22
+     |
+1790 |         landed.write.file,
+     |                      ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1790 |         landed.write.unwrap().file,
+     |                      +++++++++
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:1805:45
+     |
+1805 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1818:17
+     |
+1818 |                 file: Some(file.to_owned()),
+     |                 ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:1823:49
+     |
+1823 |         assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                                 ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1837:13
+     |
+1837 |             file: Some("01-x.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:1838:13
+     |
+1838 |             create: true,
+     |             ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1857:22
+     |
+1857 |         landed.write.file,
+     |                      ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1857 |         landed.write.unwrap().file,
+     |                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1863:22
+     |
+1863 |         landed.write.content.lines().next(),
+     |                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1863 |         landed.write.unwrap().content.lines().next(),
+     |                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1866:22
+     |
+1866 |         landed.write.content
+     |                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1866 |         landed.write.unwrap().content
+     |                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1869:23
+     |
+1869 |         (landed.write.content.contains("[element.App]")
+     |                       ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1869 |         (landed.write.unwrap().content.contains("[element.App]")
+     |                       +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1870:29
+     |
+1870 |             || landed.write.content.contains("[element.\"App\"]"))
+     |                             ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1870 |             || landed.write.unwrap().content.contains("[element.\"App\"]"))
+     |                             +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1871:29
+     |
+1871 |             && landed.write.content.contains("kind = \"package\""),
+     |                             ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1871 |             && landed.write.unwrap().content.contains("kind = \"package\""),
+     |                             +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1873:22
+     |
+1873 |         landed.write.content
+     |                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1873 |         landed.write.unwrap().content
+     |                      +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1876:22
+     |
+1876 |         landed.write.hash.starts_with("sha256:"),
+     |                      ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1876 |         landed.write.unwrap().hash.starts_with("sha256:"),
+     |                      +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1878:22
+     |
+1878 |         landed.write.hash
+     |                      ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1878 |         landed.write.unwrap().hash
+     |                      +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:1888:23
+     |
+1888 |         !landed.write.file.exists(),
+     |                       ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+1888 |         !landed.write.unwrap().file.exists(),
+     |                       +++++++++
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1906:17
+     |
+1906 |                 file: Some("01-x.toml".to_owned()),
+     |                 ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:1907:17
+     |
+1907 |                 create: explicit.unwrap_or(false),
+     |                 ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:1914:28
+     |
+1914 |             EditErrorKind::TargetInvalid,
+     |                            ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1950:13
+     |
+1950 |             file: Some("01-x.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:1951:13
+     |
+1951 |             create: true,
+     |             ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:1972:13
+     |
+1972 |             file: None,
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:1973:13
+     |
+1973 |             create: true,
+     |             ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:1978:45
+     |
+1978 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:1997:61
+     |
+1997 |         let failure = check_target(bare.root(), "App", Some(file), true, None, &empty_model)
+     |                                                        ---- ^^^^ expected `&Element`, found `&str`
+     |                                                        |
+     |                                                        arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&str`
+help: the type constructed contains `&str` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:1997:56
+     |
+1997 |         let failure = check_target(bare.root(), "App", Some(file), true, None, &empty_model)
+     |                                                        ^^^^^----^
+     |                                                             |
+     |                                                             this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:1997:23
+     |
+1997 |         let failure = check_target(bare.root(), "App", Some(file), true, None, &empty_model)
+     |                       ^^^^^^^^^^^^                                 ----  ---- unexpected argument #5 of type `std::option::Option<_>`
+     |                                                                    |
+     |                                                                    unexpected argument #4 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+1997 -         let failure = check_target(bare.root(), "App", Some(file), true, None, &empty_model)
+1997 +         let failure = check_target(bare.root(), "App", Some(file), &empty_model)
+     |
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:1999:49
+     |
+1999 |         assert_eq!(failure.kind, EditErrorKind::TargetInvalid, "{file:?} 判据");
+     |                                                 ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2011:17
+     |
+2011 |                 file: Some(file.to_owned()),
+     |                 ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:2012:17
+     |
+2012 |                 create: true,
+     |                 ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:2017:49
+     |
+2017 |         assert_eq!(failure.kind, EditErrorKind::TargetInvalid, "{file:?} 判据");
+     |                                                 ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2041:13
+     |
+2041 |             file: Some("02-more.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2058:13
+     |
+2058 |             file: Some("02-more.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:2059:13
+     |
+2059 |             create: true,
+     |             ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2065:30
+     |
+2065 |         model_of(&plan.write.content).element("Store").is_some(),
+     |                              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2065 |         model_of(&plan.write.unwrap().content).element("Store").is_some(),
+     |                              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2068:20
+     |
+2068 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2068 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2114:13
+     |
+2114 |             file: Some("07-new.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 2 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:2115:13
+     |
+2115 |             create: true,
+     |             ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 2 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2130:24
+     |
+2130 |     assert!(plan.write.content.contains("summary = \"摘要\""));
+     |                        ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2130 |     assert!(plan.write.unwrap().content.contains("summary = \"摘要\""));
+     |                        +++++++++
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2143:13
+     |
+2143 |             file: Some("a/b.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `kind`, `api`, `entry`, `path`, `doc` ... and 4 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2160:13
+     |
+2160 |             file: Some("02-other.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2181:13
+     |
+2181 |             file: Some("02-dir.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:2182:13
+     |
+2182 |             create: true,
+     |             ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:2258:9
+     |
+2258 |         file: Some("01-core.toml".to_owned()),
+     |         ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:2259:9
+     |
+2259 |         create: true,
+     |         ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:2263:9
+     |
+2263 |         create: false,
+     |         ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `fqn`, `kind`, `api`, `entry`, `path` ... and 5 others
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2275:9
+     |
+2275 |         plan_element_delete(Path::new(""), "App", false, None).is_err(),
+     |         ^^^^^^^^^^^^^^^^^^^                       ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2275 -         plan_element_delete(Path::new(""), "App", false, None).is_err(),
+2275 +         plan_element_delete(Path::new(""), "App", None).is_err(),
+     |
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2283:30
+     |
+2283 |         model_of(&plan.write.content).element("App").is_some(),
+     |                              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2283 |         model_of(&plan.write.unwrap().content).element("App").is_some(),
+     |                              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2286:20
+     |
+2286 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2286 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2296:24
+     |
+2296 |     assert!(plan.write.content.contains("summary = \"摘要\""));
+     |                        ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2296 |     assert!(plan.write.unwrap().content.contains("summary = \"摘要\""));
+     |                        +++++++++
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2308:9
+     |
+2308 |         plan_element_delete(temp.root(), "App", false, None).expect_err("元素删除应拒"),
+     |         ^^^^^^^^^^^^^^^^^^^                     ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2308 -         plan_element_delete(temp.root(), "App", false, None).expect_err("元素删除应拒"),
+2308 +         plan_element_delete(temp.root(), "App", None).expect_err("元素删除应拒"),
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2342:16
+     |
+2342 |     let plan = plan_element_delete(temp.root(), "App.Auth", false, None).expect("叶元素删除应 Ok");
+     |                ^^^^^^^^^^^^^^^^^^^                          ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2342 -     let plan = plan_element_delete(temp.root(), "App.Auth", false, None).expect("叶元素删除应 Ok");
+2342 +     let plan = plan_element_delete(temp.root(), "App.Auth", None).expect("叶元素删除应 Ok");
+     |
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2344:21
+     |
+2344 |         !plan.write.content.contains("[element.\"App.Auth\"]"),
+     |                     ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2344 |         !plan.write.unwrap().content.contains("[element.\"App.Auth\"]"),
+     |                     +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2346:20
+     |
+2346 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2346 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2350:14
+     |
+2350 |             .content
+     |              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2350 |             .unwrap().content
+     |              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2355:35
+     |
+2355 |         header_counts(&plan.write.content),
+     |                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2355 |         header_counts(&plan.write.unwrap().content),
+     |                                   +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2360:20
+     |
+2360 |         plan.write.hash,
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2360 |         plan.write.unwrap().hash,
+     |                    +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2361:34
+     |
+2361 |         file_hash_of(&plan.write.file, &plan.write.content),
+     |                                  ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2361 |         file_hash_of(&plan.write.unwrap().file, &plan.write.content),
+     |                                  +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2361:52
+     |
+2361 |         file_hash_of(&plan.write.file, &plan.write.content),
+     |                                                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2361 |         file_hash_of(&plan.write.file, &plan.write.unwrap().content),
+     |                                                    +++++++++
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2383:19
+     |
+2383 |     let failure = plan_element_delete(temp.root(), "App", false, None).expect_err("有子元素应拒");
+     |                   ^^^^^^^^^^^^^^^^^^^                     ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2383 -     let failure = plan_element_delete(temp.root(), "App", false, None).expect_err("有子元素应拒");
+2383 +     let failure = plan_element_delete(temp.root(), "App", None).expect_err("有子元素应拒");
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2397:19
+     |
+2397 |     let failure = plan_element_delete(temp.root(), "A", false, None).expect_err("出边引用应拒");
+     |                   ^^^^^^^^^^^^^^^^^^^                   ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2397 -     let failure = plan_element_delete(temp.root(), "A", false, None).expect_err("出边引用应拒");
+2397 +     let failure = plan_element_delete(temp.root(), "A", None).expect_err("出边引用应拒");
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2411:19
+     |
+2411 |     let failure = plan_element_delete(temp.root(), "B", false, None).expect_err("入边引用应拒");
+     |                   ^^^^^^^^^^^^^^^^^^^                   ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2411 -     let failure = plan_element_delete(temp.root(), "B", false, None).expect_err("入边引用应拒");
+2411 +     let failure = plan_element_delete(temp.root(), "B", None).expect_err("入边引用应拒");
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2426:9
+     |
+2426 |         plan_element_delete(temp.root(), "App.Missing", false, None).expect_err("元素缺席应拒");
+     |         ^^^^^^^^^^^^^^^^^^^                             ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2426 -         plan_element_delete(temp.root(), "App.Missing", false, None).expect_err("元素缺席应拒");
+2426 +         plan_element_delete(temp.root(), "App.Missing", None).expect_err("元素缺席应拒");
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2440:19
+     |
+2440 |     let failure = plan_element_delete(temp.root(), "App.Auth", false, Some("sha256:错值"))
+     |                   ^^^^^^^^^^^^^^^^^^^                          ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2440 -     let failure = plan_element_delete(temp.root(), "App.Auth", false, Some("sha256:错值"))
+2440 +     let failure = plan_element_delete(temp.root(), "App.Auth", Some("sha256:错值"))
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2466:9
+     |
+2466 |         plan_element_delete(diagnostic.root(), "App", false, None).expect_err("结构诊断先行");
+     |         ^^^^^^^^^^^^^^^^^^^                           ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2466 -         plan_element_delete(diagnostic.root(), "App", false, None).expect_err("结构诊断先行");
+2466 +         plan_element_delete(diagnostic.root(), "App", None).expect_err("结构诊断先行");
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2487:19
+     |
+2487 |     let failure = plan_element_delete(both.root(), "App", false, None).expect_err("子元素判据先");
+     |                   ^^^^^^^^^^^^^^^^^^^                     ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2487 -     let failure = plan_element_delete(both.root(), "App", false, None).expect_err("子元素判据先");
+2487 +     let failure = plan_element_delete(both.root(), "App", None).expect_err("子元素判据先");
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:2499:16
+     |
+2499 |     let plan = plan_element_delete(temp.root(), "App", false, None).expect("删唯一元素应 Ok");
+     |                ^^^^^^^^^^^^^^^^^^^                     ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+2499 -     let plan = plan_element_delete(temp.root(), "App", false, None).expect("删唯一元素应 Ok");
+2499 +     let plan = plan_element_delete(temp.root(), "App", None).expect("删唯一元素应 Ok");
+     |
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2501:30
+     |
+2501 |         model_of(&plan.write.content).elements.len(),
+     |                              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2501 |         model_of(&plan.write.unwrap().content).elements.len(),
+     |                              +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2543:27
+     |
+2543 |     assert_eq!(plan.write.file, auth, "落点 = from 元素声明文件");
+     |                           ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2543 |     assert_eq!(plan.write.unwrap().file, auth, "落点 = from 元素声明文件");
+     |                           +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2544:27
+     |
+2544 |     fs::write(&plan.write.file, &plan.write.content).expect("模拟壳层落盘");
+     |                           ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2544 |     fs::write(&plan.write.unwrap().file, &plan.write.content).expect("模拟壳层落盘");
+     |                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2544:45
+     |
+2544 |     fs::write(&plan.write.file, &plan.write.content).expect("模拟壳层落盘");
+     |                                             ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2544 |     fs::write(&plan.write.file, &plan.write.unwrap().content).expect("模拟壳层落盘");
+     |                                             +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2576:38
+     |
+2576 |     let model = model_of(&plan.write.content);
+     |                                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2576 |     let model = model_of(&plan.write.unwrap().content);
+     |                                      +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2606:20
+     |
+2606 |         plan.write.file, frontend,
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2606 |         plan.write.unwrap().file, frontend,
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2610:20
+     |
+2610 |         plan.write.content,
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2610 |         plan.write.unwrap().content,
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2620:38
+     |
+2620 |     let model = model_of(&plan.write.content);
+     |                                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2620 |     let model = model_of(&plan.write.unwrap().content);
+     |                                      +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2633:27
+     |
+2633 |     fs::write(&plan.write.file, &plan.write.content).expect("模拟壳层落盘");
+     |                           ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2633 |     fs::write(&plan.write.unwrap().file, &plan.write.content).expect("模拟壳层落盘");
+     |                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2633:45
+     |
+2633 |     fs::write(&plan.write.file, &plan.write.content).expect("模拟壳层落盘");
+     |                                             ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2633 |     fs::write(&plan.write.file, &plan.write.unwrap().content).expect("模拟壳层落盘");
+     |                                             +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2705:20
+     |
+2705 |         plan.write.content.contains("[[relation]]"),
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2705 |         plan.write.unwrap().content.contains("[[relation]]"),
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2707:20
+     |
+2707 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2707 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2722:21
+     |
+2722 |         !plan.write.content.contains("apis"),
+     |                     ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2722 |         !plan.write.unwrap().content.contains("apis"),
+     |                     +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2724:20
+     |
+2724 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2724 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2734:38
+     |
+2734 |     let model = model_of(&plan.write.content);
+     |                                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2734 |     let model = model_of(&plan.write.unwrap().content);
+     |                                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2744:35
+     |
+2744 |         header_counts(&plan.write.content),
+     |                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2744 |         header_counts(&plan.write.unwrap().content),
+     |                                   +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2829:27
+     |
+2829 |     assert_eq!(plan.write.file, app, "走落点规则（= 关系声明文件）");
+     |                           ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2829 |     assert_eq!(plan.write.unwrap().file, app, "走落点规则（= 关系声明文件）");
+     |                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2831:43
+     |
+2831 |         relation_of(&model_of(&plan.write.content), "A", "B")
+     |                                           ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2831 |         relation_of(&model_of(&plan.write.unwrap().content), "A", "B")
+     |                                           +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2849:27
+     |
+2849 |     assert_eq!(plan.write.file, frontend, "落点 = 关系声明文件");
+     |                           ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2849 |     assert_eq!(plan.write.unwrap().file, frontend, "落点 = 关系声明文件");
+     |                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2856:38
+     |
+2856 |     let model = model_of(&plan.write.content);
+     |                                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2856 |     let model = model_of(&plan.write.unwrap().content);
+     |                                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2873:35
+     |
+2873 |         header_counts(&plan.write.content),
+     |                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2873 |         header_counts(&plan.write.unwrap().content),
+     |                                   +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2886:20
+     |
+2886 |         plan.write.file, core,
+     |                    ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2886 |         plan.write.unwrap().file, core,
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:2889:37
+     |
+2889 |     assert_eq!(model_of(&plan.write.content).relations.len(), 1);
+     |                                     ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2889 |     assert_eq!(model_of(&plan.write.unwrap().content).relations.len(), 1);
+     |                                     +++++++++
+
+error[E0609]: no field `file` on type `edit::ElementSpec`
+    --> crates\core\archi\src\edit\mod_test.rs:3010:18
+     |
+3010 |     assert!(spec.file.is_none());
+     |                  ^^^^ unknown field
+     |
+     = note: available fields are: `fqn`, `kind`, `api`, `entry`, `path` ... and 5 others
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3356:19
+     |
+3356 |     let failure = check_target(temp.root(), "Single", None, false, None, &empty_model)
+     |                   ^^^^^^^^^^^^                              -----  ---- unexpected argument #5 of type `std::option::Option<_>`
+     |                                                             |
+     |                                                             unexpected argument #4 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3356 -     let failure = check_target(temp.root(), "Single", None, false, None, &empty_model)
+3356 +     let failure = check_target(temp.root(), "Single", None, &empty_model)
+     |
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:3358:45
+     |
+3358 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3361:19
+     |
+3361 |     let failure = check_target(temp.root(), "App.New", None, false, None, &empty_model)
+     |                   ^^^^^^^^^^^^                               -----  ---- unexpected argument #5 of type `std::option::Option<_>`
+     |                                                              |
+     |                                                              unexpected argument #4 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3361 -     let failure = check_target(temp.root(), "App.New", None, false, None, &empty_model)
+3361 +     let failure = check_target(temp.root(), "App.New", None, &empty_model)
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:3370:18
+     |
+3370 |             Some(file),
+     |             ---- ^^^^ expected `&Element`, found `&str`
+     |             |
+     |             arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&str`
+help: the type constructed contains `&str` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:3370:13
+     |
+3370 |             Some(file),
+     |             ^^^^^----^
+     |                  |
+     |                  this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3367:23
+     |
+3367 |         let failure = check_target(
+     |                       ^^^^^^^^^^^^
+...
+3371 |             false,
+     |             ----- unexpected argument #4 of type `bool`
+3372 |             None,
+     |             ---- unexpected argument #5 of type `std::option::Option<_>`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3370 -             Some(file),
+3371 -             false,
+3372 -             None,
+3370 +             Some(file),
+     |
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:3376:49
+     |
+3376 |         assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                                 ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:3388:14
+     |
+3388 |         Some("01-x.toml"),
+     |         ---- ^^^^^^^^^^^ expected `&Element`, found `&str`
+     |         |
+     |         arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&'static str`
+help: the type constructed contains `&'static str` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:3388:9
+     |
+3388 |         Some("01-x.toml"),
+     |         ^^^^^-----------^
+     |              |
+     |              this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3385:18
+     |
+3385 |     let landed = check_target(
+     |                  ^^^^^^^^^^^^
+...
+3389 |         true,
+     |         ---- unexpected argument #4 of type `bool`
+3390 |         None,
+     |         ---- unexpected argument #5 of type `std::option::Option<_>`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3388 -         Some("01-x.toml"),
+3389 -         true,
+3390 -         None,
+3388 +         Some("01-x.toml"),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:3409:14
+     |
+3409 |         Some("01-x.toml"),
+     |         ---- ^^^^^^^^^^^ expected `&Element`, found `&str`
+     |         |
+     |         arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&'static str`
+help: the type constructed contains `&'static str` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:3409:9
+     |
+3409 |         Some("01-x.toml"),
+     |         ^^^^^-----------^
+     |              |
+     |              this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3406:19
+     |
+3406 |     let failure = check_target(
+     |                   ^^^^^^^^^^^^
+...
+3410 |         false,
+     |         ----- unexpected argument #4 of type `bool`
+3411 |         None,
+     |         ---- unexpected argument #5 of type `std::option::Option<_>`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3409 -         Some("01-x.toml"),
+3410 -         false,
+3411 -         None,
+3409 +         Some("01-x.toml"),
+     |
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:3415:45
+     |
+3415 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:3437:14
+     |
+3437 |         Some("02-other.toml"),
+     |         ---- ^^^^^^^^^^^^^^^ expected `&Element`, found `&str`
+     |         |
+     |         arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&'static str`
+help: the type constructed contains `&'static str` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:3437:9
+     |
+3437 |         Some("02-other.toml"),
+     |         ^^^^^---------------^
+     |              |
+     |              this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3434:19
+     |
+3434 |     let failure = check_target(
+     |                   ^^^^^^^^^^^^
+...
+3438 |         false,
+     |         ----- unexpected argument #4 of type `bool`
+3439 |         Some(&existing),
+     |         --------------- unexpected argument #5 of type `std::option::Option<&model::Element>`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3437 -         Some("02-other.toml"),
+3438 -         false,
+3439 -         Some(&existing),
+3437 +         Some("02-other.toml"),
+     |
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:3443:45
+     |
+3443 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:3454:18
+     |
+3454 |             Some(&existing.file),
+     |             ---- ^^^^^^^^^^^^^^ expected `&Element`, found `&String`
+     |             |
+     |             arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&std::string::String`
+help: the type constructed contains `&std::string::String` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:3454:13
+     |
+3454 |             Some(&existing.file),
+     |             ^^^^^--------------^
+     |                  |
+     |                  this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3451:9
+     |
+3451 |         check_target(
+     |         ^^^^^^^^^^^^
+...
+3455 |             false,
+     |             ----- unexpected argument #4 of type `bool`
+3456 |             Some(&existing),
+     |             --------------- unexpected argument #5 of type `std::option::Option<&model::Element>`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3454 -             Some(&existing.file),
+3455 -             false,
+3456 -             Some(&existing),
+3454 +             Some(&existing.file),
+     |
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:3468:14
+     |
+3468 |         Some("07-new.toml"),
+     |         ---- ^^^^^^^^^^^^^ expected `&Element`, found `&str`
+     |         |
+     |         arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&'static str`
+help: the type constructed contains `&'static str` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:3468:9
+     |
+3468 |         Some("07-new.toml"),
+     |         ^^^^^-------------^
+     |              |
+     |              this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3465:19
+     |
+3465 |     let failure = check_target(
+     |                   ^^^^^^^^^^^^
+...
+3469 |         false,
+     |         ----- unexpected argument #4 of type `bool`
+3470 |         None,
+     |         ---- unexpected argument #5 of type `std::option::Option<_>`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3468 -         Some("07-new.toml"),
+3469 -         false,
+3470 -         None,
+3468 +         Some("07-new.toml"),
+     |
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:3474:45
+     |
+3474 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:3480:14
+     |
+3480 |         Some("07-new.toml"),
+     |         ---- ^^^^^^^^^^^^^ expected `&Element`, found `&str`
+     |         |
+     |         arguments to this enum variant are incorrect
+     |
+     = note: expected reference `&model::Element`
+                found reference `&'static str`
+help: the type constructed contains `&'static str` due to the type of the argument passed
+    --> crates\core\archi\src\edit\mod_test.rs:3480:9
+     |
+3480 |         Some("07-new.toml"),
+     |         ^^^^^-------------^
+     |              |
+     |              this argument influences the type of `Some`
+note: tuple variant defined here
+    --> C:\Users\wps\.rustup\toolchains\stable-x86_64-pc-windows-msvc\lib/rustlib/src/rust\library\core\src\option.rs:608:5
+     |
+ 608 |     Some(#[stable(feature = "rust1", since = "1.0.0")] T),
+     |     ^^^^
+
+error[E0061]: this function takes 4 arguments but 6 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3477:17
+     |
+3477 |     let fresh = check_target(
+     |                 ^^^^^^^^^^^^
+...
+3481 |         true,
+     |         ---- unexpected argument #4 of type `bool`
+3482 |         None,
+     |         ---- unexpected argument #5 of type `std::option::Option<_>`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:1419:4
+     |
+1419 | fn check_target(
+     |    ^^^^^^^^^^^^
+help: remove the extra arguments
+     |
+3480 -         Some("07-new.toml"),
+3481 -         true,
+3482 -         None,
+3480 +         Some("07-new.toml"),
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:3818:9
+     |
+3818 |         plan_element_delete(blank, "App", false, None).is_err(),
+     |         ^^^^^^^^^^^^^^^^^^^               ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+3818 -         plan_element_delete(blank, "App", false, None).is_err(),
+3818 +         plan_element_delete(blank, "App", None).is_err(),
+     |
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:4202:13
+     |
+4202 |             file: Some("07-fresh.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:4203:13
+     |
+4203 |             create: true,
+     |             ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4209:23
+     |
+4209 |         outcome.write.file,
+     |                       ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4209 |         outcome.write.unwrap().file,
+     |                       +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4215:23
+     |
+4215 |         outcome.write.content.lines().next(),
+     |                       ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4215 |         outcome.write.unwrap().content.lines().next(),
+     |                       +++++++++
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:4225:13
+     |
+4225 |             file: Some("08-another.toml".to_owned()),
+     |             ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:4230:45
+     |
+4230 |     assert_eq!(failure.kind, EditErrorKind::TargetInvalid);
+     |                                             ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0599]: no variant or associated item named `RelationOwnedElsewhere` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:4287:47
+     |
+4287 |     assert_eq!(elsewhere.kind, EditErrorKind::RelationOwnedElsewhere);
+     |                                               ^^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `RelationOwnedElsewhere` not found for this enum
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4370:30
+     |
+4370 |     fs::write(&outcome.write.file, &outcome.write.content).expect("落盘混合批次");
+     |                              ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4370 |     fs::write(&outcome.write.unwrap().file, &outcome.write.content).expect("落盘混合批次");
+     |                              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4370:51
+     |
+4370 |     fs::write(&outcome.write.file, &outcome.write.content).expect("落盘混合批次");
+     |                                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4370 |     fs::write(&outcome.write.file, &outcome.write.unwrap().content).expect("落盘混合批次");
+     |                                                   +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4434:35
+     |
+4434 |     fs::write(&path, &first.write.content).expect("落盘首次结果");
+     |                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4434 |     fs::write(&path, &first.write.unwrap().content).expect("落盘首次结果");
+     |                                   +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4448:22
+     |
+4448 |         second.write.content,
+     |                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4448 |         second.write.unwrap().content,
+     |                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4492:43
+     |
+4492 |     let counted = model_of(&outcome.write.content);
+     |                                           ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4492 |     let counted = model_of(&outcome.write.unwrap().content);
+     |                                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4502:38
+     |
+4502 |         header_counts(&outcome.write.content),
+     |                                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4502 |         header_counts(&outcome.write.unwrap().content),
+     |                                      +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4506:30
+     |
+4506 |     fs::write(&outcome.write.file, &outcome.write.content).expect("模拟壳层落盘");
+     |                              ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4506 |     fs::write(&outcome.write.unwrap().file, &outcome.write.content).expect("模拟壳层落盘");
+     |                              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4506:51
+     |
+4506 |     fs::write(&outcome.write.file, &outcome.write.content).expect("模拟壳层落盘");
+     |                                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4506 |     fs::write(&outcome.write.file, &outcome.write.unwrap().content).expect("模拟壳层落盘");
+     |                                                   +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4539:43
+     |
+4539 |     let written = model_of(&outcome.write.content);
+     |                                           ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4539 |     let written = model_of(&outcome.write.unwrap().content);
+     |                                           +++++++++
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:4599:9
+     |
+4599 |         plan_element_delete(temp.root(), "App.Core", true, None).expect("同文件闭包应成功");
+     |         ^^^^^^^^^^^^^^^^^^^                          ---- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+4599 -         plan_element_delete(temp.root(), "App.Core", true, None).expect("同文件闭包应成功");
+4599 +         plan_element_delete(temp.root(), "App.Core", None).expect("同文件闭包应成功");
+     |
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4600:45
+     |
+4600 |     let remaining = model_of(&outcome.write.content);
+     |                                             ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4600 |     let remaining = model_of(&outcome.write.unwrap().content);
+     |                                             +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4612:38
+     |
+4612 |         header_counts(&outcome.write.content),
+     |                                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4612 |         header_counts(&outcome.write.unwrap().content),
+     |                                      +++++++++
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:4639:9
+     |
+4639 |         plan_element_delete(temp.root(), "App.Core", true, None).expect_err("跨文件闭包应拒");
+     |         ^^^^^^^^^^^^^^^^^^^                          ---- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+4639 -         plan_element_delete(temp.root(), "App.Core", true, None).expect_err("跨文件闭包应拒");
+4639 +         plan_element_delete(temp.root(), "App.Core", None).expect_err("跨文件闭包应拒");
+     |
+
+error[E0599]: no variant or associated item named `CascadeCrossFile` found for enum `edit::messages::EditErrorKind` in the current scope
+    --> crates\core\archi\src\edit\mod_test.rs:4640:45
+     |
+4640 |     assert_eq!(failure.kind, EditErrorKind::CascadeCrossFile);
+     |                                             ^^^^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+     |
+    ::: crates\core\archi\src\edit\messages.rs:32:1
+     |
+  32 | pub enum EditErrorKind {
+     | ---------------------- variant or associated item `CascadeCrossFile` not found for this enum
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:4657:17
+     |
+4657 |     let plain = plan_element_delete(temp.root(), "App.Leaf", false, None).expect("缺省删除");
+     |                 ^^^^^^^^^^^^^^^^^^^                          ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+4657 -     let plain = plan_element_delete(temp.root(), "App.Leaf", false, None).expect("缺省删除");
+4657 +     let plain = plan_element_delete(temp.root(), "App.Leaf", None).expect("缺省删除");
+     |
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:4658:20
+     |
+4658 |     let cascaded = plan_element_delete(temp.root(), "App.Leaf", true, None).expect("级联删除");
+     |                    ^^^^^^^^^^^^^^^^^^^                          ---- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+4658 -     let cascaded = plan_element_delete(temp.root(), "App.Leaf", true, None).expect("级联删除");
+4658 +     let cascaded = plan_element_delete(temp.root(), "App.Leaf", None).expect("级联删除");
+     |
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4660:21
+     |
+4660 |         plain.write.content, cascaded.write.content,
+     |                     ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4660 |         plain.write.unwrap().content, cascaded.write.content,
+     |                     +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4660:45
+     |
+4660 |         plain.write.content, cascaded.write.content,
+     |                                             ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4660 |         plain.write.content, cascaded.write.unwrap().content,
+     |                                             +++++++++
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:4665:9
+     |
+4665 |         plan_element_delete(temp.root(), "App.Ghost", true, None).expect_err("缺席元素应拒");
+     |         ^^^^^^^^^^^^^^^^^^^                           ---- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+4665 -         plan_element_delete(temp.root(), "App.Ghost", true, None).expect_err("缺席元素应拒");
+4665 +         plan_element_delete(temp.root(), "App.Ghost", None).expect_err("缺席元素应拒");
+     |
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4696:30
+     |
+4696 |     fs::write(&created.write.file, &created.write.content).expect("落盘新关系");
+     |                              ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4696 |     fs::write(&created.write.unwrap().file, &created.write.content).expect("落盘新关系");
+     |                              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4696:51
+     |
+4696 |     fs::write(&created.write.file, &created.write.content).expect("落盘新关系");
+     |                                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4696 |     fs::write(&created.write.file, &created.write.unwrap().content).expect("落盘新关系");
+     |                                                   +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4724:30
+     |
+4724 |     fs::write(&updated.write.file, &updated.write.content).expect("落盘改值");
+     |                              ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4724 |     fs::write(&updated.write.unwrap().file, &updated.write.content).expect("落盘改值");
+     |                              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4724:51
+     |
+4724 |     fs::write(&updated.write.file, &updated.write.content).expect("落盘改值");
+     |                                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4724 |     fs::write(&updated.write.file, &updated.write.unwrap().content).expect("落盘改值");
+     |                                                   +++++++++
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:4828:16
+     |
+4828 |         write: write.clone(),
+     |                ^^^^^^^^^^^^^ expected `Option<ModelWrite>`, found `ModelWrite`
+     |
+     = note: expected enum `std::option::Option<edit::ModelWrite>`
+              found struct `edit::ModelWrite`
+help: try wrapping the expression in `Some`
+     |
+4828 |         write: Some(write.clone()),
+     |                +++++             +
+
+error[E0560]: struct `edit::WriteOutcome` has no field named `reordered`
+    --> crates\core\archi\src\edit\mod_test.rs:4835:9
+     |
+4835 |         reordered: Reorder::default(),
+     |         ^^^^^^^^^ `edit::WriteOutcome` does not have this field
+     |
+     = note: available fields are: `file`, `removed`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:4837:31
+     |
+4837 |     assert_eq!(outcome.write, write, "八字段之一内嵌 ModelWrite 原样");
+     |                               ^^^^^ expected `Option<ModelWrite>`, found `ModelWrite`
+     |
+     = note: expected enum `std::option::Option<edit::ModelWrite>`
+              found struct `edit::ModelWrite`
+help: try wrapping the expression in `Some`
+     |
+4837 |     assert_eq!(outcome.write, Some(write), "八字段之一内嵌 ModelWrite 原样");
+     |                               +++++     +
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:4839:17
+     |
+4839 |         outcome.reordered,
+     |                 ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4846:30
+     |
+4846 |     assert_eq!(outcome.write.file, PathBuf::from("01-app.toml"));
+     |                              ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4846 |     assert_eq!(outcome.write.unwrap().file, PathBuf::from("01-app.toml"));
+     |                              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4847:30
+     |
+4847 |     assert_eq!(outcome.write.content, "# 01 · app\n");
+     |                              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4847 |     assert_eq!(outcome.write.unwrap().content, "# 01 · app\n");
+     |                              +++++++++
+
+error[E0609]: no field `hash` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:4849:23
+     |
+4849 |         outcome.write.hash,
+     |                       ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+4849 |         outcome.write.unwrap().hash,
+     |                       +++++++++
+
+error[E0609]: no field `create` on type `edit::ElementSpec`
+    --> crates\core\archi\src\edit\mod_test.rs:4869:19
+     |
+4869 |     assert!(!spec.create, "create 缺省 false");
+     |                   ^^^^^^ unknown field
+     |
+     = note: available fields are: `fqn`, `kind`, `api`, `entry`, `path` ... and 5 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:4885:9
+     |
+4885 |         file: Some("01-app.toml".to_owned()),
+     |         ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:4886:9
+     |
+4886 |         create: false,
+     |         ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: all struct fields are already assigned
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5234:13
+     |
+5234 |         let (content, reorder) =
+     |             ^^^^^^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5235 |             super::apply_element_spec(source, &summary_spec(fqn, summary)).expect("同值写回应成功");
+     |             --------------------------------------------------------------------------------------- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5250:9
+     |
+5250 |     let (content, reorder) =
+     |         ^^^^^^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5251 |         super::apply_element_spec(SUBTREE_SOURCE, &middle).expect("新建应成功");
+     |         ----------------------------------------------------------------------- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5278:9
+     |
+5278 |     let (_, reorder) = super::apply_element_spec(tail_source, &tail).expect("新建应成功");
+     |         ^^^^^^^^^^^^   ------------------------------------------------------------------ this expression has type `std::string::String`
+     |         |
+     |         expected `String`, found `(_, _)`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5314:9
+     |
+5314 |       let (content, reorder) =
+     |           ^^^^^^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5315 | /         super::apply_relation_upsert(RELATIONS_SOURCE, "A", "A", None, None, None)
+5316 | |             .expect("追加应成功");
+     | |_________________________________- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5331:9
+     |
+5331 |       let (content, reorder) = super::apply_relation_upsert(
+     |  _________^^^^^^^^^^^^^^^^^^___-
+     | |         |
+     | |         expected `String`, found `(_, _)`
+5332 | |         SPLIT_GROUP_SOURCE,
+5333 | |         "A",
+5334 | |         "X",
+...    |
+5339 | |     .expect("改值应成功");
+     | |_________________________- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5358:9
+     |
+5358 |     let (content, reorder) =
+     |         ^^^^^^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5359 |         super::apply_relation_delete(RELATIONS_SOURCE, "A", "B").expect("删除应成功");
+     |         ----------------------------------------------------------------------------- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5369:9
+     |
+5369 |     let (content, reorder) =
+     |         ^^^^^^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5370 |         super::apply_relation_delete(APIS_SOURCE, "A", "B").expect("删除应成功");
+     |         ------------------------------------------------------------------------ this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5384:13
+     |
+5384 |           let (content, _) =
+     |               ^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5385 | /             super::apply_relation_upsert(source, from, to, Some(Some("同源")), None, None)
+5386 | |                 .expect("写应成功");
+     | |___________________________________- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5405:9
+     |
+5405 |     let (_, expected) = super::apply_element_spec(HEADER_SOURCE, &same).expect("同值应成功");
+     |         ^^^^^^^^^^^^^   -------------------------------------------------------------------- this expression has type `std::string::String`
+     |         |
+     |         expected `String`, found `(_, _)`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5407:24
+     |
+5407 |     assert_eq!(outcome.reordered, expected, "健康臂逐字段相等");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5408:24
+     |
+5408 |     assert_eq!(outcome.reordered, Reorder::default());
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5418:9
+     |
+5418 |     let (text, expected) = super::apply_element_spec(&source, &create).expect("新建应成功");
+     |         ^^^^^^^^^^^^^^^^   ---------------------------------------------------------------- this expression has type `std::string::String`
+     |         |
+     |         expected `String`, found `(_, _)`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5420:24
+     |
+5420 |     assert_eq!(outcome.reordered, expected, "脏臂逐字段相等");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5421:21
+     |
+5421 |     assert!(outcome.reordered.moved >= 1, "脏臂有搬迁");
+     |                     ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5422:30
+     |
+5422 |     assert_eq!(outcome.write.content, text, "交付文本同源");
+     |                              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5422 |     assert_eq!(outcome.write.unwrap().content, text, "交付文本同源");
+     |                              +++++++++
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:5430:19
+     |
+5430 |     let outcome = plan_element_delete(deleted.root(), "P8.C", false, None).expect("计划应成功");
+     |                   ^^^^^^^^^^^^^^^^^^^                         ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+5430 -     let outcome = plan_element_delete(deleted.root(), "P8.C", false, None).expect("计划应成功");
+5430 +     let outcome = plan_element_delete(deleted.root(), "P8.C", None).expect("计划应成功");
+     |
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5431:24
+     |
+5431 |     assert_eq!(outcome.reordered, expected, "删除面逐字段相等");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5432:21
+     |
+5432 |     assert!(outcome.reordered.moved >= 1, "脏模型删除后仍有搬迁");
+     |                     ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5433:30
+     |
+5433 |     assert_eq!(outcome.write.content, text);
+     |                              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5433 |     assert_eq!(outcome.write.unwrap().content, text);
+     |                              +++++++++
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> crates\core\archi\src\edit\mod_test.rs:5437:19
+     |
+5437 |     let outcome = plan_element_delete(leaf.root(), "App.Auth", false, None).expect("计划应成功");
+     |                   ^^^^^^^^^^^^^^^^^^^                          ----- unexpected argument #3 of type `bool`
+     |
+note: function defined here
+    --> crates\core\archi\src\edit\mod.rs:379:8
+     |
+ 379 | pub fn plan_element_delete(
+     |        ^^^^^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+5437 -     let outcome = plan_element_delete(leaf.root(), "App.Auth", false, None).expect("计划应成功");
+5437 +     let outcome = plan_element_delete(leaf.root(), "App.Auth", None).expect("计划应成功");
+     |
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5438:24
+     |
+5438 |     assert_eq!(outcome.reordered, Reorder::default(), "健康模型删除零搬迁");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5443:9
+     |
+5443 |       let (_, expected) =
+     |           ^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5444 | /         super::apply_relation_upsert(RELATIONS_SOURCE, "A", "B", Some(Some("改")), None, None)
+5445 | |             .expect("改值应成功");
+     | |_________________________________- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5456:24
+     |
+5456 |     assert_eq!(outcome.reordered, expected, "健康臂逐字段相等");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5457:24
+     |
+5457 |     assert_eq!(outcome.reordered, Reorder::default());
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5461:9
+     |
+5461 |       let (_, expected) =
+     |           ^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5462 | /         super::apply_relation_upsert(SPLIT_GROUP_SOURCE, "A", "X", Some(Some("改")), None, None)
+5463 | |             .expect("改值应成功");
+     | |_________________________________- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5466:24
+     |
+5466 |     assert_eq!(outcome.reordered, expected, "脏臂逐字段相等");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5467:21
+     |
+5467 |     assert!(outcome.reordered.moved >= 1);
+     |                     ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5472:9
+     |
+5472 |     let (_, expected) =
+     |         ^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5473 |         super::apply_relation_delete(RELATIONS_SOURCE, "B", "C").expect("删除应成功");
+     |         ----------------------------------------------------------------------------- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5475:24
+     |
+5475 |     assert_eq!(outcome.reordered, expected);
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5476:24
+     |
+5476 |     assert_eq!(outcome.reordered, Reorder::default());
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0308]: mismatched types
+    --> crates\core\archi\src\edit\mod_test.rs:5480:9
+     |
+5480 |     let (_, expected) =
+     |         ^^^^^^^^^^^^^ expected `String`, found `(_, _)`
+5481 |         super::apply_relation_delete(SPLIT_BOTH_GROUPS_SOURCE, "B", "X").expect("删除应成功");
+     |         ------------------------------------------------------------------------------------- this expression has type `std::string::String`
+     |
+     = note: expected struct `std::string::String`
+                 found tuple `(_, _)`
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5483:24
+     |
+5483 |     assert_eq!(outcome.reordered, expected);
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5484:21
+     |
+5484 |     assert!(outcome.reordered.moved >= 1, "脏源删一条后仍需并回");
+     |                     ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5499:24
+     |
+5499 |     assert_eq!(outcome.reordered.moved, 3, "三个子块各计一块");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5501:17
+     |
+5501 |         outcome.reordered.blocks,
+     |                 ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5508:47
+     |
+5508 |     let headers = header_order(&outcome.write.content);
+     |                                               ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5508 |     let headers = header_order(&outcome.write.unwrap().content);
+     |                                               +++++++++
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5533:22
+     |
+5533 |     assert_eq!(first.reordered.moved, 3);
+     |                      ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5534:28
+     |
+5534 |     fs::write(&first.write.file, &first.write.content).expect("落盘首次结果");
+     |                            ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5534 |     fs::write(&first.write.unwrap().file, &first.write.content).expect("落盘首次结果");
+     |                            +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5534:47
+     |
+5534 |     fs::write(&first.write.file, &first.write.content).expect("落盘首次结果");
+     |                                               ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5534 |     fs::write(&first.write.file, &first.write.unwrap().content).expect("落盘首次结果");
+     |                                               +++++++++
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5542:23
+     |
+5542 |     assert_eq!(second.reordered, Reorder::default(), "重放 ⇒ 零搬迁");
+     |                       ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5544:22
+     |
+5544 |         second.write.content,
+     |                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5544 |         second.write.unwrap().content,
+     |                      +++++++++
+
+error[E0609]: no field `file` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5545:41
+     |
+5545 |         fs::read_to_string(&first.write.file).expect("读盘失败"),
+     |                                         ^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5545 |         fs::read_to_string(&first.write.unwrap().file).expect("读盘失败"),
+     |                                         +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5549:22
+     |
+5549 |         second.write.content, first.write.content,
+     |                      ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5549 |         second.write.unwrap().content, first.write.content,
+     |                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5549:43
+     |
+5549 |         second.write.content, first.write.content,
+     |                                           ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5549 |         second.write.content, first.write.unwrap().content,
+     |                                           +++++++++
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5569:24
+     |
+5569 |     assert_eq!(outcome.reordered.moved, 3, "搬迁独立于字段面");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5570:30
+     |
+5570 |     assert_ne!(outcome.write.content, source, "首次规范化文本必变");
+     |                              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5570 |     assert_ne!(outcome.write.unwrap().content, source, "首次规范化文本必变");
+     |                              +++++++++
+
+error[E0560]: struct `edit::ElementSpec` has no field named `file`
+    --> crates\core\archi\src\edit\mod_test.rs:5587:9
+     |
+5587 |         file: Some("07-session.toml".to_owned()),
+     |         ^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0560]: struct `edit::ElementSpec` has no field named `create`
+    --> crates\core\archi\src\edit\mod_test.rs:5588:9
+     |
+5588 |         create: true,
+     |         ^^^^^^ `edit::ElementSpec` does not have this field
+     |
+     = note: available fields are: `api`, `entry`, `path`, `doc`, `summary` ... and 3 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5593:24
+     |
+5593 |     assert_eq!(outcome.reordered, Reorder::default(), "新文件无历史错位");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5597:14
+     |
+5597 |             .content
+     |              ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5597 |             .unwrap().content
+     |              +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5600:23
+     |
+5600 |         outcome.write.content
+     |                       ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5600 |         outcome.write.unwrap().content
+     |                       +++++++++
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5629:24
+     |
+5629 |     assert_eq!(outcome.reordered.moved, 1, "顺带搬迁照报（只搬一块）");
+     |                        ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+    --> crates\core\archi\src\edit\mod_test.rs:5631:17
+     |
+5631 |         outcome.reordered.blocks,
+     |                 ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5636:37
+     |
+5636 |         header_order(&outcome.write.content),
+     |                                     ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5636 |         header_order(&outcome.write.unwrap().content),
+     |                                     +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5710:51
+     |
+5710 |     let parsed = TomlParser::parse(&outcome.write.content);
+     |                                                   ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5710 |     let parsed = TomlParser::parse(&outcome.write.unwrap().content);
+     |                                                   +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5879:20
+     |
+5879 |         plan.write.content.contains("src/auth"),
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5879 |         plan.write.unwrap().content.contains("src/auth"),
+     |                    +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+    --> crates\core\archi\src\edit\mod_test.rs:5881:20
+     |
+5881 |         plan.write.content
+     |                    ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+5881 |         plan.write.unwrap().content
+     |                    +++++++++
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+  --> crates\core\archi\src\edit\messages_test.rs:23:24
+   |
+23 |         EditErrorKind::TargetInvalid => "TargetInvalid",
+   |                        ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+   |
+  ::: crates\core\archi\src\edit\messages.rs:32:1
+   |
+32 | pub enum EditErrorKind {
+   | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0599]: no variant or associated item named `CascadeCrossFile` found for enum `edit::messages::EditErrorKind` in the current scope
+  --> crates\core\archi\src\edit\messages_test.rs:37:24
+   |
+37 |         EditErrorKind::CascadeCrossFile => "CascadeCrossFile",
+   |                        ^^^^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+   |
+  ::: crates\core\archi\src\edit\messages.rs:32:1
+   |
+32 | pub enum EditErrorKind {
+   | ---------------------- variant or associated item `CascadeCrossFile` not found for this enum
+
+error[E0599]: no variant or associated item named `RelationOwnedElsewhere` found for enum `edit::messages::EditErrorKind` in the current scope
+  --> crates\core\archi\src\edit\messages_test.rs:38:24
+   |
+38 |         EditErrorKind::RelationOwnedElsewhere => "RelationOwnedElsewhere",
+   |                        ^^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+   |
+  ::: crates\core\archi\src\edit\messages.rs:32:1
+   |
+32 | pub enum EditErrorKind {
+   | ---------------------- variant or associated item `RelationOwnedElsewhere` not found for this enum
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+   --> crates\core\archi\src\edit\messages_test.rs:233:56
+    |
+233 |     let from_literal: EditError = error(EditErrorKind::TargetInvalid, "落点事实");
+    |                                                        ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+    |
+   ::: crates\core\archi\src\edit\messages.rs:32:1
+    |
+ 32 | pub enum EditErrorKind {
+    | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0599]: no variant or associated item named `TargetInvalid` found for enum `edit::messages::EditErrorKind` in the current scope
+   --> crates\core\archi\src\edit\messages_test.rs:234:44
+    |
+234 |     let from_string = error(EditErrorKind::TargetInvalid, String::from("落点事实"));
+    |                                            ^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+    |
+   ::: crates\core\archi\src\edit\messages.rs:32:1
+    |
+ 32 | pub enum EditErrorKind {
+    | ---------------------- variant or associated item `TargetInvalid` not found for this enum
+
+error[E0599]: no variant or associated item named `CascadeCrossFile` found for enum `edit::messages::EditErrorKind` in the current scope
+   --> crates\core\archi\src\edit\messages_test.rs:246:24
+    |
+246 |         EditErrorKind::CascadeCrossFile,
+    |                        ^^^^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+    |
+   ::: crates\core\archi\src\edit\messages.rs:32:1
+    |
+ 32 | pub enum EditErrorKind {
+    | ---------------------- variant or associated item `CascadeCrossFile` not found for this enum
+
+error[E0599]: no variant or associated item named `RelationOwnedElsewhere` found for enum `edit::messages::EditErrorKind` in the current scope
+   --> crates\core\archi\src\edit\messages_test.rs:247:24
+    |
+247 |         EditErrorKind::RelationOwnedElsewhere,
+    |                        ^^^^^^^^^^^^^^^^^^^^^^ variant or associated item not found in `edit::messages::EditErrorKind`
+    |
+   ::: crates\core\archi\src\edit\messages.rs:32:1
+    |
+ 32 | pub enum EditErrorKind {
+    | ---------------------- variant or associated item `RelationOwnedElsewhere` not found for this enum
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\lib_test.rs:656:9
+    |
+656 |       let (content, _) =
+    |           ^^^^^^^^^^^^ expected `String`, found `(_, _)`
+657 | /         apply_relation_upsert(WRITE_SOURCE, "App.Auth", "App.Billing", None, None, None)
+658 | |             .expect("只读三态写应成功");
+    | |_______________________________________- this expression has type `std::string::String`
+    |
+    = note: expected struct `std::string::String`
+                found tuple `(_, _)`
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\lib_test.rs:675:9
+    |
+675 |       let (content, _) = apply_relation_upsert(
+    |  _________^^^^^^^^^^^^___-
+    | |         |
+    | |         expected `String`, found `(_, _)`
+676 | |         WRITE_SOURCE,
+677 | |         "App.Auth",
+678 | |         "App.Billing",
+...   |
+683 | |     .expect("删键应成功");
+    | |_________________________- this expression has type `std::string::String`
+    |
+    = note: expected struct `std::string::String`
+                found tuple `(_, _)`
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\lib_test.rs:707:9
+    |
+707 |       let (content, _) = apply_relation_upsert(
+    |  _________^^^^^^^^^^^^___-
+    | |         |
+    | |         expected `String`, found `(_, _)`
+708 | |         WRITE_SOURCE,
+709 | |         "App.Auth",
+710 | |         "App.Billing",
+...   |
+715 | |     .expect("改值应成功");
+    | |_________________________- this expression has type `std::string::String`
+    |
+    = note: expected struct `std::string::String`
+                found tuple `(_, _)`
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\lib_test.rs:738:9
+    |
+738 |       let (content, _) = apply_relation_upsert(
+    |  _________^^^^^^^^^^^^___-
+    | |         |
+    | |         expected `String`, found `(_, _)`
+739 | |         source,
+740 | |         "App.Auth",
+741 | |         "App.Billing",
+...   |
+746 | |     .expect("新建应成功");
+    | |_________________________- this expression has type `std::string::String`
+    |
+    = note: expected struct `std::string::String`
+                found tuple `(_, _)`
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+   --> crates\core\archi\src\lib_test.rs:899:22
+    |
+899 |     assert_eq!(first.reordered, Reorder::default(), "零搬迁");
+    |                      ^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:900:35
+    |
+900 |     fs::write(&path, &first.write.content).expect("落盘首轮结果");
+    |                                   ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+900 |     fs::write(&path, &first.write.unwrap().content).expect("落盘首轮结果");
+    |                                   +++++++++
+
+error[E0609]: no field `reordered` on type `edit::WriteOutcome`
+   --> crates\core\archi\src\lib_test.rs:914:23
+    |
+914 |     assert_eq!(second.reordered, Reorder::default(), "重放零搬迁");
+    |                       ^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:916:22
+    |
+916 |         second.write.content, first.write.content,
+    |                      ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+916 |         second.write.unwrap().content, first.write.content,
+    |                      +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:916:43
+    |
+916 |         second.write.content, first.write.content,
+    |                                           ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+916 |         second.write.content, first.write.unwrap().content,
+    |                                           +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:921:21
+    |
+921 |         first.write.content,
+    |                     ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+921 |         first.write.unwrap().content,
+    |                     +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:925:42
+    |
+925 |         relation_key_order(&second.write.content)
+    |                                          ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+925 |         relation_key_order(&second.write.unwrap().content)
+    |                                          +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:930:42
+    |
+930 |         relation_key_order(&second.write.content)
+    |                                          ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+930 |         relation_key_order(&second.write.unwrap().content)
+    |                                          +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:935:22
+    |
+935 |         &first.write.content,
+    |                      ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+935 |         &first.write.unwrap().content,
+    |                      +++++++++
+
+error[E0308]: mismatched types
+   --> crates\core\archi\src\lib_test.rs:934:9
+    |
+934 |       let (again, _) = apply_relation_upsert(
+    |  _________^^^^^^^^^^___-
+    | |         |
+    | |         expected `String`, found `(_, _)`
+935 | |         &first.write.content,
+936 | |         "App.Auth",
+937 | |         "App.Billing",
+...   |
+942 | |     .expect("同值纯函数面应成功");
+    | |_________________________________- this expression has type `std::string::String`
+    |
+    = note: expected struct `std::string::String`
+                found tuple `(_, _)`
+
+error[E0609]: no field `content` on type `std::option::Option<edit::ModelWrite>`
+   --> crates\core\archi\src\lib_test.rs:943:35
+    |
+943 |     assert_eq!(again, first.write.content, "纯函数面幂等");
+    |                                   ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+943 |     assert_eq!(again, first.write.unwrap().content, "纯函数面幂等");
+    |                                   +++++++++
+
+Some errors have detailed explanations: E0061, E0308, E0425, E0432, E0433, E0560, E0599, E0609.
+For more information about an error, try `rustc --explain E0061`.
+error: could not compile `archi` (lib test) due to 282 previous errors
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

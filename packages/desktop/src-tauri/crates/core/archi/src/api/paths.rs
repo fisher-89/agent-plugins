@@ -1,4 +1,5 @@
 //! 模块资产与协议路径单点：`<root>` 归一、文档落点（`<叶段>.md`，文件名只取 FQN 叶段）、
+//! **元素模型文件落点**（`<叶段>.toml`，与 `<叶段>.md` 同目录伴生，经 [`element_path`] 单点派生）、
 //! **协议地址派生**（`api` 三态 / `entry` 派生）、入口三态与形态判定、范围判据原语、
 //! TS import specifier。
 //!
@@ -308,8 +309,8 @@ pub fn dir_segments(fqn: &str) -> Option<Vec<String>> {
     )
 }
 
-/// 契约目录本身（== `<archi_models_dir>`：分层目录段与 `<叶段>.md` 的 base；协议文件随
-/// 入口同级，不走本目录）——本文件是它的唯一派生点。
+/// 契约目录本身（== `<archi_models_dir>`：分层目录段与 `<叶段>.md` / `<叶段>.toml` 的
+/// base；协议文件随入口同级，不走本目录）——本文件是它的唯一派生点。
 pub fn directory(root: &Path) -> PathBuf {
     archi_models_dir(root)
 }
@@ -372,6 +373,19 @@ pub fn contract_path(root: &Path, fqn: &str) -> Option<PathBuf> {
         return None;
     }
     Some(dir_of(root, fqn).join(format!("{}.md", leaf_name(fqn))))
+}
+
+/// 元素模型文件（toml）路径：`<archi_models_dir>/<分层目录段…>/<叶段>.toml`（与
+/// [`contract_path`] 同款派生、共用 [`dir_segments`] / [`leaf_name`] / [`is_fqn`] 子件）。
+///
+/// **写面自动寻址与 `misfiledElement` 判据的唯一派生点**：新建元素恒落本路径（与
+/// `<叶段>.md` 同目录伴生）；FQN 形态非法（空 / 含路径分隔符 / `.` 或 `..` 段 / 绝对前缀）
+/// → `None`——FQN 直接当路径拼，放行即让写盘越出 models 目录。
+pub fn element_path(root: &Path, fqn: &str) -> Option<PathBuf> {
+    if !is_fqn(fqn) {
+        return None;
+    }
+    Some(dir_of(root, fqn).join(format!("{}.toml", leaf_name(fqn))))
 }
 
 /// 协议地址（**repo 相对 POSIX**）：`api` 三态的单值函数。

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use foundation::layout::archi_graph_model_dir;
+use foundation::layout::archi_models_dir;
 use serde_json::json;
 
 use crate::dto::{
@@ -61,7 +61,7 @@ impl TempDir {
     }
 
     fn write_model(&self, name: &str, content: &str) {
-        let dir = archi_graph_model_dir(&self.0);
+        let dir = archi_models_dir(&self.0);
         fs::create_dir_all(&dir).expect("创建模型声明目录失败");
         fs::write(dir.join(name), content).expect("写模型文件失败");
     }
@@ -69,7 +69,7 @@ impl TempDir {
     /// 带模型声明目录的空根（用于「空目录」形态）。
     fn with_empty_models(tag: &str) -> Self {
         let temp = TempDir::new(tag);
-        fs::create_dir_all(archi_graph_model_dir(temp.root())).expect("建空模型声明目录");
+        fs::create_dir_all(archi_models_dir(temp.root())).expect("建空模型声明目录");
         temp
     }
 }

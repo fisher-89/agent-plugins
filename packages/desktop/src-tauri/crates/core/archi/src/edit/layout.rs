@@ -1,48 +1,24 @@
-//! 写入序规范化：把「已改完 AST、尚未渲染」的文档收进三条不变量，并回报搬迁块。
+//! 写入序规范化：把「已改完 AST、尚未渲染」的文档收进 **section 序**（元素区恒在
+//! 关系区之前）。
 //!
-//! 三条不变量——**E1 父先于子** / **E2 子树连续**（元素面）、**R1 同一 `from` 组连续**
-//! （关系面）。**规范序序敏感**（不取字典序）：元素面 = DFS + 同层保持**首次出现序**；
-//! 关系面 = 组连续 + 组间保持该 `from` 首现序 + 组内原样（新边因此落组尾）；元素区恒在
-//! 关系区之前。**最小移动** = 源序与目标序的最长公共子序列补集——只搬「不在其父子树连续
-//! 区间内」的元素段与「组分裂」的关系段，同层相对序、组内相对序与块的内部字节
-//! （键序 / decor / 注释 / 空行）逐字保留。故**对已合规的文件本模块是 no-op**（快路径：
-//! 零 AST 改动直接返回），这正是它能挂在每次写出口的前提。
+//! 「每元素一份 toml、出边住 `from` 自己的文件」之后，原三条不变量（E1 父先于子 /
+//! E2 子树连续 / R1 同一 `from` 组连续）在 1 元素 + 1 个 `from` 组的文件上恒成立，
+//! 故本模块只承担 **section 序**（手改把 `[[relation]]` 写到元素表之前会被归位）与
+//! 多元素残留文件（手改）的既有元素面归一（DFS + 同层首次出现序）。
 //!
 //! 落笔口径取 `toml_edit` 的两条编码器事实：渲染序 = `(path 非空, position)` 的**稳定
 //! 排序**，`position` 为 `None` 时继承遍历中前一个表的位号；解析器按表头连续分配
-//! `position = 1..N`。于是**元素面 = 一次号重分配**（元素区 `1..k`、关系区 `k+1..N`），
-//! **关系面必须真移动 `ArrayOfTables` 成员并同批重编号**——只改一处会让渲染序与读回序
+//! `position = 1..N`。于是元素面 = 一次号重分配（元素区 `1..k`、关系区 `k+1..N`），
+//! 关系面必须真移动 `ArrayOfTables` 成员并同批重编号——只改一处会让渲染序与读回序
 //! 打架（`(from, to)` 定位依赖成员序）。
 //!
 //! 三条纪律：**零 `Err` 臂**（解析已在前完成）、**零诊断 / warning 构造**、**零文件系统**
 //! ——序由测试守，不由运行时守（美观缺陷 MUST NOT 升级为写入失败）。射程两条：**单文件**
-//! （元素不跨模型文件搬）；**表形态**（只对 `[element."<FQN>"]` 动手，内联表形态的元素
-//! 条目原样保留、不参与重排）。
+//! ；**表形态**（只对 `[element."<FQN>"]` 动手，内联表形态的元素条目原样保留、不参与重排）。
 
 use std::collections::HashSet;
 
-use serde::Serialize;
 use toml_edit::{DocumentMut, Item, Table};
-
-/// `reordered.blocks` 的字段级上限（`moved` 恒为真值、永不截断）。
-pub const REORDER_BLOCKS_CAP: usize = 8;
-
-/// 一次写回顺带搬迁的块回报（恒在场：零值也写 `{"moved":0,"blocks":[]}`）。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct Reorder {
-    /// 搬迁的**块数真值**（元素块 + 关系块；永不截断）
-    pub moved: usize,
-    /// 各块的首元素 FQN（元素面）/ `from` FQN（关系面），按交付文本序、至多 [`REORDER_BLOCKS_CAP`] 项
-    pub blocks: Vec<String>,
-}
-
-impl Reorder {
-    /// 唯一构造点：cap 在此施加，`moved` 保留真值。
-    pub fn of(moved: usize, mut blocks: Vec<String>) -> Reorder {
-        blocks.truncate(REORDER_BLOCKS_CAP);
-        Reorder { moved, blocks }
-    }
-}
 
 /// 文件内的一个「位置槽」：表形态元素（FQN）或关系条目（条目数组下标）。
 ///
@@ -53,22 +29,19 @@ enum Slot {
     Relation(usize),
 }
 
-/// 把交付文本收进三条不变量，并回报本次搬迁的块。
+/// 把交付文本收进 section 序（元素区恒在关系区之前；元素面按 DFS + 同层首次出现序，
+/// 关系面按同 `from` 组连续 + 组间首现序 + 组内原样）。
 ///
-/// 一个纯内存判断：读手边 AST 的源序与目标序，只搬 LCS 补集；源序已等于目标序即走快路径
-/// （零 AST 改动——健康文件的逐字节 no-op 由此成立）。
-pub(super) fn normalize(document: &mut DocumentMut) -> Reorder {
+/// 一个纯内存判断：源序已等于目标序即走快路径（零 AST 改动——健康文件的逐字节 no-op
+/// 由此成立）。
+pub(super) fn normalize(document: &mut DocumentMut) {
     let source = source_order(document);
     let froms = relation_froms(document);
     let target = target_order(&source, &froms);
-    let moved = minimal_moved(&source, &target);
-    if moved.is_empty() {
-        return Reorder::default();
+    if source == target {
+        return;
     }
-    let blocks = blocks_of(&moved, &target, &froms);
-    let count = blocks.len();
     apply_target(document, &target);
-    Reorder::of(count, blocks)
 }
 
 // ---------------------------------------------------------------------------
@@ -212,108 +185,6 @@ fn relation_order(indexes: &[usize], froms: &[String]) -> Vec<usize> {
         .into_iter()
         .flat_map(|(_, members)| members)
         .collect()
-}
-
-// ---------------------------------------------------------------------------
-// 最小移动（LCS 补集）与块归组
-// ---------------------------------------------------------------------------
-
-/// 最小移动集合 = 源序与目标序的 LCS 补集；平局**推进 T**（保留源序更早的项）。
-///
-/// 空集 ⇔ 源序 == 目标序 ⇔ 规范化对文本是 no-op（快路径的依据）。
-fn minimal_moved(source: &[Slot], target: &[Slot]) -> Vec<Slot> {
-    let (n, m) = (source.len(), target.len());
-    let mut lcs = vec![vec![0usize; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            lcs[i][j] = if source[i] == target[j] {
-                lcs[i + 1][j + 1] + 1
-            } else {
-                lcs[i + 1][j].max(lcs[i][j + 1])
-            };
-        }
-    }
-    let mut moved: Vec<Slot> = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    while i < n && j < m {
-        if source[i] == target[j] {
-            i += 1;
-            j += 1;
-        } else if lcs[i + 1][j] > lcs[i][j + 1] {
-            moved.push(source[i].clone());
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-    moved.extend(source[i..].iter().cloned());
-    moved
-}
-
-/// 块口径：元素块按**最上层被移动祖先**归组、关系块按**连续同 `from`** 归段；
-/// 元素块在前，各自按目标序。
-fn blocks_of(moved: &[Slot], target: &[Slot], froms: &[String]) -> Vec<String> {
-    let mut moved_elements: HashSet<&str> = HashSet::new();
-    let mut moved_relations: HashSet<usize> = HashSet::new();
-    for slot in moved {
-        match slot {
-            Slot::Element(fqn) => {
-                moved_elements.insert(fqn.as_str());
-            }
-            Slot::Relation(index) => {
-                moved_relations.insert(*index);
-            }
-        }
-    }
-    let declared: HashSet<&str> = target
-        .iter()
-        .filter_map(|slot| match slot {
-            Slot::Element(fqn) => Some(fqn.as_str()),
-            Slot::Relation(_) => None,
-        })
-        .collect();
-    let mut blocks: Vec<String> = Vec::new();
-    for slot in target {
-        let Slot::Element(fqn) = slot else {
-            continue;
-        };
-        if !moved_elements.contains(fqn.as_str()) {
-            continue;
-        }
-        let root = moved_root(fqn, &moved_elements, &declared);
-        if !blocks.iter().any(|existing| existing == &root) {
-            blocks.push(root);
-        }
-    }
-    let mut previous: Option<&str> = None;
-    for slot in target {
-        let Slot::Relation(index) = slot else {
-            continue;
-        };
-        if !moved_relations.contains(index) {
-            continue;
-        }
-        let from = froms.get(*index).map(String::as_str).unwrap_or_default();
-        if previous != Some(from) {
-            blocks.push(from.to_owned());
-            previous = Some(from);
-        }
-    }
-    blocks
-}
-
-/// 被移动元素的块根：向上取最上层「也在此次移动集合内且声明在本文件」的祖先。
-fn moved_root(fqn: &str, moved: &HashSet<&str>, declared: &HashSet<&str>) -> String {
-    let mut root = fqn;
-    let mut current = fqn;
-    while let Some(parent) = parent_of(current) {
-        if !declared.contains(parent) || !moved.contains(parent) {
-            break;
-        }
-        root = parent;
-        current = parent;
-    }
-    root.to_owned()
 }
 
 // ---------------------------------------------------------------------------

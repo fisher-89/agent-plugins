@@ -91,10 +91,7 @@ impl BeforeDoneHook for ArchiPreclose {
 /// 是沙箱改写后的绝对路径，比对前按 `/` 归一后转 repo 相对。判据假阴面（盘符 / 大小写
 /// 导致的 `cwd` 前缀失配、inline / 重定向之外的写面）一律由 T2 兜底。
 pub(crate) fn touched(name: &str, input: &Value, cwd: &Path) -> bool {
-    let prefixes = [
-        format!("{}/", foundation::layout::archi_graph_rel_dir()),
-        format!("{}/", foundation::layout::archi_models_rel_dir()),
-    ];
+    let prefixes = [format!("{}/", foundation::layout::archi_models_rel_dir())];
     match name {
         "write" | "edit" => input
             .get("path")
@@ -112,8 +109,8 @@ pub(crate) fn touched(name: &str, input: &Value, cwd: &Path) -> bool {
     }
 }
 
-/// 绝对（或已是 repo 相对）路径是否落在两个架构子目录之一内。
-fn hits_prefix(path: &str, cwd: &Path, prefixes: &[String; 2]) -> bool {
+/// 绝对（或已是 repo 相对）路径是否落在架构模型与契约目录（单条前缀）内。
+fn hits_prefix(path: &str, cwd: &Path, prefixes: &[String]) -> bool {
     let normalized = path.replace('\\', "/");
     let root = cwd.to_string_lossy().replace('\\', "/");
     let relative = normalized

@@ -849,7 +849,7 @@ export const ArchiDiagnosticSchema = z.strictObject({
 	get column() { return z.int().min(0).max(4294967295).nullable(); },
 });
 
-export const ArchiDiagnosticKindSchema = z.union([z.literal("syntaxError"), z.literal("missingField"), z.literal("invalidValue"), z.literal("unknownField"), z.literal("duplicateElement"), z.literal("cycle"), z.literal("dependsOnAncestor"), z.literal("unknownReference"), z.literal("orphanHierarchy"), z.literal("outsidePath"), z.literal("duplicatePath")]);
+export const ArchiDiagnosticKindSchema = z.union([z.literal("syntaxError"), z.literal("missingField"), z.literal("invalidValue"), z.literal("unknownField"), z.literal("duplicateElement"), z.literal("cycle"), z.literal("dependsOnAncestor"), z.literal("unknownReference"), z.literal("orphanHierarchy"), z.literal("outsidePath"), z.literal("duplicatePath"), z.literal("multipleElementsInFile"), z.literal("misfiledElement"), z.literal("relationNotOwned")]);
 
 export const ArchiDocAssetSchema = z.strictObject({
 	get path() { return z.string().nullable(); },

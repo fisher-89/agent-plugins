@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use foundation::layout::{archi_config_path, archi_graph_model_dir, archi_models_dir};
+use foundation::layout::{archi_config_path, archi_models_dir};
 use serde_json::{json, Value};
 
 use super::resolve::resolve;
@@ -52,7 +52,7 @@ impl TempDir {
     }
 
     fn write_model(&self, name: &str, content: &str) {
-        let dir = archi_graph_model_dir(&self.0);
+        let dir = archi_models_dir(&self.0);
         fs::create_dir_all(&dir).expect("创建模型声明目录失败");
         fs::write(dir.join(name), content).expect("写模型文件失败");
     }
@@ -110,9 +110,9 @@ fn repo_root() -> PathBuf {
 
 fn assert_repo_corpus(root: &Path) {
     assert!(
-        archi_graph_model_dir(root).is_dir(),
+        archi_models_dir(root).is_dir(),
         "本仓语料应在盘：{}",
-        archi_graph_model_dir(root).display()
+        archi_models_dir(root).display()
     );
 }
 
@@ -139,8 +139,8 @@ fn corpus_root(tag: &str) -> TempDir {
     let source = repo_root();
     let temp = TempDir::new(tag);
     copy_dir(
-        &archi_graph_model_dir(&source),
-        &archi_graph_model_dir(temp.root()),
+        &archi_models_dir(&source),
+        &archi_models_dir(temp.root()),
     );
     copy_dir(&archi_models_dir(&source), &archi_models_dir(temp.root()));
     temp.write_config(
@@ -667,7 +667,7 @@ fn resolve邻居与源文件清单上限() {
 #[test]
 fn resolve空模型合法() {
     let temp = TempDir::new("empty-model");
-    fs::create_dir_all(archi_graph_model_dir(temp.root())).expect("建空模型声明目录");
+    fs::create_dir_all(archi_models_dir(temp.root())).expect("建空模型声明目录");
     temp.write("src/cold/start.ts", "export const cold = 1;\n");
     let report = slice(temp.root(), input(&["src/cold/start.ts"], &[], &[], false));
 

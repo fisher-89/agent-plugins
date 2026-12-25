@@ -1,8 +1,10 @@
 // >>> archi-protocol-header
-// 协议（手写真相，只声明不实现）：Backend.Core.Foundation 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
-// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 协议（手写真相，签名只写一次）：Backend.Core.Foundation 的公共面。公共面判据：`trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部。
+// 签名写进 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；
+// 头部加 `#[allow(dead_code, async_fn_in_trait)]`，async 直接写 `async fn`。
+// 见证：`impl Ops for () {}`（空，仅作 S2 见证标记）。
 // 接线：在 ./packages/desktop/src-tauri/crates/core/foundation/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
-// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
 // 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
@@ -51,14 +53,8 @@ pub trait Ops {
     /// 架构域根相对仓库根的路径（`<顶层>/architecture`）：`/` 分隔、无前导 `./`，只做字符串前缀比对、不落磁盘路径，故不接根目录入参。它自己没有直接调用方，只是契约资产 / 契约索引 / 模型声明三条路径的共同前缀——架构域那两个目录名因此只写一次。
     fn archi_rel_dir() -> String;
 
-    /// 契约资产目录相对仓库根的路径（`<archi_rel_dir>/models`）。三处在用：契约索引说明段里的「契约面：目录」（MUST NOT 写成索引自己所在的 `graph` 目录）、架构会话的知识文本、写保护面判断「这次写是否落在架构域里」。整个串从 `archi_rel_dir` 接出，架构域的两个目录名不重复。
+    /// 架构模型 + 契约资产目录相对仓库根的路径（`<archi_rel_dir>/models`）：两份资产同目录伴生（每元素一份 `<FQN 段链去叶段>/<叶段>.toml` 模型声明与 `<叶段>.md` 文档并排）。三处在用：架构会话的知识文本、写保护面判断「这次写是否落在架构域里」、收口自检的 touched 前缀。整个串从 `archi_rel_dir` 接出，架构域的两个目录名不重复。
     fn archi_models_rel_dir() -> String;
-
-    /// 契约索引目录相对仓库根的路径（`<archi_rel_dir>/graph`），与契约资产目录同级相邻、MUST NOT 混用。用在写保护面判断「这次写是否落在架构域里」，模型声明的路径从它接出（`graph` 这个名字不重复）。
-    fn archi_graph_rel_dir() -> String;
-
-    /// 模型声明目录相对仓库根的路径（`<archi_graph_rel_dir>/model`）：架构会话知识文本里的「模型目录」与扫描排除都用它，调用方 MUST NOT 自己拼 `model`。
-    fn archi_graph_model_rel_dir() -> String;
 
     /// workspace 的身份串 `{可读部分}-{hash}`：可读部分取根目录最后一层的名字（非法字符换成 `_`、按字符截到 24 个、去掉末尾的 `.` 与空格），清洗完为空时只剩 hash；hash 取根目录字符串（调用方保证已规范化）的 SHA-256 前 16 字节、32 位小写十六进制。按工作区分库、分目录的命名都用它，不同根不撞名。
     fn workspace_identity_segment(canonical_root: &str) -> String;
@@ -72,10 +68,7 @@ pub trait Ops {
     /// 取消标志有没有被置上（宽松内存序读：只保证「置上之后再读能看见」，不承担其它同步作用）。置上可以重复，重复置没有副作用。
     fn is_set(cancel: &CancelFlag) -> bool;
 
-    /// 架构模型声明目录的绝对路径派生（`<架构域根>/graph/model`）：模型声明 `NN-<域>.toml` 的唯一合法定位，调用方 MUST NOT 行内拼 `model` 段；纯推导零 IO，存在性判定交读取面。
-    fn archi_graph_model_dir(root: &str) -> String;
-
-    /// 架构契约资产目录的绝对路径派生（`<架构域根>/models`）：模型声明在 `archi_graph_model_dir`，本目录只住契约资产（`<分层目录…>/<叶段>.md` 与同目录 `.schema.json`）。
+    /// 架构模型 + 契约资产目录的绝对路径派生（`<架构域根>/models`）：模型声明与契约文档同目录伴生（每元素一份 `<FQN 段链去叶段>/<叶段>.toml` 与 `<叶段>.md` 并排；协议文件随入口同级、不进本目录）；纯推导零 IO，存在性判定交读取面。`graph/` 整族已退役，模型声明不再有第二个目录。
     fn archi_models_dir(root: &str) -> String;
 
     /// 槽位驱动的 change 报告目录绝对路径（`<changes_root>/<change>/reports/<test|baseline|archi>`）：槽位词 → 子目录名的映射只此一处（`report_dir_name`），三命名变体都委托它，调用方 MUST NOT 自拼 `reports` 段。
@@ -107,14 +100,6 @@ impl Ops for () {
         super::layout::archi_models_rel_dir()
     }
 
-    fn archi_graph_rel_dir() -> String {
-        super::layout::archi_graph_rel_dir()
-    }
-
-    fn archi_graph_model_rel_dir() -> String {
-        super::layout::archi_graph_model_rel_dir()
-    }
-
     fn workspace_identity_segment(canonical_root: &str) -> String {
         super::identity::workspace_identity_segment(canonical_root)
     }
@@ -129,10 +114,6 @@ impl Ops for () {
 
     fn is_set(cancel: &CancelFlag) -> bool {
         super::CancelFlag::is_set(cancel)
-    }
-
-    fn archi_graph_model_dir(root: &str) -> String {
-        super::layout::archi_graph_model_dir(root)
     }
 
     fn archi_models_dir(root: &str) -> String {
