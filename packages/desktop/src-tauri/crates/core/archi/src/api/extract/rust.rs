@@ -1992,9 +1992,9 @@ fn protocol_type(file: &str, ident: &syn::Ident, kind: ApiSymbolKind) -> ApiSymb
     }
 }
 
-/// 模块路径是否指向**别的元素的协议文件**（`…::api_gen::X` 的 `api_gen` 段）。
+/// 模块路径是否指向**别的元素的协议文件**（`…::_api::X` 的 `_api` 段）。
 fn is_protocol_module_path(segments: &[String]) -> bool {
-    segments.iter().any(|segment| segment == "api_gen")
+    segments.iter().any(|segment| segment == "_api")
 }
 
 /// `impl Future<Output = T>` / `-> impl Future<Output = T> + Send` 的 `T`（RPITIT 声明面；

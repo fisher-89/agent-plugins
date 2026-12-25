@@ -2061,15 +2061,15 @@ fn ApiType十变体与ApiSymbol字段面() {
 // ---------------------------------------------------------------------------
 
 /// 正向 / 边界：`extract_element` 的实现导出集不把协议文件读进来——Rust 入口
-/// `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;` 不带走 `.i.rs` 声明
-/// （`#[path] mod api_gen` 不再让协议自证）；TS 经 `export * from './index.i'` 也不
+/// `#[path = "lib.i.rs"] mod _api; pub use _api::*;` 不带走 `.i.rs` 声明
+/// （`#[path] mod _api` 不再让协议自证）；TS 经 `export * from './index.i'` 也不
 /// 把 `.i.ts` 声明带进实现导出集。
 #[test]
 fn extract_element实现导出集排除协议文件() {
     let temp = TempDir::new("protocol-excluded");
     temp.write(
         "src/alpha/lib.rs",
-        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\npub fn load() {}\n",
+        "#[path = \"lib.i.rs\"]\nmod _api;\npub use _api::*;\npub fn load() {}\n",
     );
     temp.write(
         "src/alpha/lib.i.rs",

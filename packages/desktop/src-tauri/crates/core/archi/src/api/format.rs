@@ -36,8 +36,8 @@ pub(crate) const HEADER_RUST: &str = "\
 // 签名写进 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；
 // 头部加 `#[allow(dead_code, async_fn_in_trait)]`，async 直接写 `async fn`。
 // 见证：`impl Ops for () {}`（空，仅作 S2 见证标记）。
-// 接线：在 {entry} 写 `#[path = \"{stem}.i.rs\"] pub mod api_gen;`（不新增接线时忽略本行）。
-// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 接线：在 {entry} 写 `#[path = \"{stem}.i.rs\"] pub mod _api;`（不新增接线时忽略本行）。
+// 跨元素：只用 `use crate::<链>::_api::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<";
 
@@ -46,8 +46,8 @@ pub(crate) const HEADER_TS: &str = "\
 // >>> archi-protocol-header
 // 协议（手写真相，签名只写一次）：{fqn} 的公共面。公共面判据：`export declare function|const` = op、
 // `export declare class` = class、`export interface|type` = type；不写 `export` = 内部。
-// 接线：在 {entry} 写 `import type * as apiGen from './{stem}.i';`。
-// 见证：`<名> satisfies typeof apiGen.<名>;`（`const _: T = x` 撞 TS6133）；async 写 `Promise<T>`（TS1040）。
+// 接线：在 {entry} 写 `import type * as _api from './{stem}.i';`。
+// 见证：`<名> satisfies typeof _api.<名>;`（`const _: T = x` 撞 TS6133）；async 写 `Promise<T>`（TS1040）。
 // 跨元素：只用 `import type { X } from './y.i';` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
 // 红线：MUST NOT `import` 实现文件；成员写 `public`、constructor 不写 `public`；本块由 `archi_api_format` 幂等替换。
 // <<<";

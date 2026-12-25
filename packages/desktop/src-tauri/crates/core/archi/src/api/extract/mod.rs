@@ -221,7 +221,7 @@ pub struct ProtocolImport {
     pub path: String,
     /// 引用的名字（`use a::b::{X, Y}` / `import type { X }`）
     pub names: Vec<String>,
-    /// 是否指向**别的元素的协议文件**（Rust `…::api_gen::X` / TS `'./y.i'`）
+    /// 是否指向**别的元素的协议文件**（Rust `…::_api::X` / TS `'./y.i'`）
     pub protocol: bool,
     /// 声明行（1 起始）
     pub line: u32,
@@ -252,9 +252,9 @@ pub struct ProtocolSet {
     pub reexports: Vec<ProtocolReexport>,
     /// 依赖事实（红线 `protocolForeignDep` / `protocolUndeclaredDep` 的输入）
     pub imports: Vec<ProtocolImport>,
-    /// S2 见证（Rust `impl Ops for ()` / TS `satisfies typeof apiGen.x`）
+    /// S2 见证（Rust `impl Ops for ()` / TS `satisfies typeof _api.x`）
     pub witnessed: bool,
-    /// S3 构造面认领（TS 类值侧 `export const X: typeof apiGen.X = class { … }`）
+    /// S3 构造面认领（TS 类值侧 `export const X: typeof _api.X = class { … }`）
     pub constructor_claimed: bool,
 }
 
@@ -334,7 +334,7 @@ pub fn extract_element(
     match paths::language_of(entry) {
         Language::Rust => {
             let mut boundaries = nested_boundaries(elements, element);
-            // 协议文件**不进实现导出集**（否则 `#[path] mod api_gen` 让协议自证）
+            // 协议文件**不进实现导出集**（否则 `#[path] mod _api` 让协议自证）
             if let Some(protocol) = paths::api_rel(element) {
                 boundaries.push(protocol);
             }

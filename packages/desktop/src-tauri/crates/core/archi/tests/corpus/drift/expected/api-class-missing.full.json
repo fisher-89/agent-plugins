@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-class-missing",
-  "modelHash": "sha256:42adf9dca73c0e7103f02f4f947cc54d22e4b289488cedaa68df44b667159d6f",
+  "modelHash": "sha256:f9df8f75c94a1eb730a741ab95c515e916bfdef3f9c642ff26c74fb1ba59c9bc",
   "model": {
     "elements": 2,
     "relations": 0,
@@ -42,7 +42,7 @@
       "category": "contract",
       "element": "App.Mod",
       "target": "build",
-      "message": "协议 src/mod/mod.i.rs 声明了 build 但实现导出集里没有（实现导出集：new / Widget）——出路：实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod api_gen;` 接线；签名写在 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；`impl Ops for () {}` 是空见证",
+      "message": "协议 src/mod/mod.i.rs 声明了 build 但实现导出集里没有（实现导出集：new / Widget）——出路：实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod _api;` 接线；签名写在 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；`impl Ops for () {}` 是空见证",
       "occurrences": [
         {
           "file": "src/mod/mod.i.rs",

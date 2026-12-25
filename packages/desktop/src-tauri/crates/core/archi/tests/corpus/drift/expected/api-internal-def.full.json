@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-internal-def",
-  "modelHash": "sha256:6d20773f61717a9737834834fb014e114ee00784b6ea7af25dac9c8fc4ba34fb",
+  "modelHash": "sha256:71343669af1937466541647cf6f05d0d4c68cebd5bd18c4a99360ef0fa16d097",
   "model": {
     "elements": 3,
     "relations": 1,
@@ -71,7 +71,7 @@
       "category": "protocol",
       "element": "App.Mod",
       "target": null,
-      "message": "元素 App.Mod 的协议 src/mod/mod.i.ts 缺见证（S2）：Rust 写 `impl Ops for () {}`（空见证；签名在 `trait Ops` 默认体里转发 `super::` 同名实现）；TS 写 `<名> satisfies typeof apiGen.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
+      "message": "元素 App.Mod 的协议 src/mod/mod.i.ts 缺见证（S2）：Rust 写 `impl Ops for () {}`（空见证；签名在 `trait Ops` 默认体里转发 `super::` 同名实现）；TS 写 `<名> satisfies typeof _api.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
       "occurrences": []
     }
   ],

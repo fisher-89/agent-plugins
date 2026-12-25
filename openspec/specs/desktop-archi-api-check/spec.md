@@ -194,7 +194,7 @@
 
 #### Scenario: 两条退役判据不再有生产者
 
-- **WHEN** 构造旧场景：schema 已退役后的模型里 `properties.new` 与跨元素 `$ref` 均已不存在；给某元素写协议 `use crate::other::api_gen::Foo;` 且 relation 未列
+- **WHEN** 构造旧场景：schema 已退役后的模型里 `properties.new` 与跨元素 `$ref` 均已不存在；给某元素写协议 `use crate::other::_api::Foo;` 且 relation 未列
 - **THEN** `apiConstructorDeclared` / `apiRefMissing` 零条目；该 `use` 判 `protocolUndeclaredDep`（不判 `apiRefMissing`）；类型目标不在盘 / 不存在由编译器报错（已接线 2 份），判据面不补第二份
 
 #### Scenario: 射程排除收录集外的 i 文件
@@ -324,7 +324,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 #### Scenario: 声明集含协议 reexport 且正反可判
 
-- **WHEN** 在同一个真实抽取夹具上分别跑两份协议：一份 `pub use ask::api_gen::validate;`（协议 reexport，relation 声明 `validate`）、一份协议只声明 `validate` 而实现只有别名 `ask_validate`
+- **WHEN** 在同一个真实抽取夹具上分别跑两份协议：一份 `pub use ask::_api::validate;`（协议 reexport，relation 声明 `validate`）、一份协议只声明 `validate` 而实现只有别名 `ask_validate`
 - **THEN** 前者零 `apiUnfulfilled`（reexport 进声明集且导出集有同名 `Function`）；后者恰一条 `apiUnfulfilled` 点名 `validate`
 
 #### Scenario: protocol 两闸与元素锚点互不遮蔽
@@ -337,7 +337,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 `apiUnfulfilled`（旧 `apiMissing` 改名）是「声明有、实现无」的 `error` 档判据（能阻断归档：`passed = errors 空 ∧ model.structuralErrors 空 ∧ error 档 apiFindings 空`）；`apiRelationMismatch` 与两条协议红线闸是 P1 `error` 档判据（修复在模型关系 / 协议文件写法）。本条 SHALL 把「实现缺口怎么才能消失」写成唯一路径，使 `error` 档名副其实：
 
 - **唯一合法修复 = 改代码追上协议**：`apiUnfulfilled` 的对象是「协议已声明而代码未兑现」。修复动作 SHALL 恰为「改实现（导出 / 实现体 / 见证）使代码满足协议文件」。该路径 MUST NOT 需要改协议、MUST NOT 需要改本能力的任何判据。`apiRelationMismatch` 的修复路径不同（改模型关系里的名字或先在目标协议导出）；`protocolForeignDep` 的修复是改协议 `use`（指向别的元素的协议文件或 std / 外部类型库）；`protocolUndeclaredDep` 的修复是把名字补进 relation 的 `apis ∪ types`（或删掉该 `use`）。四者 MUST NOT 互相冒充。
-- **出路文案按入口语言分派（判据结论不分叉）**：`apiUnfulfilled` 的出路句 SHALL 按 `paths::entry_language` 分派——Rust 入口给 `pub fn` / `impl Ops for ()` 见证 / 接线；TypeScript 入口给 `export function` / `export const` / `satisfies typeof apiGen.x`；入口语言未知给中性措辞。
+- **出路文案按入口语言分派（判据结论不分叉）**：`apiUnfulfilled` 的出路句 SHALL 按 `paths::entry_language` 分派——Rust 入口给 `pub fn` / `impl Ops for ()` 见证 / 接线；TypeScript 入口给 `export function` / `export const` / `satisfies typeof _api.x`；入口语言未知给中性措辞。
 - **改协议不再是修复路径**：实现相位对协议文件的修改不受 `<archi_dir>/models/**` 相位锁机械保护（协议随入口在源目录，见风险）——纪律由 prompt / 写闸命名面承担；若实现方判定协议写错或不可实现，正确动作是 `backtrack` 回 dev-design 修订协议（或请用户改用架构页会话）。
 - **判据面词汇**：`ArchiApiFindingKind` 十二值、`error` 档 = `apiUnfulfilled`（有代码）+ P1 六项（含两协议闸与 `apiRelationMismatch`）、`docMissing` / 新 `apiMissing` / `protocolUnlinked` 恒 `warn` 只抬 `warnings` 且不影响 `passed`、`status == errors ⟺ passed == false` 的不变量、报告并列槽位 `apiFindings`——逐字不改。签名判据（`apiSignatureMismatch`）仍不在词汇。
 - **不得以「实现相位不能改契约」为由放松判据**：MUST NOT 把判据降档、MUST NOT 把 `error` 档移出 `passed`、MUST NOT 为「协议手写在前、实现跟上在后」加白名单——`error` 档在 implement 期变红是**设计意图**（协议先行、实现跟上）。
@@ -376,14 +376,14 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 `check.rs` `remedies` 的 `apiUnfulfilled` 出路句 SHALL 保留 Rust 侧 `pub fn` / 见证 / 接线指路，MUST NOT 再引用 schema 词汇（`impl <C>Protocol` / `$defs` / `x-function`）：
 
-- **分派不变**：出路句仍按 `paths::entry_language` 分派；Rust 分支给 `pub fn <op>`（或 `trait Ops` 默认体转发 + 空 `impl Ops for ()` 见证）/ `#[path] mod api_gen` 接线；TypeScript 分支给 `export function` / `export const` / `satisfies typeof apiGen.x`；入口语言未知给中性措辞。
+- **分派不变**：出路句仍按 `paths::entry_language` 分派；Rust 分支给 `pub fn <op>`（或 `trait Ops` 默认体转发 + 空 `impl Ops for ()` 见证）/ `#[path] mod _api` 接线；TypeScript 分支给 `export function` / `export const` / `satisfies typeof _api.x`；入口语言未知给中性措辞。
 - **别名分支退役**：旧句 `pub use <mod>::<原> as <别名>;` 的对象是旧 `$ref` op reexport 契约词汇（已 REMOVED）；新出路句 MUST NOT 再教 agent 写协议别名（原生取向 = 不写）。
 - **判据结论不分叉**：本要求只改文案——`apiUnfulfilled` 的 kind / 档位 / 求值 / 首错序、`ArchiApiFinding` 形状、词汇面零改动；`check_test.rs` 的文案断言同批随动。
 
 #### Scenario: Rust 出路句含原生指路且零旧词
 
 - **WHEN** 对 Rust 入口的元素构造一条 `apiUnfulfilled`（协议声明的 op 在实现导出集里没有）
-- **THEN** `message` 的出路句含 `pub fn` 与 `impl Ops for ()` 见证 / 接线指路；`<C>Protocol` / `$defs` / `x-function` / `as <别名>` 零命中；改为 TypeScript 入口时出 TS 句（`export function` / `satisfies typeof apiGen.x`）
+- **THEN** `message` 的出路句含 `pub fn` 与 `impl Ops for ()` 见证 / 接线指路；`<C>Protocol` / `$defs` / `x-function` / `as <别名>` 零命中；改为 TypeScript 入口时出 TS 句（`export function` / `satisfies typeof _api.x`）
 
 ### Requirement: Rust `pub type` 进入导出集后的 `apiUndeclared` 读数口径
 
@@ -411,7 +411,7 @@ Rust 取数面仍抽 `pub type`（`External ∧ kind ≠ Type 系` 仍计入实�
 
 - **`protocolForeignDep`**（error，pair 锚点）：协议文件的 `use` / `import` 指向**非协议文件**（实现文件）——R1a 的机械面；目标须是「TOML 收录集内的协议文件」或 std / 外部类型库；判据输入 = `scan` 读 `.i.*` 得到的依赖事实 + 收录集。
 - **`protocolUndeclaredDep`**（error，pair 锚点）：协议 `use` 到的 `(目标元素, 名字)` 不在 relation 的 `apis ∪ types` 里——R1b 的机械面（手写名单 = oracle，D11）；目标元素由协议地址反查。
-- **`protocolUnlinked`**（warn，元素锚点、逐元素至多一条、同词分指）：软性继承三条链接——S1 `use` / import（含 Rust 入口接线 `#[path] mod api_gen;`）、S2 见证（`impl Ops for ()` / `impl <C>Protocol for <C>` / `satisfies typeof apiGen.x`）、S3 TS class 构造面认领（`typeof apiGen.X`）；`message` 点明缺哪条链接与期望落点文件。
+- **`protocolUnlinked`**（warn，元素锚点、逐元素至多一条、同词分指）：软性继承三条链接——S1 `use` / import（含 Rust 入口接线 `#[path] mod _api;`）、S2 见证（`impl Ops for ()` / `impl <C>Protocol for <C>` / `satisfies typeof _api.x`）、S3 TS class 构造面认领（`typeof _api.X`）；`message` 点明缺哪条链接与期望落点文件。
 - **射程 = 仅 TOML 收录集内的 i 文件**（与 `archi_api_format` 共用 `protocol_addresses(root)` 单点，MUST NOT 各算一份）；盘上其他 `*.i.*` 一律不判、零 finding（关掉「TS 侧 R1a 是否豁免」悬案：不靠语言分档豁免，靠射程天然排除）。
 - **不进元素级首错链**：两闸落 pair 面（与 `apiShadowing` 同层）；`protocolUnlinked` 落并列段之后的元素锚点层，不进实现段首错序。
 - **档位**：两闸 `error`（Contradiction，进 `passed`）；`protocolUnlinked` `warn`（不进 `passed`）。
@@ -420,7 +420,7 @@ Rust 取数面仍抽 `pub type`（`External ∧ kind ≠ Type 系` 仍计入实�
 
 #### Scenario: 红线两闸正反例各一
 
-- **WHEN** 收录集内的协议文件分别写 `use crate::run::walker::walk_run;`（实现文件）与 `use crate::state::api_gen::ChangeRunStatus;`（别元素协议，relation 未列该名）
+- **WHEN** 收录集内的协议文件分别写 `use crate::run::walker::walk_run;`（实现文件）与 `use crate::state::_api::ChangeRunStatus;`（别元素协议，relation 未列该名）
 - **THEN** 前者一条 `protocolForeignDep`（error，点名目标）；后者一条 `protocolUndeclaredDep`（error，点名 `(目标元素, 名字)`）；把 `ChangeRunStatus` 补进 `types` 后第二条消失
 
 #### Scenario: 收录集外零 finding
@@ -430,7 +430,7 @@ Rust 取数面仍抽 `pub type`（`External ∧ kind ≠ Type 系` 仍计入实�
 
 #### Scenario: 软性继承三链接
 
-- **WHEN** 构造三元素各缺一条链接：① 未接线（Rust 入口无 `#[path] mod api_gen;`）；② 缺 `impl Ops for ()` 见证；③ TS 缺 `satisfies typeof apiGen.X`
+- **WHEN** 构造三元素各缺一条链接：① 未接线（Rust 入口无 `#[path] mod _api;`）；② 缺 `impl Ops for ()` 见证；③ TS 缺 `satisfies typeof _api.X`
 - **THEN** 各判一条 `protocolUnlinked`（warn），`message` 分别点名 S1 / S2 / S3 与期望文件；同一元素同时缺两条仍只一条（`message` 点明多条）
 
 #### Scenario: 配置豁免与 arity 随动
@@ -677,7 +677,7 @@ Rust 取数面仍抽 `pub type`（`External ∧ kind ≠ Type 系` 仍计入实�
 | `crates/core/archi/src/api/check.rs` | 判据单点（12 值） | `ArchiApiFindingKind` 12 值 + `ALL`；`category_of` 八组（`protocol` 新组、`schema` → `api`、`constructor` 删）；`severity(kind, element_has_code)` 单点（两闸 `error`、`protocolUnlinked` `warn`）；求值顺序（并列段 ⓐ `apiMissing` / ⓑ `docMissing` / ⓒ `apiEntryMissing`；实现段 ①②③；pair 锚点 + 两闸）；`remedies` 出路句换原生协议口径 |
 | `crates/core/archi/src/drift/report.rs` | 词表与处置层 | `ArchiApiFindingKind::ALL: [Self; 12]` 长度断言；`api_fix_scope` 12 行（`protocolForeignDep` → `Api`、`protocolUndeclaredDep` → `RelationApis`、`protocolUnlinked` → `Api`）；`FixScope::Schema` → `Api`（线词 `api`）；`severity` 的 P1 / P3 成员随动 |
 | `crates/core/archi/src/drift/config.rs` | 看护配置 | `checks` 封闭集 21 → 22 值；arity 表随动；`apiConstructorDeclared` / `apiRefMissing` 离场、三协议值进场 |
-| `crates/core/archi/src/api/format.rs` | 收录集单点 | `protocol_addresses(root)` 为两闸与 `archi_api_format` 唯一射程来源；`protocolUnlinked` 的接线事实（入口 `#[path] mod api_gen;`）由同一取数面提供 |
+| `crates/core/archi/src/api/format.rs` | 收录集单点 | `protocol_addresses(root)` 为两闸与 `archi_api_format` 唯一射程来源；`protocolUnlinked` 的接线事实（入口 `#[path] mod _api;`）由同一取数面提供 |
 | `crates/core/archi/src/api/extract/**` + `scan/**` | 依赖事实与协议声明集 | `scan` 读 `.i.*` 产出 `use` / `import` 事实（`protocolUndedeclaredDep` 与 `protocolForeignDep` 的输入）；协议声明集提供见证 / 链接（`protocolUnlinked` 的输入） |
 | `crates/core/archi/src/api/check_test.rs` + `tests/corpus/drift/**` | 语料与基线 | 十二值逐值正反例、两闸与软性继承用例、改名 / 退役断言；`DRIFT_CASES` 金样按实现期实测重录（旧 `.schema.json` 夹具换协议 i 文件两态）；基线表写进 `reports/` |
 | `desktop-archi-drift` / `desktop-archi-gate` | 消费面（同批随动） | `severity` / `FixScope` / `checks` 词表 / `error` 档成员 / 反馈取段随本能力词表；`passed` 三合取与 `status == errors ⟺ passed == false` 不变量逐字不变 |

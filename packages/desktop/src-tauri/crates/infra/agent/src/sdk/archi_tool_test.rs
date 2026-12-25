@@ -4763,7 +4763,7 @@ fn reexport_root(tag: &str) -> tempfile::TempDir {
         dir.path(),
         "src/orchestration/src/lib.i.rs",
         concat!(
-            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub use crate::orchestration::ask::_api::validate as ask_validate;\n\n",
             "pub trait Ops {}\n",
         ),
     );
@@ -4806,7 +4806,7 @@ fn reexport_root_without_child_schema(tag: &str) -> tempfile::TempDir {
         dir.path(),
         "src/orchestration/src/lib.i.rs",
         concat!(
-            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub use crate::orchestration::ask::_api::validate as ask_validate;\n\n",
             "pub trait Ops {}\n",
         ),
     );
@@ -4822,7 +4822,7 @@ async fn archi_detail的interface_ops含op_reexport键() {
         dir.path(),
         "src/auth/src/lib.i.rs",
         concat!(
-            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub use crate::orchestration::ask::_api::validate as ask_validate;\n\n",
             "pub trait Ops {\n",
             "    fn parse() -> String;\n",
             "}\n\n",
@@ -4973,8 +4973,8 @@ async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
         dir.path(),
         "src/orchestration/src/lib.i.rs",
         concat!(
-            "pub use crate::orchestration::ask::api_gen::Token as AskToken;\n",
-            "pub use crate::orchestration::ask::api_gen::validate as ask_validate;\n\n",
+            "pub use crate::orchestration::ask::_api::Token as AskToken;\n",
+            "pub use crate::orchestration::ask::_api::validate as ask_validate;\n\n",
             "pub trait Ops {}\n",
         ),
     );
@@ -5038,7 +5038,7 @@ async fn archi_detail的reexportedAs含defs透传且兄弟零命中() {
         sibling.path(),
         "src/sibling/src/lib.i.rs",
         concat!(
-            "pub use crate::orchestration::ask::api_gen::validate as sibling_validate;\n\n",
+            "pub use crate::orchestration::ask::_api::validate as sibling_validate;\n\n",
             "pub trait Ops {}\n",
         ),
     );

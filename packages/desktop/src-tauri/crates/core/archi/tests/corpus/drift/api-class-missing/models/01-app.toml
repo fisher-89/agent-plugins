@@ -1,7 +1,7 @@
 # 协议判据语料：协议声明 `build` 而实现无 → `apiUnfulfilled` 一条（error 档：元素有代码）
 # ⇒ `status = errors`。
 #
-# 协议 `src/mod/mod.i.rs` 在盘且已接线（`#[path] mod api_gen`）并有见证（`impl Ops for ()`）
+# 协议 `src/mod/mod.i.rs` 在盘且已接线（`#[path] mod _api`）并有见证（`impl Ops for ()`）
 # ⇒ `protocolUnlinked` 零条；`App.Mod` 的派生文档（`contracts/App/Mod.md`）在盘 ⇒
 # `docMissing` 零条。交集 = 恰一条 `apiUnfulfilled`。
 #

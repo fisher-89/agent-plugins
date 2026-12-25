@@ -2,7 +2,7 @@
 # `apiRelationMismatch` 一条（error 档 ⇒ errors）。
 #
 # `App.Mod` 的协议 `src/mod/mod.i.ts` 显式声明（`api =` 地址）且实现导出 `visible`（无
-# `apiUnfulfilled`）；实现入口接上了线但缺 `satisfies typeof apiGen.x` 见证 ⇒ 另有一条
+# `apiUnfulfilled`）；实现入口接上了线但缺 `satisfies typeof _api.x` 见证 ⇒ 另有一条
 # `protocolUnlinked`（warn 档）。
 #
 # `App` 为容器元素（`path = []`）；`Consumer` 明说无接口面（`api = "none"`）与无入口。

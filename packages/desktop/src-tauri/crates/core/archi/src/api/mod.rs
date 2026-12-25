@@ -100,8 +100,8 @@ pub struct ApiSnapshot {
     pub symbols: BTreeMap<String, Vec<ApiSymbol>>,
     /// FQN → 派生 `<叶段>.md` 是否在盘（`docMissing` 的唯一来源）
     pub doc_present: BTreeMap<String, bool>,
-    /// FQN → 是否接线（S1：实现入口里有 `#[path = "….i.rs"] mod api_gen` / TS
-    /// `import type * as apiGen`）
+    /// FQN → 是否接线（S1：实现入口里有 `#[path = "….i.rs"] mod _api` / TS
+    /// `import type * as _api`）
     pub wired: BTreeMap<String, bool>,
 }
 
@@ -238,8 +238,8 @@ pub fn load_contracts(root: &Path, elements: &[ArchiElement]) -> Result<ApiSnaps
             paths::Language::TypeScript => extract::ts::extract_protocol(rel, &source),
             paths::Language::Unknown => Ok(ProtocolSet::default()),
         }?;
-        // TS 认领写在**实现入口**（S2 `<名> satisfies typeof apiGen.<名>;` 与 S3
-        // `export const X: typeof apiGen.X = class { … }`——声明面文件里写不出这些形态）：
+        // TS 认领写在**实现入口**（S2 `<名> satisfies typeof _api.<名>;` 与 S3
+        // `export const X: typeof _api.X = class { … }`——声明面文件里写不出这些形态）：
         // 协议文件内那份由 `extract_protocol` 认，这里补认实现侧。
         let (witnessed, constructor_claimed) = entry_claims(root, element);
         if !set.witnessed && witnessed {
@@ -248,7 +248,7 @@ pub fn load_contracts(root: &Path, elements: &[ArchiElement]) -> Result<ApiSnaps
         if !set.constructor_claimed && constructor_claimed {
             set.constructor_claimed = true;
         }
-        // 已接线元素把协议编进 crate（`#[path] mod api_gen; pub use api_gen::*;`）：协议里的
+        // 已接线元素把协议编进 crate（`#[path] mod _api; pub use _api::*;`）：协议里的
         // **类型声明**就是本元素的类型真身（实现文件不重复声明同名类型），故随实现导出集一并
         // 计入；协议自己的 `trait Ops` / 见证 / 常量不进导出集（否则协议自证）。
         if wired.get(&element.fqn).copied().unwrap_or(false) {
@@ -285,8 +285,8 @@ fn element_symbols(
     extract::extract_element(root, elements, element, &entry)
 }
 
-/// 接线事实（S1）：实现入口里有没有 `#[path = "….i.rs"] mod api_gen;`（Rust）或
-/// `import type * as apiGen`（TS）。读不到入口 ⇒ `false`。
+/// 接线事实（S1）：实现入口里有没有 `#[path = "….i.rs"] mod _api;`（Rust）或
+/// `import type * as _api`（TS）。读不到入口 ⇒ `false`。
 fn is_wired(root: &Path, element: &ArchiElement) -> bool {
     let Some(entry) = element.entry.as_deref() else {
         return false;
@@ -301,20 +301,20 @@ fn is_wired(root: &Path, element: &ArchiElement) -> bool {
         return false;
     };
     match paths::language_of(&normalized) {
-        paths::Language::TypeScript => source.contains("apiGen"),
+        paths::Language::TypeScript => source.contains("_api"),
         _ => {
             source.lines().any(|line| {
                 let trimmed = line.trim();
-                trimmed.contains("#[path") && trimmed.contains("api_gen")
-            }) || source.contains("mod api_gen;")
+                trimmed.contains("#[path") && trimmed.contains("_api")
+            }) || source.contains("mod _api;")
         }
     }
 }
 
 /// 实现入口里的 TS 认领：`(S2 见证, S3 构造面认领)`。
 ///
-/// S2 = 一行同时含 `satisfies` / `typeof` / `apiGen`（`<名> satisfies typeof apiGen.<名>;`）；
-/// S3 = 一行同时含 `typeof` / `apiGen` / `class`（`export const X: typeof apiGen.X = class {…}`）。
+/// S2 = 一行同时含 `satisfies` / `typeof` / `_api`（`<名> satisfies typeof _api.<名>;`）；
+/// S3 = 一行同时含 `typeof` / `_api` / `class`（`export const X: typeof _api.X = class {…}`）。
 /// 读不到入口 / 非 TS ⇒ 双 `false`。
 fn entry_claims(root: &Path, element: &ArchiElement) -> (bool, bool) {
     let Some(entry) = element.entry.as_deref() else {
@@ -336,11 +336,10 @@ fn entry_claims(root: &Path, element: &ArchiElement) -> (bool, bool) {
     let mut constructor_claimed = false;
     for line in source.lines() {
         let trimmed = line.trim();
-        if trimmed.contains("satisfies") && trimmed.contains("typeof") && trimmed.contains("apiGen")
-        {
+        if trimmed.contains("satisfies") && trimmed.contains("typeof") && trimmed.contains("_api") {
             witnessed = true;
         }
-        if trimmed.contains("typeof") && trimmed.contains("apiGen") && trimmed.contains("class") {
+        if trimmed.contains("typeof") && trimmed.contains("_api") && trimmed.contains("class") {
             constructor_claimed = true;
         }
     }

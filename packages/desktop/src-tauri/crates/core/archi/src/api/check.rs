@@ -284,12 +284,12 @@ fn unfulfilled(
 fn remedies(language: Language) -> Vec<&'static str> {
     match language {
         Language::Rust => vec![
-            "实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod api_gen;` 接线",
+            "实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod _api;` 接线",
             "签名写在 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；`impl Ops for () {}` 是空见证",
         ],
         Language::TypeScript => vec![
             "实现侧写 `export function` / `export const`",
-            "见证写 `<名> satisfies typeof apiGen.<名>;`（先 `import type * as apiGen from './x.i'`）",
+            "见证写 `<名> satisfies typeof _api.<名>;`（先 `import type * as _api from './x.i'`）",
         ],
         Language::Unknown => vec!["按元素语言的公开导出形态补实现（本元素未解析出入口语言）"],
     }
@@ -471,7 +471,7 @@ fn foreign_deps(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) 
                 element,
                 Some(import.path.clone()),
                 format!(
-                    "协议 {rel} 的 `use` / `import` 指向非协议文件 `{}`（第 {} 行）——协议的依赖只能是别的元素的协议文件（`…::api_gen::X` / `'./y.i'`）与 std / 外部类型库；签名见证写 `super::…`（那是路径引用，不是 `use`）",
+                    "协议 {rel} 的 `use` / `import` 指向非协议文件 `{}`（第 {} 行）——协议的依赖只能是别的元素的协议文件（`…::_api::X` / `'./y.i'`）与 std / 外部类型库；签名见证写 `super::…`（那是路径引用，不是 `use`）",
                     import.path, import.line
                 ),
                 Vec::new(),
@@ -528,8 +528,8 @@ fn undeclared_deps(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding
 
 /// 接线段（元素锚点 `protocolUnlinked`、逐元素至多一条）：软性继承三条链接。
 ///
-/// S1 use/import 接线 → S2 见证（Rust `impl Ops for ()` / TS `satisfies typeof apiGen.x`）
-/// → S3 TS class 构造面认领（`export const X: typeof apiGen.X = class { … }`，仅当协议
+/// S1 use/import 接线 → S2 见证（Rust `impl Ops for ()` / TS `satisfies typeof _api.x`）
+/// → S3 TS class 构造面认领（`export const X: typeof _api.X = class { … }`，仅当协议
 /// 声明了 class 时才有这一面）。缺失链接合并成一条，`message` 逐条点名缺哪条与期望落点
 /// 文件；恒 `warn`。
 fn unlinked(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
@@ -558,13 +558,13 @@ fn unlinked(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
         let mut missing: Vec<String> = Vec::new();
         if !wired {
             missing.push(format!(
-                "元素 {} 的协议 {rel} 未接线（S1）：在实现入口 {entry} 写 `#[path = \"{basename}\"] pub mod api_gen;`（Rust）/ `import type * as apiGen from './{basename}';`（TS）——不新增接线时本条为真实债读数",
+                "元素 {} 的协议 {rel} 未接线（S1）：在实现入口 {entry} 写 `#[path = \"{basename}\"] pub mod _api;`（Rust）/ `import type * as _api from './{basename}';`（TS）——不新增接线时本条为真实债读数",
                 element.fqn
             ));
         }
         if !protocol.witnessed {
             missing.push(format!(
-                "元素 {} 的协议 {rel} 缺见证（S2）：Rust 写 `impl Ops for () {{}}`（空见证；签名在 `trait Ops` 默认体里转发 `super::` 同名实现）；TS 写 `<名> satisfies typeof apiGen.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
+                "元素 {} 的协议 {rel} 缺见证（S2）：Rust 写 `impl Ops for () {{}}`（空见证；签名在 `trait Ops` 默认体里转发 `super::` 同名实现）；TS 写 `<名> satisfies typeof _api.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
                 element.fqn
             ));
         }
@@ -573,7 +573,7 @@ fn unlinked(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
             && !protocol.constructor_claimed
         {
             missing.push(format!(
-                "元素 {} 的协议 {rel} 缺构造面认领（S3 constructor）：TS 类协议在实现入口 {entry} 写 `export const <类名>: typeof apiGen.<类名> = class {{ … }}`——类值侧认领可选，缺它时构造面不符不会被编译器捕获",
+                "元素 {} 的协议 {rel} 缺构造面认领（S3 constructor）：TS 类协议在实现入口 {entry} 写 `export const <类名>: typeof _api.<类名> = class {{ … }}`——类值侧认领可选，缺它时构造面不符不会被编译器捕获",
                 element.fqn
             ));
         }

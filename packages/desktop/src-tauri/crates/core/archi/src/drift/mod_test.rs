@@ -432,7 +432,7 @@ fn edge(from: &str, to: &str, names: &[&str], line: u32) -> DependencyEdge {
         to: to.to_owned(),
         file: "src/consumer/index.ts".to_owned(),
         line,
-        specifier: "crate::core::auth::api_gen".to_owned(),
+        specifier: "crate::core::auth::_api".to_owned(),
         type_only: false,
         names: names.iter().map(|name| (*name).to_owned()).collect(),
         type_names: Vec::new(),
@@ -463,7 +463,7 @@ fn occurrences排序与edge_used_for分册() {
     );
     assert_eq!(
         occurrences[0].specifier.as_deref(),
-        Some("crate::core::auth::api_gen"),
+        Some("crate::core::auth::_api"),
         "specifier 原样进来"
     );
 

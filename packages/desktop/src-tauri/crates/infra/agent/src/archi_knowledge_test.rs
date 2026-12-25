@@ -138,8 +138,8 @@ fn 实现侧须知零复述且作者须知约定名在场() {
         "MUST NOT `use` 实现文件",
         "MUST NOT `import` 实现文件",
         "relation 的 `apis ∪ types`",
-        "pub mod api_gen;",
-        "import type * as apiGen from",
+        "pub mod _api;",
+        "import type * as _api from",
         "const _: T = x",
     ] {
         assert!(
@@ -155,7 +155,7 @@ fn 实现侧须知零复述且作者须知约定名在场() {
         "`Promise<T>`",
         "`public`",
         "`satisfies`",
-        "<名> satisfies typeof apiGen.<名>;",
+        "<名> satisfies typeof _api.<名>;",
     ] {
         assert!(source.contains(needle), "作者须知约定名 `{needle}` 在场");
     }
@@ -206,14 +206,14 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 8150 B ≤ 8166 B、全文 8370 B ≤ 8386 B，两值同批重冻
+/// 边界（矩阵 2 数）：骨架 8145 B ≤ 8166 B、全文 8365 B ≤ 8386 B，两值同批重冻
 /// （抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 8150,
-        "骨架体量实测 8150 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 8145,
+        "骨架体量实测 8145 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
@@ -223,8 +223,8 @@ fn 骨架与全文双门限冻结() {
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 8370,
-        "全文体量实测 8370 B（LF 归一，骨架 8150 + 派生段 220）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 8365,
+        "全文体量实测 8365 B（LF 归一，骨架 8145 + 派生段 220）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
@@ -361,7 +361,7 @@ fn 指令表收窄且新行集可判() {
         "MUST NOT 手改",
         "`trait Ops`",
         "`export declare`",
-        "`<名> satisfies typeof apiGen.<名>;`",
+        "`<名> satisfies typeof _api.<名>;`",
         "`apiMissing`",
     ] {
         assert!(source.contains(needle), "收窄后的行集含 `{needle}`");
@@ -685,8 +685,8 @@ fn 判据面事实不进骨架() {
 }
 
 /// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 8166 B / 全文 ≤ 8386 B」，测试 doc 写
-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8150 /
-/// 8370）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8145 /
+/// 8365）；退役阈值与旧实测值零残留（产品模块零旧门限）。
 #[test]
 fn 体量门限文案随动() {
     let tests = include_str!("archi_knowledge_test.rs");
@@ -699,7 +699,7 @@ fn 体量门限文案随动() {
         "测试 doc 写抬锚纪律"
     );
     assert!(
-        tests.contains("8150") && tests.contains("8370"),
+        tests.contains("8145") && tests.contains("8365"),
         "两条 assert_eq! 失败文案写死重冻后的实测值"
     );
 
@@ -825,13 +825,13 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 // ---------------------------------------------------------------------------
 
 /// 正向：骨架字节数按 LF 归一后 `<= 8166`、全文 `<= 8386`；两处**精确断言**按实测值重冻
-/// （门限随实测同步）：实测 8150 / 8370（派生段恒 220 B；门限留 16 B 余量）。
+/// （门限随实测同步）：实测 8145 / 8365（派生段恒 220 B；门限留 21 B 余量）。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 8150, "骨架实测值重冻为 8150 B");
-    assert_eq!(full_bytes, 8370, "全文实测值重冻为 8370 B");
+    assert_eq!(skeleton_bytes, 8145, "骨架实测值重冻为 8145 B");
+    assert_eq!(full_bytes, 8365, "全文实测值重冻为 8365 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
         220,
@@ -849,7 +849,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 8370, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 8365, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -870,7 +870,7 @@ fn 体量冻结超限文案如实且结构未动() {
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 8150 B") && tests.contains("全文体量实测 8370 B"),
+        tests.contains("骨架体量实测 8145 B") && tests.contains("全文体量实测 8365 B"),
         "重冻实测值写进失败文案"
     );
 
@@ -1504,15 +1504,15 @@ fn 处置对象闭包九值可指认() {
 
 /// 正向（AC-7 / DD12）：op reexport 与跨元素类型生成形态两句随生成器/`$ref` 退役离场，
 /// 换面为「协议写法」段的两条原生约定——`pub use …::X;` 是 reexport、TS 见证写
-/// `<名> satisfies typeof apiGen.<名>;`（跨元素纪律句归协议头注释，D-13）；schema 形态针
+/// `<名> satisfies typeof _api.<名>;`（跨元素纪律句归协议头注释，D-13）；schema 形态针
 /// 逐个零命中。
 #[test]
 fn 骨架含op_reexport与生成形态两句() {
     let skeleton = skeleton();
     for needle in [
         "`pub use …::X;` 是 reexport",
-        "TS 写 `<名> satisfies typeof apiGen.<名>;`",
-        "`#[path] mod api_gen`",
+        "TS 写 `<名> satisfies typeof _api.<名>;`",
+        "`#[path] mod _api`",
     ] {
         assert!(skeleton.contains(needle), "知识骨架含必需串 `{needle}`");
     }

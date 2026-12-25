@@ -941,7 +941,7 @@ const CRATE_ENTRY: &str = "crates/infra/archi/src/lib.rs";
 /// 元素根（`<root>`）。
 const ELEMENT_ROOT: &str = "crates/infra/archi";
 
-/// 正向（AC-22 ③ / D44 缺口①）：`#[path = "../../archi.i.rs"] mod api_gen;` 让生成物
+/// 正向（AC-22 ③ / D44 缺口①）：`#[path = "../../archi.i.rs"] mod _api;` 让生成物
 /// 进符号集（此前整份 `.i.rs` 不可达）；`#[path]` 值相对**当前模块目录**解析（上层
 /// 形态 `../x.rs` 命中元素根下的文件）；无属性时同一文件不在候选集内。
 #[test]
@@ -950,7 +950,7 @@ fn extract_crate认path属性模块() {
     let temp = TempDir::new("crate-path-attr");
     temp.write(
         CRATE_ENTRY,
-        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
+        "#[path = \"../../archi.i.rs\"]\nmod _api;\npub use _api::*;\n",
     );
     temp.write(
         "crates/infra/archi.i.rs",
@@ -1017,15 +1017,15 @@ fn extract_crate的path定位失败即跳过() {
     );
 }
 
-/// 正向（AC-22 ④ / D44 缺口②）：`pub use api_gen::*;` 的完整路径段解析成 glob 边 ⇒
-/// `api_gen` 并入可达闭包、其内 `pub` 符号经 `declared_pub` 后提升为 `External`（生成物内
+/// 正向（AC-22 ④ / D44 缺口②）：`pub use _api::*;` 的完整路径段解析成 glob 边 ⇒
+/// `_api` 并入可达闭包、其内 `pub` 符号经 `declared_pub` 后提升为 `External`（生成物内
 /// 的类型与 op 均出线）；对照：未被 glob 边覆盖的私有子模块内 `pub fn` 仍 `CrateOnly`。
 #[test]
 fn extract_crate的pub_use通配升格() {
     let temp = TempDir::new("crate-glob-upgrade");
     temp.write(
         CRATE_ENTRY,
-        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\nmod private_mod;\n",
+        "#[path = \"../../archi.i.rs\"]\nmod _api;\npub use _api::*;\nmod private_mod;\n",
     );
     temp.write(
         "crates/infra/archi.i.rs",
@@ -1125,7 +1125,7 @@ fn extract_crate补两处取数面后基线不漂移() {
     let temp = TempDir::new("crate-baseline");
     temp.write(
         CRATE_ENTRY,
-        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
+        "#[path = \"../../archi.i.rs\"]\nmod _api;\npub use _api::*;\n",
     );
     temp.write(
         "crates/infra/archi.i.rs",
@@ -1265,10 +1265,7 @@ pub fn top() -> String {
 #[test]
 fn path读盘面前向形态零回归() {
     let temp = TempDir::new("crate-path-forward-regression");
-    temp.write(
-        CRATE_ENTRY,
-        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\n",
-    );
+    temp.write(CRATE_ENTRY, "#[path = \"../../archi.i.rs\"]\nmod _api;\n");
     temp.write(
         "crates/infra/archi.i.rs",
         "pub struct LocalArchiCheck;\npub fn file_stem(input: &str) -> String {\n    String::new()\n}\n",
@@ -1511,7 +1508,7 @@ fn extract_crate的modrs形态file() {
 #[test]
 fn extract_crate的path模块file() {
     let sibling = TempDir::new("file-path-attr");
-    sibling.write("src/lib.rs", "#[path = \"gen/api.rs\"]\npub mod api_gen;\n");
+    sibling.write("src/lib.rs", "#[path = \"gen/api.rs\"]\npub mod _api;\n");
     sibling.write("src/gen/api.rs", "pub fn gen_op() {}\n");
     let from_sibling = extract_crate(sibling.root(), "src/lib.rs", &[]);
     assert_eq!(
@@ -1523,7 +1520,7 @@ fn extract_crate的path模块file() {
     let upward = TempDir::new("file-path-upward");
     upward.write(
         "src/api/mod.rs",
-        "#[path = \"../../archi.i.rs\"]\npub mod api_gen;\n",
+        "#[path = \"../../archi.i.rs\"]\npub mod _api;\n",
     );
     upward.write("archi.i.rs", "pub fn gen_op() {}\n");
     let from_upward = extract_crate(upward.root(), "src/api/mod.rs", &[]);
@@ -1982,14 +1979,14 @@ fn 内联mod逻辑路径拼法与根别名() {
     assert_eq!(alias.owner, None, "自由函数别名 `owner == None`");
 }
 
-/// 正向（AC-1）：`#[path = "x.rs"] mod api_gen;` 的模块逻辑名取 `mod` ident（不取
-/// 文件名），根 `pub use api_gen::foo as bar;` 因此可解。
+/// 正向（AC-1）：`#[path = "x.rs"] mod _api;` 的模块逻辑名取 `mod` ident（不取
+/// 文件名），根 `pub use _api::foo as bar;` 因此可解。
 #[test]
 fn extract_crate的path模块别名() {
     let temp = TempDir::new("reexport-path-mod-alias");
     temp.write(
         "src/lib.rs",
-        "#[path = \"x.rs\"]\nmod api_gen;\npub use api_gen::foo as bar;\n",
+        "#[path = \"x.rs\"]\nmod _api;\npub use _api::foo as bar;\n",
     );
     temp.write(
         "src/x.rs",
@@ -2378,8 +2375,8 @@ fn extract_crate管线次序与退役名零命中() {
         "src/lib.rs",
         concat!(
             "#[path = \"gen.i.rs\"]\n",
-            "mod api_gen;\n",
-            "pub use api_gen::*;\n",
+            "mod _api;\n",
+            "pub use _api::*;\n",
             "mod ask;\n",
             "mod inner;\n",
             "pub use inner::*;\n",
@@ -2496,14 +2493,14 @@ fn extract_crate管线次序与退役名零命中() {
     }
 }
 
-/// 正向（DD1）：根 `#[path]` 模块的 `pub use api_gen::*;` 记**完整路径段**的 glob 事实 ⇒
-/// `api_gen` 经 glob 边出线、其 `pub` 符号后提升为 `External`；`pub use` 不出符号副本。
+/// 正向（DD1）：根 `#[path]` 模块的 `pub use _api::*;` 记**完整路径段**的 glob 事实 ⇒
+/// `_api` 经 glob 边出线、其 `pub` 符号后提升为 `External`；`pub use` 不出符号副本。
 #[test]
 fn glob事实采集_根path模块glob() {
     let temp = TempDir::new("glob-root-path");
     temp.write(
         CRATE_ENTRY,
-        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\nmod private_mod;\n",
+        "#[path = \"../../archi.i.rs\"]\nmod _api;\npub use _api::*;\nmod private_mod;\n",
     );
     temp.write(
         "crates/infra/archi.i.rs",
@@ -3279,7 +3276,7 @@ fn 根glob接通链式Name叶() {
     let temp = TempDir::new("glob-chain-name-leaf");
     temp.write(
         "src/lib.rs",
-        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\npub mod child;\n",
+        "#[path = \"lib.i.rs\"]\nmod _api;\npub use _api::*;\npub mod child;\n",
     );
     temp.write(
         "src/lib.i.rs",
@@ -3303,7 +3300,7 @@ fn 根glob接通链式Name叶() {
     assert_eq!(
         find(&symbols, "file_stem").visibility,
         Visibility::External,
-        "`api_gen` 经 glob 边出线 ⇒ 其 `pub` 符号后提升"
+        "`_api` 经 glob 边出线 ⇒ 其 `pub` 符号后提升"
     );
 }
 
@@ -3315,7 +3312,7 @@ fn 新链式Name叶三目标可解() {
     let temp = TempDir::new("glob-chain-three-targets");
     temp.write(
         "src/lib.rs",
-        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\npub mod config;\npub mod report;\n",
+        "#[path = \"lib.i.rs\"]\nmod _api;\npub use _api::*;\npub mod config;\npub mod report;\n",
     );
     let generated = "pub struct CheckConfig;\npub struct IgnoreRule;\npub enum ArchiDriftKind {\n    NoPath,\n}\n";
     temp.write("src/lib.i.rs", generated);
@@ -4264,7 +4261,7 @@ fn extract_crate的type别名重导出路径() {
     }
 }
 
-/// 正向（AC-1）：`#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;` 中的
+/// 正向（AC-1）：`#[path = "lib.i.rs"] mod _api; pub use _api::*;` 中的
 /// `pub type IsIdentifier = fn(&str) -> bool;` 经 `mark_declared_pub` 提升为 `External`
 /// （BareFn RHS 原文进 `Unknown`），`file` 指生成物；源码自证 `mark_declared_pub` 在
 /// `Item::Type` 臂被调。
@@ -4273,7 +4270,7 @@ fn extract_crate的type别名glob提升() {
     let temp = TempDir::new("type-alias-glob");
     temp.write(
         CRATE_ENTRY,
-        "#[path = \"../../archi.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
+        "#[path = \"../../archi.i.rs\"]\nmod _api;\npub use _api::*;\n",
     );
     temp.write(
         "crates/infra/archi.i.rs",
@@ -4466,7 +4463,7 @@ fn rust侧源码doc抽取面口径() {
 // ---------------------------------------------------------------------------
 
 /// 正向：`trait Ops` 方法（`-> impl Future<…>` 与 `async fn` 都判 async）/ `pub struct/enum/type` /
-/// `pub use` reexport / 空 `impl Ops for () {}` 见证 / `use …::api_gen::X` 协议依赖事实；
+/// `pub use` reexport / 空 `impl Ops for () {}` 见证 / `use …::_api::X` 协议依赖事实；
 /// 非 `pub` 类型不进集；有体实现不进声明集。
 #[test]
 fn extract_protocol只读协议声明集与见证() {
@@ -4495,8 +4492,8 @@ fn extract_protocol只读协议声明集与见证() {
         "        super::fetch()\n",
         "    }\n",
         "}\n",
-        "use crate::other::api_gen::OtherThing;\n",
-        "pub use super::api_gen::Shared;\n",
+        "use crate::other::_api::OtherThing;\n",
+        "pub use super::_api::Shared;\n",
     );
     let set = extract_protocol("src/a.i.rs", source).expect("合法协议应 Ok");
     let names = set.names();
@@ -4563,7 +4560,7 @@ fn extract_protocol只读协议声明集与见证() {
         set.imports
             .iter()
             .any(|import| import.names == vec!["OtherThing".to_owned()] && import.protocol),
-        "`use …::api_gen::X` 是协议依赖事实：{:?}",
+        "`use …::_api::X` 是协议依赖事实：{:?}",
         set.imports
     );
     assert!(
@@ -4578,7 +4575,7 @@ fn extract_protocol只读协议声明集与见证() {
         .iter()
         .find(|reexport| reexport.name == "Shared")
         .expect("`pub use` 成 reexport");
-    assert_eq!(shared.target, "super::api_gen", "reexport 目标是模块路径");
+    assert_eq!(shared.target, "super::_api", "reexport 目标是模块路径");
     assert_eq!(shared.alias, None, "无别名");
 }
 

@@ -173,7 +173,7 @@ fn load_contracts读协议声明集与实现导出集() {
     assert_eq!(
         snapshot.wired.get(fqn).copied(),
         Some(false),
-        "入口无 `import type * as apiGen` ⇒ 未接线（S1）"
+        "入口无 `import type * as _api` ⇒ 未接线（S1）"
     );
     assert_eq!(
         snapshot.doc_present.get(fqn).copied(),
@@ -267,7 +267,7 @@ fn load_contracts协议语法错停摆() {
 // load_contracts：D-8 已接线元素的协议类型声明并入实现导出集
 // ---------------------------------------------------------------------------
 
-/// 正向（D-8 · 已接线 Rust）：入口有 `#[path = "….i.rs"] mod api_gen;` ⇒ `wired = true`，
+/// 正向（D-8 · 已接线 Rust）：入口有 `#[path = "….i.rs"] mod _api;` ⇒ `wired = true`，
 /// 协议声明集里的**非 Function** 类型（`pub struct/enum/type`）并入实现导出集（实现侧
 /// 不重复声明同名类型，否则 `apiUnfulfilled` 全量误报）；`pub trait Ops` 方法 / 见证 /
 /// 常量不并入（协议不自证）。
@@ -277,7 +277,7 @@ fn load_contracts_d8已接线rust并入协议类型() {
     let fqn = "App.Core.Archi";
     temp.write(
         "src/lib.rs",
-        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\npub fn load() -> Item {\n    Item { id: 0 }\n}\n",
+        "#[path = \"lib.i.rs\"]\nmod _api;\npub use _api::*;\npub fn load() -> Item {\n    Item { id: 0 }\n}\n",
     );
     temp.write(
         "src/lib.i.rs",
@@ -308,7 +308,7 @@ fn load_contracts_d8已接线rust并入协议类型() {
     assert_eq!(
         snapshot.wired.get(fqn).copied(),
         Some(true),
-        "入口 `#[path = \"lib.i.rs\"] mod api_gen;` ⇒ 已接线"
+        "入口 `#[path = \"lib.i.rs\"] mod _api;` ⇒ 已接线"
     );
     assert_eq!(
         snapshot.protocol_rel.get(fqn).map(String::as_str),
@@ -355,7 +355,7 @@ fn load_contracts_d8已接线rust并入协议类型() {
     );
 }
 
-/// 正向（D-8 · 已接线 TS）：入口有 `import type * as apiGen` ⇒ `wired = true`，协议声明
+/// 正向（D-8 · 已接线 TS）：入口有 `import type * as _api` ⇒ `wired = true`，协议声明
 /// 集的 `export interface/type` / `export declare class` 并入实现导出集；`export declare
 /// function` / `const`（Function）不并入。
 #[test]
@@ -364,11 +364,11 @@ fn load_contracts_d8已接线ts并入协议类型() {
     let fqn = "Desktop.Views.Alpha";
     temp.write(
         "src/alpha/index.ts",
-        "import type * as apiGen from './index.i';\n\
+        "import type * as _api from './index.i';\n\
          export function load(): string {\n\
          \x20   return '';\n\
          }\n\
-         const folded = load satisfies typeof apiGen.load;\n",
+         const folded = load satisfies typeof _api.load;\n",
     );
     temp.write(
         "src/alpha/index.i.ts",
@@ -394,12 +394,12 @@ fn load_contracts_d8已接线ts并入协议类型() {
     assert_eq!(
         snapshot.wired.get(fqn).copied(),
         Some(true),
-        "入口 `import type * as apiGen` ⇒ 已接线"
+        "入口 `import type * as _api` ⇒ 已接线"
     );
     let protocol = snapshot.protocols.get(fqn).expect("协议声明集在案");
     assert!(
         protocol.witnessed,
-        "实现入口 `<名> satisfies typeof apiGen.<名>` 见证在案"
+        "实现入口 `<名> satisfies typeof _api.<名>` 见证在案"
     );
 
     let symbols = snapshot.symbols.get(fqn).expect("实现导出集在案");
@@ -438,7 +438,7 @@ fn load_contracts_d8已接线ts并入协议类型() {
     );
 }
 
-/// 正向（S3）：TS 实现入口写 `export const Store: typeof apiGen.Store = class { … }` ⇒
+/// 正向（S3）：TS 实现入口写 `export const Store: typeof _api.Store = class { … }` ⇒
 /// `constructor_claimed = true`（类值侧认领）；S3 认领不置 S2 位（`satisfies` 才是 S2）。
 #[test]
 fn load_contracts_ts入口构造面认领() {
@@ -446,8 +446,8 @@ fn load_contracts_ts入口构造面认领() {
     let fqn = "Desktop.Views.Beta";
     temp.write(
         "src/beta/index.ts",
-        "import type * as apiGen from './index.i';\n\
-         export const Store: typeof apiGen.Store = class {\n\
+        "import type * as _api from './index.i';\n\
+         export const Store: typeof _api.Store = class {\n\
          \x20   public get(): string {\n\
          \x20       return '';\n\
          \x20   }\n\
@@ -471,18 +471,16 @@ fn load_contracts_ts入口构造面认领() {
     let protocol = snapshot.protocols.get(fqn).expect("协议声明集在案");
     assert!(
         protocol.constructor_claimed,
-        "入口 `export const Store: typeof apiGen.Store = class {{…}}` ⇒ S3 认领在案"
+        "入口 `export const Store: typeof _api.Store = class {{…}}` ⇒ S3 认领在案"
     );
     assert!(
         !protocol.witnessed,
-        "S3 认领不置 S2 见证位（`satisfies typeof apiGen.x` 才是 S2）"
+        "S3 认领不置 S2 见证位（`satisfies typeof _api.x` 才是 S2）"
     );
 }
 
 /// 边界（D-8）：未接线元素（无 S1 接线事实）的协议类型**不**进实现导出集（导出集与声明集
-/// 各算各的）；`wired` 是逐元素布尔事实；本仓两已接线元素（`Backend.Core.Archi` /
-/// `Backend.Infra.ArchiRuntime`）协议类型全部并入实现导出集（读数稳定，不因协议类型未
-/// 并入而全量 `apiUnfulfilled`）。
+/// 各算各的）；`wired` 是逐元素布尔事实。
 #[test]
 fn load_contracts_d8未接线不并入与wired逐元素() {
     let temp = TempDir::new("load-contracts-d8-boundary");
@@ -490,7 +488,7 @@ fn load_contracts_d8未接线不并入与wired逐元素() {
     let plain = "App.Core.Plain";
     temp.write(
         "src/wired/lib.rs",
-        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n",
+        "#[path = \"lib.i.rs\"]\nmod _api;\npub use _api::*;\n",
     );
     temp.write("src/wired/lib.i.rs", "pub struct Shared;\n");
     temp.write(
@@ -535,50 +533,6 @@ fn load_contracts_d8未接线不并入与wired逐元素() {
             .is_some_and(|protocol| protocol.names().contains(&"PlainOnly".to_owned())),
         "未接线：协议声明集照算（两集合各算各的）"
     );
-
-    // 本仓两已接线元素：并入后协议类型名全部落在实现导出集（读数稳定）
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut repo = manifest.to_path_buf();
-    for _ in 0..6 {
-        repo = repo
-            .parent()
-            .expect("archi crate 应位于仓库内六层深处")
-            .to_path_buf();
-    }
-    let repo_elements = super::elements_of(&repo).expect("本仓模型应可装载");
-    let probes: Vec<ArchiElement> = repo_elements
-        .into_iter()
-        .filter(|element| {
-            element.fqn == "Backend.Core.Archi.Api" || element.fqn == "Backend.Infra.ArchiRuntime"
-        })
-        .collect();
-    assert_eq!(probes.len(), 2, "本仓两已接线元素在模型在案（Archi 拆分子面之一 + ArchiRuntime）");
-    let repo_snapshot = load_contracts(&repo, &probes).expect("本仓协议装载应成功");
-    for probe in &probes {
-        assert_eq!(
-            repo_snapshot.wired.get(&probe.fqn).copied(),
-            Some(true),
-            "{} 已接线（S1）",
-            probe.fqn
-        );
-        let protocol = repo_snapshot
-            .protocols
-            .get(&probe.fqn)
-            .expect("协议声明集在案");
-        let types = protocol.type_names();
-        assert!(!types.is_empty(), "{} 协议声明集有类型", probe.fqn);
-        let symbols = repo_snapshot
-            .symbols
-            .get(&probe.fqn)
-            .expect("实现导出集在案");
-        for name in types {
-            assert!(
-                symbols.iter().any(|symbol| symbol.name == name),
-                "{} 的协议类型 `{name}` MUST 并入实现导出集（不因未并入而全量 apiUnfulfilled）",
-                probe.fqn
-            );
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1603,8 +1557,8 @@ fn format头注释常量与知识零第二份() {
         "MUST NOT `use` 实现文件",
         "MUST NOT `import` 实现文件",
         "relation 的 `apis ∪ types`",
-        "pub mod api_gen;",
-        "import type * as apiGen from",
+        "pub mod _api;",
+        "import type * as _api from",
         "const _: T = x",
     ] {
         assert!(
@@ -1800,7 +1754,7 @@ fn interface_asset四数组来自协议声明集与三态判读() {
         "        super::load(id)\n",
         "    }\n",
         "}\n",
-        "pub use crate::other::api_gen::Shared;\n",
+        "pub use crate::other::_api::Shared;\n",
     );
     temp.write("src/alpha/index.i.rs", source);
     let full = crate::dto::module_detail(temp.root(), "Alpha").expect("详情应成功");

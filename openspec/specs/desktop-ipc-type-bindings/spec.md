@@ -341,7 +341,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 
 #### Scenario: 来源换协议 reexport
 
-- **WHEN** 祖先协议写 `pub use crate::ask::api_gen::validate as ask_validate;`，本元素协议声明 `trait Ops { fn validate(); }`
+- **WHEN** 祖先协议写 `pub use crate::ask::_api::validate as ask_validate;`，本元素协议声明 `trait Ops { fn validate(); }`
 - **THEN** 本元素 `assets.interface.reexportedAs` 含 `{ name: "validate", element: <祖先 FQN>, alias: "ask_validate" }`；协议无 reexport 时为空数组（字段不省略）
 
 ### Requirement: archi_module 返回页与新出线 DTO 的清单随动

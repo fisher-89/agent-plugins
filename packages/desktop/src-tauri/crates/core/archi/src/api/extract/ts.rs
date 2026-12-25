@@ -1467,8 +1467,8 @@ fn line_of(source: &str, byte: usize) -> u32 {
 /// TS 协议声明集读取（**只读 `.i.ts` 协议文件**）：反向只认 `export declare`——
 /// `export declare function/const` = op、`export declare class` = class、
 /// `export interface` / `export type` = type、`export type { X } from './y.i'` = reexport；
-/// `import type … from './x.i'` = 依赖事实；`satisfies typeof apiGen.x` = S2 见证、
-/// `export const X: typeof apiGen.X = class { … }` = S3 构造面认领。
+/// `import type … from './x.i'` = 依赖事实；`satisfies typeof _api.x` = S2 见证、
+/// `export const X: typeof _api.X = class { … }` = S3 构造面认领。
 ///
 /// 有体实现函数 MUST NOT 进协议声明集（它属实现导出集）。语法错 ⇒ `ApiError::Syntax`。
 pub fn extract_protocol(
@@ -1554,13 +1554,13 @@ pub fn extract_protocol(
                     }
                 }
                 Declaration::VariableDeclaration(_) => {
-                    // S3 构造面认领：`export const X: typeof apiGen.X = class { … }`
+                    // S3 构造面认领：`export const X: typeof _api.X = class { … }`
                     // （`export declare` 已走上面的声明分支；此处是值侧的类认领）
                     if let Some(text) =
                         source.get(export.span.start as usize..export.span.end as usize)
                     {
                         if text.contains("typeof")
-                            && text.contains("apiGen")
+                            && text.contains("_api")
                             && text.contains("class")
                         {
                             set.constructor_claimed = true;
@@ -1641,7 +1641,7 @@ pub fn extract_protocol(
                 });
             }
             Statement::ExpressionStatement(statement) => {
-                // 见证：`<名> satisfies typeof apiGen.<名>`（表达式语句，编译零输出）
+                // 见证：`<名> satisfies typeof _api.<名>`（表达式语句，编译零输出）
                 if let Some(text) =
                     source.get(statement.span.start as usize..statement.span.end as usize)
                 {

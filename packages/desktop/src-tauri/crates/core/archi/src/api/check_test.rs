@@ -656,7 +656,7 @@ fn protocolForeignDep射程是收录集() {
             &[],
             vec![
                 import("crate::core::beta", &["Thing"], false, 3),
-                import("crate::core::gamma::api_gen", &["Other"], true, 4),
+                import("crate::core::gamma::_api", &["Other"], true, 4),
                 import("serde", &["Serialize"], false, 5),
             ],
             true,
@@ -700,7 +700,7 @@ fn protocolUndeclaredDep读relation名单() {
             protocol(
                 &["load"],
                 &[],
-                vec![import("crate::core::beta::api_gen", &["Thing"], true, 2)],
+                vec![import("crate::core::beta::_api", &["Thing"], true, 2)],
                 true,
             ),
         )
@@ -914,7 +914,7 @@ fn protocolUnlinked三链接分层() {
 // ---------------------------------------------------------------------------
 
 /// 正向：`apiUnfulfilled` 的出路句按入口语言分派——TS 入口给 `export function` /
-/// `satisfies typeof apiGen.<名>;`，且两语言文案均零旧 IDL 词汇。
+/// `satisfies typeof _api.<名>;`，且两语言文案均零旧 IDL 词汇。
 #[test]
 fn remedies按语言分派母语口径() {
     let temp = TempDir::new("remedies-ts");
@@ -939,7 +939,7 @@ fn remedies按语言分派母语口径() {
         "TS 出路句点名实现形态：{message}"
     );
     assert!(
-        message.contains("satisfies typeof apiGen."),
+        message.contains("satisfies typeof _api."),
         "TS 出路句点名见证写法：{message}"
     );
     for forbidden in [
@@ -977,7 +977,7 @@ fn protocolUndeclaredDep接受types名单() {
             protocol(
                 &["load"],
                 &[],
-                vec![import("crate::core::beta::api_gen", &["Thing"], true, 2)],
+                vec![import("crate::core::beta::_api", &["Thing"], true, 2)],
                 true,
             ),
         )

@@ -60,8 +60,8 @@
 | R1b | 协议 `use` / `import` 到的 `(目标元素, 名字)` MUST 在 relation 的 `apis ∪ types` 里（手写名单 = oracle，D11） | `protocolUndeclaredDep`（error）；同一射程 |
 | R2′ | 协议文件 MUST NOT `use` / `import` 实现文件；**签名见证可以写**（`super::…` 是路径引用，不是 `use`） | 写闸 + 抽取器 + 编译器 |
 
-- **跨元素引用 = 经别的元素的协议文件模块路径**：Rust `crate::<entry 模块链>::api_gen::*` / `<crate>::api_gen::*`（`#[path = "<入口主干>.i.rs"] pub mod api_gen;` 提供路径）；TS `import type { X } from '<相对 .i>'` / `import type * as apiGen from './x.i'`（`paths::ts_import_specifier` 留用：specifier 由来源协议地址到目标协议地址派生）。
-- **命名约定只剩三条（Rust）**：① 协议 trait 统一名 **`Ops`**（非 `pub` 是推荐形态，`pub` 也兼容）；② 见证 = **空 `impl Ops for () {}`**；③ 接线 `#[path = "<入口主干>.i.rs"] pub mod api_gen;`（Rust 引入文件为模块的唯一原生机制；`#[path]` 是字面量，恒为同目录文件名，零 `../`）。TS 侧：`export declare` 成员显式 `public`、constructor 不写 `public`；`export` 即公共面、不写 `export` 即内部；`Promise<T>` 表 async（不可 `declare async`）。
+- **跨元素引用 = 经别的元素的协议文件模块路径**：Rust `crate::<entry 模块链>::_api::*` / `<crate>::_api::*`（`#[path = "<入口主干>.i.rs"] pub mod _api;` 提供路径）；TS `import type { X } from '<相对 .i>'` / `import type * as _api from './x.i'`（`paths::ts_import_specifier` 留用：specifier 由来源协议地址到目标协议地址派生）。
+- **命名约定只剩三条（Rust）**：① 协议 trait 统一名 **`Ops`**（非 `pub` 是推荐形态，`pub` 也兼容）；② 见证 = **空 `impl Ops for () {}`**；③ 接线 `#[path = "<入口主干>.i.rs"] pub mod _api;`（Rust 引入文件为模块的唯一原生机制；`#[path]` 是字面量，恒为同目录文件名，零 `../`）。TS 侧：`export declare` 成员显式 `public`、constructor 不写 `public`；`export` 即公共面、不写 `export` 即内部；`Promise<T>` 表 async（不可 `declare async`）。
 - **注释与文档**：`///`（Rust）/ 文档注释（TS）承载单个声明的调用语义；参数级说明用行内 `//` 或折进方法 `///`（`///` 挂参数是编译错）。
 - **名字按元素实现语言习惯写**：Rust 类型 `PascalCase` / 方法 `snake_case`；名字比较逐字相等（MUST NOT 大小写折叠或驼峰归一；协议即源码标识符）。
 - **文件内不得重名**：同名两个顶层项 / trait 方法即写闸 `ApiError`（TS 声明合并形态另按语言语义判定）。
@@ -72,7 +72,7 @@
 
 #### Scenario: 红线两闸各一正一反
 
-- **WHEN** 收录集内的某协议文件分别写 `use crate::run::walker::walk_run;`（指向实现文件）与 `use crate::state::api_gen::ChangeRunStatus;`（指向别元素协议，而 relation 的 `apis ∪ types` 未列 `ChangeRunStatus`）
+- **WHEN** 收录集内的某协议文件分别写 `use crate::run::walker::walk_run;`（指向实现文件）与 `use crate::state::_api::ChangeRunStatus;`（指向别元素协议，而 relation 的 `apis ∪ types` 未列 `ChangeRunStatus`）
 - **THEN** 前者判一条 `protocolForeignDep`（error，点名目标文件）；后者判一条 `protocolUndeclaredDep`（error，点名 `(目标元素, 名字)`）；把 `ChangeRunStatus` 补进 `types` 后第二条消失；两条均不落写闸（跨文件事实留轮末检查）
 
 #### Scenario: 见证不是 use
@@ -87,7 +87,7 @@
 
 #### Scenario: TS 协议声明面与见证形态
 
-- **WHEN** 写 `.i.ts`：`export declare function walkRun(r: RunRequest): Promise<ChangeRunStatus>;` + `export declare class Widget { constructor(name: string); public run(): void; public static refresh(): void; }` + `export interface RunRequest { root: string }`；实现文件写 `import type * as apiGen from './ops.i';` + `walkRun satisfies typeof apiGen.walkRun;`
+- **WHEN** 写 `.i.ts`：`export declare function walkRun(r: RunRequest): Promise<ChangeRunStatus>;` + `export declare class Widget { constructor(name: string); public run(): void; public static refresh(): void; }` + `export interface RunRequest { root: string }`；实现文件写 `import type * as _api from './ops.i';` + `walkRun satisfies typeof _api.walkRun;`
 - **THEN** 写闸通过（成员 `public`、constructor 不写 `public`、async 靠 `Promise<T>`）；协议声明集读出 op `walkRun` / class `Widget` / type `RunRequest`；实现侧 `satisfies` 记为 S2 见证；`declare async function` 与缺 `public` 各被写闸 `Err`
 
 ### Requirement: 生成物落点与入口查找
@@ -246,8 +246,8 @@
 
 - **只读 `export declare`**：`export declare function <名>(…): T;` 与 `export declare const <名>: (…) => T;`（函数值导出）= **op**；`export declare class <名> { … }` = **class**（一个声明同时给实例面与构造面）；`export interface <名>` / `export type <名> = …` = **type**；`export type { X } from './y.i'` = **reexport**。
 - **反向取数**：旧 `extract/ts.rs` 跳过 `declare` 与无体函数（`ts.rs:978/1012`）——协议声明集**反过来只认它们**；有体实现函数 MUST NOT 进协议声明集。
-- **见证与链接**：`<名> satisfies typeof apiGen.<名>`（函数 / 值 / class）与 `export const X: typeof apiGen.X = class {…}` = **见证**（S2 / S3，供 `protocolUnlinked`）；`import type * as apiGen from './x.i'` = **链接**（S1）。
-- **命名与形态**：成员必须显式 `public`、constructor 不写 `public`；`declare async function` 语法非法（TS1040，async 写 `Promise<T>`）；`typeof import('./x.i').x` 被 lint 禁，只许命名空间 `import type * as apiGen`；未用导入报 TS6192 / TS6196。
+- **见证与链接**：`<名> satisfies typeof _api.<名>`（函数 / 值 / class）与 `export const X: typeof _api.X = class {…}` = **见证**（S2 / S3，供 `protocolUnlinked`）；`import type * as _api from './x.i'` = **链接**（S1）。
+- **命名与形态**：成员必须显式 `public`、constructor 不写 `public`；`declare async function` 语法非法（TS1040，async 写 `Promise<T>`）；`typeof import('./x.i').x` 被 lint 禁，只许命名空间 `import type * as _api`；未用导入报 TS6192 / TS6196。
 - **同构产物**：协议声明集与实现导出集产出同构 `ApiSymbol`（`kind` / `name` / `owner` / `face` / `file` / `line`），供同一 `check` 比较（零第二套比较器）。
 
 **实现导出集（沿用）**：
@@ -331,7 +331,7 @@
 
 #### Scenario: 见证与链接各归其位
 
-- **WHEN** 实现文件写 `import type * as apiGen from './ops.i';` + `walkRun satisfies typeof apiGen.walkRun;` + `useThing satisfies typeof apiGen.useThing;` + `Widget satisfies typeof apiGen.Widget;`
+- **WHEN** 实现文件写 `import type * as _api from './ops.i';` + `walkRun satisfies typeof _api.walkRun;` + `useThing satisfies typeof _api.useThing;` + `Widget satisfies typeof _api.Widget;`
 - **THEN** 三条见证被识别为 S2 / S3 证据（`protocolUnlinked` 不发）；缺 `satisfies` 则相应链接缺失；`const _: T = x` 形态不算见证（TS6133 不可用）
 
 #### Scenario: 实现导出集排除协议文件
@@ -378,7 +378,7 @@
 
 #### Scenario: 写闸不越权判跨文件
 
-- **WHEN** 以 `write` 落一份 `use crate::other::api_gen::Missing;` 的协议（目标文件不在盘、relation 也未声明该名）
+- **WHEN** 以 `write` 落一份 `use crate::other::_api::Missing;` 的协议（目标文件不在盘、relation 也未声明该名）
 - **THEN** 写闸放行（跨文件事实不属单文件自洽）；随后 `archi_check` 报 `protocolUndeclaredDep`（若名字不在 relation）或 `protocolForeignDep`（若目标不是协议文件）——MUST NOT 在写闸产出第二份跨文件判据
 
 ### Requirement: Rust 取数面的模块路径表与 reexport 别名物化
@@ -386,14 +386,14 @@
 Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「重导出不改名」都进入代码导出集：逻辑模块路径只能沿 `mod` 的 ident 从 crate 根拼出（`ApiSymbol.file`、文件名与 `#[path]` 都对不上逻辑名），故在 `walk_modules` 顺手建表，收集完成后一趟解析——`Rename` 叶物化、`Name` 叶原地升级。
 
 - **模块表**：`Collected` SHALL 增 `modules: BTreeMap<String, ModuleEntry>`（crate 根键 = `""`）与 `use_facts: Vec<UseFact>`；`ModuleEntry` 记 `direct`（该模块直接声明符号在 `symbols` 里的下标，声明序稳定句柄）、`reachable`（经 `pub mod` 链含 glob 出线可达）、`in_test`（`#[cfg(test)]` 子树内）、`file`（定义所在文件，内联 mod 与父同）。`symbols` 只 push、不改序。
-- **路径拼法**：`walk_modules` 增形参 `module_path: &str`；`join(parent, name) = if parent.is_empty() { name } else { format!("{parent}::{name}") }`；三形态（内联 `mod a { … }` / `mod op;` 文件 / `#[path = "x.rs"] mod api_gen;`）共用「child = 父路径 + `mod` 的 ident」（不取文件名）；内联 mod 的 `directory` 沿用父（既有行为不扩展）。
+- **路径拼法**：`walk_modules` 增形参 `module_path: &str`；`join(parent, name) = if parent.is_empty() { name } else { format!("{parent}::{name}") }`；三形态（内联 `mod a { … }` / `mod op;` 文件 / `#[path = "x.rs"] mod _api;`）共用「child = 父路径 + `mod` 的 ident」（不取文件名）；内联 mod 的 `directory` 沿用父（既有行为不扩展）。
 - **内联双递归清理**：`walk_items` SHALL 增 `descend_inline: bool`：`extract_file` 传 `true`，`extract_crate` 与 `walk_modules` 两处传 `false`（钉点：内联 mod 含两个 `pub fn` 时 `inner.len()` 由 2 → 1）。
 - **`Rename` / `Name` 叶都保留原路径**：`flatten_use_tree` 的 `Rename` 叶 SHALL 产 `UseFact { module, reachable, in_test, public, segments, local, renamed: true }`（`segments` = `a::b::validate` 的原路径段、`local` = 别名），`Name` 叶 SHALL 产 `UseFact { …, renamed: false }`（`segments` = 原路径段、`local` = 本地名）；两类叶**都**走路径解析（Name 叶不再走按名升格）。`pub(crate) use` 暂不收（与今天 `collect_reexports` 的 `is_pub` 一致）。
 - **解析与物化**：全部 walk 完成后 SHALL 跑 `resolve_aliases(&mut Collected)`，对每条 fact（**不按 `renamed` 设门槛**，两类叶都入解析）：① 路径归一（`crate::X` → 根；`self::X` → 当前模块；`super::X` → 当前模块逐段上溯；前导 `::` / 裸 `X` → 先试当前模块、再试 crate 根）→ ② 最长模块前缀命中 `modules` 的键 → ③ 余 1 段 `name` 查该模块的 exports（初值 = 各模块 `direct` 里 `owner == None` 的符号；glob 展开见「Rust 取数面的 glob 统一解析与导出展开」）→ ④ 命中后按叶型分两臂：
   - `renamed == true`（**克隆物化**）：**克隆**目标符号——`name = local`、`visibility` 按三判定（`in_test` → `TestOnly`；`public` ∧ `module.reachable` → `External`；其余（私有模块里的 `pub use` / `pub(crate) use`）→ `CrateOnly`）、`file` / `line` 取**目标定义处**、`owner = None`——追加进 `symbols` 并登记 `exports[(fact.module, local)]`。物化不区分 kind（全 kind）。
   - `renamed == false`（**Name 叶原地升级，不克隆**）：MUST NOT push 新符号——只登记 `exports[(fact.module, local)] = target_index`（供链式 fact 继续查）并原地把 `symbols[target_index].visibility` 按同一三判定（`in_test` → `TestOnly`；`public` ∧ `module.reachable` → `External`；其余 → `CrateOnly`）重设；`file` / `line` / `kind` / `params` / `returns` / `owner` 保持定义处不动——`pub use` 的语义是「不创造名字，只改变名字对外可达的范围」。
   - 目标是 `mod` 不是符号（`pub use a::Sub;`）：`symbols` 里查不到 ⇒ 静默跳过——**设计留白，不猜**。
-- **别名链与失败面**：别名链（`A as B` 再 `as C`）SHALL 多趟不动点 + `resolved` 防重；解析失败（目标模块不在表 / 目标名不在 exports / `super::` 越界）SHALL 静默跳过（零 finding、零 panic，与 TS 闭包「解析不到跳过」同口径）。链式 Name 叶（`edit::Reorder → edit::layout::Reorder`、`parser::parse_coverage → parser::coverage::parse_coverage`）与经 glob 出线的目标（`pub use crate::{CheckConfig, IgnoreRule}`，真身在 `api_gen`）要 exports 登记与 glob 展开（见「Rust 取数面的 glob 统一解析与导出展开」）都到位才通。
+- **别名链与失败面**：别名链（`A as B` 再 `as C`）SHALL 多趟不动点 + `resolved` 防重；解析失败（目标模块不在表 / 目标名不在 exports / `super::` 越界）SHALL 静默跳过（零 finding、零 panic，与 TS 闭包「解析不到跳过」同口径）。链式 Name 叶（`edit::Reorder → edit::layout::Reorder`、`parser::parse_coverage → parser::coverage::parse_coverage`）与经 glob 出线的目标（`pub use crate::{CheckConfig, IgnoreRule}`，真身在 `_api`）要 exports 登记与 glob 展开（见「Rust 取数面的 glob 统一解析与导出展开」）都到位才通。
 - **边界命中（B1 前置）**：`nested_boundaries` 命中（后代元素的文件 / 目录）的模块 SHALL 把其声明的自由符号名**只读登记**进名字表供别名解析查，符号 MUST NOT 并入父导出集（子树仍不进模块表 ⇒ 边界命中别名不再一律解析失败）。
 - **`upgrade_reexported` 退役与 owner 传播**：全局按名升级 MUST 整段退役——`upgrade_reexported`、`reexported: Vec<String>`、`collect_reexports` 的名字半边、`Collected.glob_types`、`collect_glob_types`、`wildcards`（含 `walk_modules` 的 `wildcards` 参数）一并删除，**不留按名残留**（唯一升级通道 = 按解析到的 index 原地升 `External`）。`owner` 二次传播 SHALL 在 `expand_inherited` 之后统一跑一遍：`external_types` = `visibility == External ∧ kind != Function` 的符号名集合；凡 `owner ∈ external_types` 的符号 → `External`（幂等：多条 fact 指向同一 index 重复设 `External` 无害）。`pub use x::*` 的可达性 / 名字面 / exports 展开一律归「Rust 取数面的 glob 统一解析与导出展开」，不在本条另立通道。
 
@@ -409,7 +409,7 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 
 #### Scenario: 内联 mod、`#[path]` 与目录 mod 的路径拼法
 
-- **WHEN** 分别构造 `pub mod a { pub mod b { pub fn f() {} } }` + 根 `pub use a::b::f as g;`、`#[path = "x.rs"] mod api_gen;` + `pub use api_gen::foo as bar;`、目录模块 `mod op;`（`op/mod.rs`）+ `pub use op::run as run_op;`
+- **WHEN** 分别构造 `pub mod a { pub mod b { pub fn f() {} } }` + 根 `pub use a::b::f as g;`、`#[path = "x.rs"] mod _api;` + `pub use _api::foo as bar;`、目录模块 `mod op;`（`op/mod.rs`）+ `pub use op::run as run_op;`
 - **THEN** 三个别名均物化为 External；把中间 `mod` 的 `pub` 去掉（私有模块）后三者变 `CrateOnly`
 
 #### Scenario: 不可解析路径静默跳过
@@ -449,7 +449,7 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 
 #### Scenario: 链式 Name 叶经 exports 与 glob 展开接通
 
-- **WHEN** 夹具写 `#[path = "lib.i.rs"] mod api_gen;`（内有 `pub struct CheckConfig`）+ 根 `pub use api_gen::*;`，另一模块写 `pub use crate::CheckConfig;`
+- **WHEN** 夹具写 `#[path = "lib.i.rs"] mod _api;`（内有 `pub struct CheckConfig`）+ 根 `pub use _api::*;`，另一模块写 `pub use crate::CheckConfig;`
 - **THEN** 根 exports 收 `CheckConfig`（glob 展开全 kind）；另一模块的 Name 叶经 exports 命中并原地升级；`symbols` 里 `CheckConfig` 恰 1 条、`visibility = External`
 
 #### Scenario: 目标为 `mod` 的 `pub use` 静默跳过
@@ -480,8 +480,8 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 
 #### Scenario: 根 glob 展开让链式再导出可解
 
-- **WHEN** 夹具写 `#[path = "lib.i.rs"] mod api_gen;`（内有 `pub struct CheckConfig`）+ 根 `pub use api_gen::*;`，另一模块写 `pub use crate::CheckConfig;`
-- **THEN** glob 边使 `api_gen` 出线（`reachable` 回写为 true）、`CheckConfig` 经 `declared_pub` 后提升为 `External`；exports 根展开出 `("", "CheckConfig")`；另一模块的 Name 叶命中并原地升级；`symbols` 里 `CheckConfig` 恰 1 条
+- **WHEN** 夹具写 `#[path = "lib.i.rs"] mod _api;`（内有 `pub struct CheckConfig`）+ 根 `pub use _api::*;`，另一模块写 `pub use crate::CheckConfig;`
+- **THEN** glob 边使 `_api` 出线（`reachable` 回写为 true）、`CheckConfig` 经 `declared_pub` 后提升为 `External`；exports 根展开出 `("", "CheckConfig")`；另一模块的 Name 叶命中并原地升级；`symbols` 里 `CheckConfig` 恰 1 条
 
 #### Scenario: 多段与嵌套 glob 按完整模块路径解析
 
@@ -534,7 +534,7 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 
 #### Scenario: glob 出线后提升（mark_declared_pub 生效）
 
-- **WHEN** 仿既有夹具写 `#[path = "lib.i.rs"] mod api_gen;`（内有 `pub type IsIdentifier = fn(&str) -> bool;`）+ 根 `pub use api_gen::*;`
+- **WHEN** 仿既有夹具写 `#[path = "lib.i.rs"] mod _api;`（内有 `pub type IsIdentifier = fn(&str) -> bool;`）+ 根 `pub use _api::*;`
 - **THEN** `IsIdentifier` 经 `declared_pub` 后提升为 `External`（`mark_declared_pub` 必调）；漏调的对照实现停在 `CrateOnly`
 
 #### Scenario: BareFn 原文可见
@@ -562,8 +562,8 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
   ```
   签名写一次——写在 `trait Ops` 方法（**默认体**）：体内单行转发 `super::` 同名实现（参数/返回不符由编译器 E0061 / E0308 报）；`trait Ops` **不带 `pub`**，头部加 `#[allow(dead_code, async_fn_in_trait)]`（非 `pub` trait 的 `dead_code` + async trait 方法 lint 豁免）；async 直接写 `async fn`（不再强制 RPITIT `-> impl Future<…> + Send`）；见证 = 空 `impl Ops for () {}`（`()` 是 std 类型，零告警、不造假类型；仅作 S2 见证标记）；负向：签名不符 = E0061 / E0308（默认体调用点）。Rust 自由 `pub fn f();` 无体 = E0642 ⇒ `trait` 是 Rust 唯一的声明面语法；`extern` 块是 FFI 语义，不可用。
 - **TS（D3）**：`export declare function <名>(…): T;`、`export declare const <名>: (…) => T;`、`export declare class <名> { constructor(…); public run(): void; public static refresh(): void; }`、`export interface <名> { … }`、`export type <名> = …;`；async 只靠 `Promise<T>`（`declare async` = TS1040）；`export` 使它成为模块而非全局脚本。
-- **见证（TS）**：`<名> satisfies typeof apiGen.<名>`（表达式语句，编译零输出、不报 unused）或 `export const X: typeof apiGen.X = class {…}`（类构造面）；`const _: T = x` 不可用（noUnusedLocals TS6133，`_` 前缀不豁免）；`typeof import('./x.i').x` 被 `consistent-type-imports` 禁 ⇒ 必须 `import type * as apiGen from './x.i'`。
-- **接线**：`#[path = "<入口主干>.i.rs"] pub mod api_gen;`（+ 按元素 kind 的 `pub use` / `pub(crate) use` 重导出）；已接线两份照抄现状（`core/archi` / `infra/archi`）；**不新增接线**（D25：25 份里 2 份）。
+- **见证（TS）**：`<名> satisfies typeof _api.<名>`（表达式语句，编译零输出、不报 unused）或 `export const X: typeof _api.X = class {…}`（类构造面）；`const _: T = x` 不可用（noUnusedLocals TS6133，`_` 前缀不豁免）；`typeof import('./x.i').x` 被 `consistent-type-imports` 禁 ⇒ 必须 `import type * as _api from './x.i'`。
+- **接线**：`#[path = "<入口主干>.i.rs"] pub mod _api;`（+ 按元素 kind 的 `pub use` / `pub(crate) use` 重导出）；已接线两份照抄现状（`core/archi` / `infra/archi`）；**不新增接线**（D25：25 份里 2 份）。
 - **协议签名只写一次**：协议文件 MUST NOT 写 `impl` 方法体（`impl Ops for ()` 空见证除外）；签名在 `trait Ops` 方法默认体里只写一次并单行转发 `super::` 同名实现；`impl` 块写在模块内任意手写文件。文件命名 `.i.rs` / `.i.ts` 即「协议 / 手写」分界。
 - **头注释块（R0，`archi_api_format` 维护）**：协议文件顶部是标记围栏块（`// >>> archi-protocol-header … // <<<`），承载实现侧须知（接线 / 见证写法 / lint 陷阱 / 跨元素纪律）；`MUST NOT` 手改块内文本（由 `archi_api_format` 幂等替换）。
 
@@ -574,7 +574,7 @@ Rust 取数器（`api/extract/rust.rs`）SHALL 让「重导出点改名」与「
 
 #### Scenario: TS declare 与 satisfies 过 strict
 
-- **WHEN** 按 D3 写 `ops.i.ts` 与实现文件（`import type * as apiGen from './ops.i';` + `<名> satisfies typeof apiGen.<名>;`），再写负向（返回类型不符 / `declare async function` / `const _: T = x`）
+- **WHEN** 按 D3 写 `ops.i.ts` 与实现文件（`import type * as _api from './ops.i';` + `<名> satisfies typeof _api.<名>;`），再写负向（返回类型不符 / `declare async function` / `const _: T = x`）
 - **THEN** 正向 tsc（strict + isolatedModules + noUnusedLocals）零错、`vp lint` 零错；负向依次报 TS1360 / TS1040 / TS6133
 
 #### Scenario: 头注释块由 format 维护
@@ -634,28 +634,28 @@ for element in model.elements:
 抽取面 SHALL 从「schema 声明集 vs 实现导出集」改为「**协议声明集 vs 实现导出集**」两份同构 `ApiSymbol`，且 `scan` 不再跳过 `.i.*`：
 
 - **`scan` 读 `.i.*`（D29）**：`scan/mod.rs` 不再因 `is_generated_file_name` 跳过协议文件——协议文件的 `use` / `import` 就是该元素**声明出来的对外依赖**（R1a 要求只指向别的元素的协议文件 ⇒ 落在元素间，正是手写 relation 的事实侧）。`is_generated_file_name` 仍是**命名判据单点**（orphan 扫描 / 收录集识别 / 写闸射程），只是不再当「跳过扫描」的开关。
-- **同源 resolver**：`scan::resolve` 的 Rust resolver SHALL 能解 `crate::state::api_gen::{X}`（`#[path] mod api_gen` → `state.i.rs`），与 `extract/rust.rs` 的 `#[path]` 定位用**同一条**「模块树 → 文件」映射。
-- **实现导出集**：抽取时**排除协议文件**（`.i.*` / `#[path] mod api_gen` 指向的文件）；否则协议里的 `trait Ops` / `impl Ops for ()` / 常量被当实现导出 ⇒ 协议自证 `apiUnfulfilled` / `apiUndeclared` 喂满。
+- **同源 resolver**：`scan::resolve` 的 Rust resolver SHALL 能解 `crate::state::_api::{X}`（`#[path] mod _api` → `state.i.rs`），与 `extract/rust.rs` 的 `#[path]` 定位用**同一条**「模块树 → 文件」映射。
+- **实现导出集**：抽取时**排除协议文件**（`.i.*` / `#[path] mod _api` 指向的文件）；否则协议里的 `trait Ops` / `impl Ops for ()` / 常量被当实现导出 ⇒ 协议自证 `apiUnfulfilled` / `apiUndeclared` 喂满。
 - **协议声明集（只读协议文件）**：
 
   | 语言 | 读什么 |
   |---|---|
   | Rust | `trait Ops` 的每个方法 = op（`async fn` / 返回 `impl Future<…>` 判 async）；`pub struct` / `enum` / `type` = type；`pub use …::X;` = reexport；`impl Ops for ()` / `impl <C>Protocol for <C>` = **见证**（不进导出集，供 S2） |
-  | TS | `export declare function` / `const` = op；`export declare class` = class；`export interface` / `type` = type；`export type { X } from './y.i'` = reexport；`satisfies typeof apiGen.x` = 见证（S2 / S3）；`import type * as apiGen from './x.i'` = 链接（S1） |
+  | TS | `export declare function` / `const` = op；`export declare class` = class；`export interface` / `type` = type；`export type { X } from './y.i'` = reexport；`satisfies typeof _api.x` = 见证（S2 / S3）；`import type * as _api from './x.i'` = 链接（S1） |
 
 - **同构产物**：两集合都产出 `ApiSymbol`（`kind` / `name` / `owner` / `face` / `file` / `line`）⇒ 判据继续用同一条 `check`（**零第二套比较器**）。
 - **`apiUndeclared` 只报非 Function**（沿用既有口径）：协议文件的 reexport（`pub use … as …`）在 Rust 侧是 Function 符号，不触发。
-- **存量读数**：今天 25 份 `.i.rs` 里只有 `use serde::…` / `use std::…` ⇒ 读它们不新增元素间边；跨元素边等新协议写出来（`use crate::…::api_gen::…`）。
+- **存量读数**：今天 25 份 `.i.rs` 里只有 `use serde::…` / `use std::…` ⇒ 读它们不新增元素间边；跨元素边等新协议写出来（`use crate::…::_api::…`）。
 - **旧 schema 抽取面退役**：`extract/rust.rs` 的 `pub type <F> = fn(…)` 形态与 `emit` 的「生成物投影」不再有输入；抽取器只读取数事实，不为渲染服务。`naming.rs` 的 `function_alias` / `pascal_case` / `x-function.owner` 随生成器退役。
 
 #### Scenario: 协议文件不进实现导出集
 
-- **WHEN** 某 Rust 元素入口写 `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;`，协议文件写 `trait Ops { fn f() -> String { super::f() } }`、`impl Ops for () {}`、`pub struct X;`
+- **WHEN** 某 Rust 元素入口写 `#[path = "lib.i.rs"] mod _api; pub use _api::*;`，协议文件写 `trait Ops { fn f() -> String { super::f() } }`、`impl Ops for () {}`、`pub struct X;`
 - **THEN** 实现导出集不含 `Ops` / `X` / `f`（协议文件被排除）；协议声明集含 op `f`、type `X` 与见证 `impl Ops for ()`；`apiUndeclared` 零命中（协议声明不算未声明导出）
 
 #### Scenario: scan 读 `.i.*` 且 resolver 同源
 
-- **WHEN** 两元素协议文件写 `use crate::state::api_gen::ChangeRunStatus;`（`#[path = "state.i.rs"] mod api_gen;` 在 `state.rs`）
+- **WHEN** 两元素协议文件写 `use crate::state::_api::ChangeRunStatus;`（`#[path = "state.i.rs"] mod _api;` 在 `state.rs`）
 - **THEN** `scan` 不跳过该文件，能解析到目标文件与名字（依赖事实落 `(from, to, ChangeRunStatus)`）；把 `state.rs` 的 `#[path]` 删掉 ⇒ 解析不出（不 panic、不新增错误变体），由 `protocolUndeclaredDep` / `apiRelationMismatch` 侧报
 
 #### Scenario: 存量 25 份 `.i.rs` 读入零新增边
@@ -674,9 +674,9 @@ for element in model.elements:
 
 | # | 软性继承 | 问什么 | Rust 面 | TS 面 | 为什么语言不查 |
 |---|---|---|---|---|---|
-| **S1** | **use / import** | 实现侧有没有把协议引进来的证据 | 入口有 `#[path = "…i.rs"] mod api_gen;`（接线）且实现文件 `use …::api_gen::…` | 实现文件 `import type * as apiGen from './x.i'` | 不引也不报错：自己写一份同形状类型照样编译 |
-| **S2** | **继承 trait / struct** | 有没有「认领」（见证） | 协议文件有 `impl Ops for ()`；class 有 `impl <C>Protocol for <C>` | 函数 `satisfies typeof apiGen.x` / `export const f: apiGen.F = …`；class `implements apiGen.X` | 见证是**可选的**：不写就没有比较对象，tsc 静默 |
-| **S3** | **继承 `<C>Constructor`** | 类的构造面有没有认领 | 无独立概念（`fn new` 在 trait 里 ⇒ 缺它由默认体调用点报 E0061） | `typeof apiGen.X`（`export const X: typeof apiGen.X = class {…}`） | 同上：类值侧认领可选 |
+| **S1** | **use / import** | 实现侧有没有把协议引进来的证据 | 入口有 `#[path = "…i.rs"] mod _api;`（接线）且实现文件 `use …::_api::…` | 实现文件 `import type * as _api from './x.i'` | 不引也不报错：自己写一份同形状类型照样编译 |
+| **S2** | **继承 trait / struct** | 有没有「认领」（见证） | 协议文件有 `impl Ops for ()`；class 有 `impl <C>Protocol for <C>` | 函数 `satisfies typeof _api.x` / `export const f: _api.F = …`；class `implements _api.X` | 见证是**可选的**：不写就没有比较对象，tsc 静默 |
+| **S3** | **继承 `<C>Constructor`** | 类的构造面有没有认领 | 无独立概念（`fn new` 在 trait 里 ⇒ 缺它由默认体调用点报 E0061） | `typeof _api.X`（`export const X: typeof _api.X = class {…}`） | 同上：类值侧认领可选 |
 
 - **形态**：词 `protocolUnlinked`；`category = protocol`；**severity = warn**（名字面仍由 `apiUnfulfilled` / `apiUndeclared` 判）；同词分指（`message` 点明缺哪一条链接——`use` / `import` · `impl-trait` · `constructor`——并点名期望落在哪个文件）。
 - **读数预期（D25）**：23 个未接线元素各出 1 条 S1 的 `protocolUnlinked`（warn）——真实债读数，不是缺陷。
@@ -686,7 +686,7 @@ for element in model.elements:
 
 #### Scenario: 三条链接各缺一条
 
-- **WHEN** 构造三个元素：① 协议与实现都全但入口无 `#[path] mod api_gen` 接线；② 协议有 `trait Ops` 而实现文件缺 `impl Ops for ()` 见证；③ TS 类协议有 `export declare class X` 而实现文件写 `export class X {}` 未写 `satisfies typeof apiGen.X`
+- **WHEN** 构造三个元素：① 协议与实现都全但入口无 `#[path] mod _api` 接线；② 协议有 `trait Ops` 而实现文件缺 `impl Ops for ()` 见证；③ TS 类协议有 `export declare class X` 而实现文件写 `export class X {}` 未写 `satisfies typeof _api.X`
 - **THEN** 三者各判一条 `protocolUnlinked`（warn），`message` 分别点名 S1（`use`/接线）· S2（`impl-trait`）· S3（`constructor`）与期望落点文件；任一补齐后该条消失
 
 #### Scenario: 名字面与软性继承分槽互不顶替
@@ -736,7 +736,7 @@ for element in model.elements:
 | `crates/core/archi/src/tree.rs`（新增，见 `desktop-archi-file-tree`） | 文件树投影 | 归属与剥离一律经 `OwnerIndex`；本能力只要求「生成物按并集判据归属，树侧零第二份实现」 |
 | `foundation::layout::archi_models_dir` / `archi_models_rel_dir`（消费者扩容，见 workspace-layout-resolution） | 契约资产目录派生 | 契约资产目录 == `archi_models_dir(root)`（同值、零新增函数——MUST NOT 新造 `archi_contract_dir` 一类别名）；函数体与返回值逐字不变 |
 | `foundation::layout::archi_graph_dir` / `archi_graph_rel_dir`（新增，见 workspace-layout-resolution） | 契约索引派生 | `archi_graph_dir(root) -> PathBuf` = `<archi_dir>/graph`；`archi_graph_rel_dir() -> String` = `<archi_rel_dir>/graph`；全从既有派生族派生，纯推导零 IO；`API_DIR_NAME` / `archi_api_dir` / `archi_api_rel_dir` 已删 |
-| `crates/infra/archi/src/lib.rs` + `src/lib.i.rs` | 入口编排与生成物（落点迁移样本） | 入口行 `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;`（值 = 入口同级文件名，零 `../`）；生成物在入口同级、内容逐字不变；旧 `crates/infra/archi.i.rs` 已删（否则 `api:check` 的 `orphaned` 非空） |
+| `crates/infra/archi/src/lib.rs` + `src/lib.i.rs` | 入口编排与生成物（落点迁移样本） | 入口行 `#[path = "lib.i.rs"] mod _api; pub use _api::*;`（值 = 入口同级文件名，零 `../`）；生成物在入口同级、内容逐字不变；旧 `crates/infra/archi.i.rs` 已删（否则 `api:check` 的 `orphaned` 非空） |
 | `crates/tools/archi-api-gen/src/main.rs`（新，见 desktop-crate-layout） | 唯一写盘面 | CLI 三子命令 `generate` / `--check` / `bootstrap`；`--check` 零写入、有差异即非零退出并列文件；目录创建经 layout 派生 |
 | `packages/desktop/package.json`（脚本面） | 生成与门禁驱动 | `api:export`（写盘）/ `api:check`（`--check` 零写入 + 工具内比对）；`check` 由三段扩为四段（`server:check && bindings:export && api:check && client:check`——第二段是 `bindings:export`，生成物零 diff 守卫已退役），`bindings:export` 与 `client:check` 两段原文不变，`server:check` 的 fmt 段为 `cargo fmt --all --check`（clippy 段逐字不变）；`version` 相对落地时 `HEAD` 现值 +1 patch（`tauri.conf.json` 经 `"version": "../package.json"` 跟随；`src-tauri/Cargo.toml` 的 crate 版本行 MUST NOT 随动） |
 | `packages/desktop/knip.json` | 生成物可见性边界 | `ignore` 增 `src/**/*.i.ts`；`ignoreExportsUsedInFile` / `ignoreDependencies` 零新增 |
@@ -976,7 +976,7 @@ for element in model.elements:
 | `crates/core/archi/src/api/emit/ts.rs` | `.i.ts` 渲染 | 改：`oneOf` / `anyOf` 的 `const` 分支产出标量字面量并与其余分支拼 union（`ts_string_literal` 转义）。删：`enum_block`。零新增：注释面与值声明面（逐值 / 类型级 JSDoc 归后续变更）；字段名不派生 |
 | `crates/core/archi/src/api/schema.rs` | 装载校验单点 | `verify_defs` 增三条封闭词表形态判据（条目顶层 `enum` / 裸 `const` / 不可 raw 的键名），落 ⑨、判序在既有五条 `$defs` 规则与 `x-class` 分支之后、降级词表之前；九道闸条数不变；`DEGRADED_KINDS` / `degraded_marks` / `build_index` / `verify_class_members` / `verify_class_key_positions` 逐字不变 |
 | `crates/core/archi/src/api/mod.rs` | 契约面装配与索引 | `render_all` 装配解析表并透传；`def_shape` 的 `enum` 类目改由「`oneOf` / `anyOf` 全 `const` 分支」触发（其余 union 仍 `variant`）；`categories_of` / `index_entries` / `bootstrap` / `enabled` / `load_contracts` / `api_ref` 逐字不变 |
-| `crates/core/archi/src/lib.rs` | 入口编排 | 增 `#[path = "lib.i.rs"] mod api_gen; pub use api_gen::*;`（spec「生成物落点与入口查找」既有规定、本变更补齐实现；与 `crates/infra/archi/src/lib.rs` 同款） |
+| `crates/core/archi/src/lib.rs` | 入口编排 | 增 `#[path = "lib.i.rs"] mod _api; pub use _api::*;`（spec「生成物落点与入口查找」既有规定、本变更补齐实现；与 `crates/infra/archi/src/lib.rs` 同款） |
 
 - **基线中被本变更改写的两条「逐字不变 / 零改动」断言**（不点名会让 spec 自称不变而实现已变）：① Module Contract 主表的「`api/emit/mod.rs` + `emit/{rust,ts}.rs` / 渲染面 / 逐字不变」——本变更改三处渲染面（`render_target` 增参、两渲染器的类型段与封闭枚举形态）；② 「模块增量：构造入口与静态方法」的「`api/mod.rs::def_shape` / `categories_of` / 零改动」——`def_shape` 的 `enum` 支改判触发点（`categories_of` 仍零改动）。其余各行（`check.rs` / `contract.rs` / `render.rs` / `diff.rs` / `DEGRADED_KINDS` / 判据词汇 / DTO / 命令串）逐字不变；`paths.rs` 的唯一增量是内部单点 `pub(crate) fn is_rust_keyword`（`RUST_KEYWORDS` 的唯一读取点，`emit::rust` 的字段名派生与 `is_module_segment` 共用，`is_module_segment` 的行为与返回值零变化），不计入公共 API。
 
@@ -1005,7 +1005,7 @@ for element in model.elements:
 
 | 项 | 变化 | 描述 |
 |---|---|---|
-| `.dev-team/architecture/models/Backend/Core/Archi.md` | 改（两处成因句） | 契约面段：见证链已接（入口 `#[path] mod api_gen`）；类型段：`$defs` 为空的成因改为「属性层此前无归属 + 迁移是独立一轮」；MUST NOT 列导出名 |
+| `.dev-team/architecture/models/Backend/Core/Archi.md` | 改（两处成因句） | 契约面段：见证链已接（入口 `#[path] mod _api`）；类型段：`$defs` 为空的成因改为「属性层此前无归属 + 迁移是独立一轮」；MUST NOT 列导出名 |
 | `.dev-team/architecture/models/Backend/Core/Foundation.md` | 改（一处成因句） | 不接生成物的原因改为「`owner` 方法的接收器在契约里不可表达 ⇒ 见证形态对 `is_set` 结构性失效」；「不为让生成物能编译而多开导出面」的立场逐字保留 |
 | `.dev-team/architecture/models/**/<叶段>.schema.json`、`graph/model/*.toml` | 零改动 | 接口面与拓扑逐字节不变（本变更不增删元素 / 关系 / op / 类型） |
 
@@ -1318,7 +1318,7 @@ for element in model.elements:
 | `crates/core/archi/src/api/check.rs` | 判据单点（12 值） | `ArchiApiFindingKind` 12 值（`apiRefMissing` / `apiConstructorDeclared` 删、`apiUnfulfilled` / `apiMissing` 改名占位、`protocolForeignDep` / `protocolUndeclaredDep` / `protocolUnlinked` 新增）；`category_of` 八组（`constructor` 删、`protocol` 增、`schema` → `api`）；`severity(kind, element_has_code)` 单点不变；pair 面增两闸；`api/check_test.rs` 语料随词表重录 |
 | `crates/core/archi/src/api/format.rs` | **新增**（纯读盘、零写盘） | `protocol_addresses(root) -> Result<Vec<ProtocolAddress>, ApiError>`（TOML 收录集单点，三处共用）；`format_source(source) -> Result<String, ApiError>`（规则管道，现在只 R0）；`RULES` 常量；两段头注释文本常量（`{fqn}` / `{entry}` / `{stem}` 槽位）；`artifact_check`（`unformatted` / `orphaned`） |
 | `crates/core/archi/src/api/naming.rs` | 命名规则单点 | 新 `verify_protocol(lang, source) -> Result<(), ApiError>`（语法 + 命名：trait 名 `Ops` / 有 `fn` 必有 `trait Ops`（`pub` 与否均可）/ `PascalCase`·`snake_case` / TS `public` / 文件内不重名）；`verify_protocol` 与写闸共用 |
-| `crates/core/archi/src/api/extract/{rust,ts}.rs` | 取数器（双集合） | 实现导出集**排除协议文件**；协议声明集只读协议（Rust trait `Ops` 方法 + `pub struct/enum/type` + `pub use`；TS `export declare` + `interface/type` + `satisfies` 见证 + `import type * as apiGen` 链接）；两集合同构 `ApiSymbol`；`#[path]` 定位与 scan 同源 |
+| `crates/core/archi/src/api/extract/{rust,ts}.rs` | 取数器（双集合） | 实现导出集**排除协议文件**；协议声明集只读协议（Rust trait `Ops` 方法 + `pub struct/enum/type` + `pub use`；TS `export declare` + `interface/type` + `satisfies` 见证 + `import type * as _api` 链接）；两集合同构 `ApiSymbol`；`#[path]` 定位与 scan 同源 |
 | `crates/core/archi/src/api/paths.rs` | 路径 / 地址派生单点 | `schema_path` / `schema_rel` / `schema_fqn` → `api_path` / `api_rel` / `api_fqn`；`generated_rel(entry, kind)` 升格协议默认地址；`api` 显式路径归一；`ts_import_specifier` 留用；`normalize_root` / `checked_root` 不动 |
 | `crates/core/archi/src/api/mod.rs` | 装配与出线投影 | `load_contracts` → 读协议声明集（不再读 schema）；`bootstrap` 删除；`render_all` / `workspace_render` / `artifact_check` → `format::artifact_check`；`ref_projection` 两字段（`contractPath` / `apiPath`，在盘才给串）；`interface_asset` 四数组来源换协议声明集（`categories` 删、`reexported_as` 换源或删）；`ApiStatus` 枚举退休 |
 | `crates/core/archi/src/parse/toml.rs` | `api` 字段三态 | `RawElement.api: Option<String>`（`#[serde(default)]`）：省略 = 派生 / `"none"` / 路径；三态形态判据同 `entry`（`invalidValue` 并列三态）；公开面不变（`ELEMENT_FIELD_NAMES` 七项同序） |
@@ -1327,10 +1327,10 @@ for element in model.elements:
 | `crates/core/archi/src/drift/config.rs` | 看护配置 | `checks` 封闭集 21 → 22 值（删 `apiConstructorDeclared` / `apiRefMissing`、增 3 协议值）；arity 校验随动 |
 | `crates/core/archi/src/drift/mod.rs` | 漂移装配 | `apiWithoutPath` 换锚（api 有地址 ∧ `path` 空）；`CheckError::Syntax` 的承接对象换协议文件语法错；`api_buckets_by_kind` / 对账名面随 12 值 |
 | `crates/core/archi/src/dto.rs` | 投影面 | `ArchiElement.api: Option<String>`（三态）；`ArchiApiRef { contractPath, apiPath }`；`ArchiInterfaceAsset` 四数组 + `abstract`（`categories` 删、`reexportedAs` 换源或删）；`DiagnosticKind::OutsidePath` |
-| `crates/core/archi/src/scan/**` | 扫描 / 归属 | `.i.*` 不再被跳过；协议地址索引（entry-keyed / api 显式）归属；`is_generated_file_name` 仍是命名判据单点；Rust resolver 能解 `crate::…::api_gen::X` |
+| `crates/core/archi/src/scan/**` | 扫描 / 归属 | `.i.*` 不再被跳过；协议地址索引（entry-keyed / api 显式）归属；`is_generated_file_name` 仍是命名判据单点；Rust resolver 能解 `crate::…::_api::X` |
 | `crates/infra/archi/src/api_artifacts.rs` | 写盘单点 | `write_artifacts` 输入换 `api::format` 产物；只增只改不删、越根复核、非原子；`orphaned` 不删 |
 | `crates/infra/archi/src/runner.rs` | 门禁执行体 | 报告落盘与 `passed` 派生不变；随判据词表 / `FixScope` / `CheckError::Syntax` 范围改口 |
 | `src-tauri/src/commands/archi/mod.rs` | 命令面 | 新增 `archi_api_format` / `archi_api_format_inner`（`check_root` → `api::format` → 写盘单点 → 映射）；`archi_api_generate` 退役；`archi_api_check` 出参 `{ meta, unformatted, orphaned }` |
 | `crates/infra/agent/src/sdk/tools.rs` + `mount.rs` | 写闸与工具描述 | 写闸射程换 `<主干>.i.rs` / `<主干>.i.ts`（文件名判据）；判据 = 语法 + `verify_protocol`；回执「协议已校验」；`archi_contract` 只剩 `format`、`archi_check` 的 `artifacts` 换面（见 `desktop-agent-execution` / `desktop-archi-agent`） |
-| `crates/infra/agent/src/archi-knowledge.md` + `archi_knowledge_test.rs` | 知识（协议写法） | 新增「协议写法」节（Rust `trait Ops` / 默认体转发 / 空 `impl Ops for ()` / `#[path] mod api_gen`；TS `export declare` / `Promise<T>` / `public` / `satisfies` / T1–T9 踩坑点）；体量锚按实测同批重冻；实现侧须知 MUST NOT 抄第二份（归 `api/format.rs` 头注释常量） |
+| `crates/infra/agent/src/archi-knowledge.md` + `archi_knowledge_test.rs` | 知识（协议写法） | 新增「协议写法」节（Rust `trait Ops` / 默认体转发 / 空 `impl Ops for ()` / `#[path] mod _api`；TS `export declare` / `Promise<T>` / `public` / `satisfies` / T1–T9 踩坑点）；体量锚按实测同批重冻；实现侧须知 MUST NOT 抄第二份（归 `api/format.rs` 头注释常量） |
 | 本能力 `## Purpose` | 口径随面 | Purpose 改写为「原生协议 + 对账」口径（`schema.json` 不再自称接口权威；「生成物」一词只余绑定产物） |

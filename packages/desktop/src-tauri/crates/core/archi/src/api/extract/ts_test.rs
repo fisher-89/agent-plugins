@@ -1776,12 +1776,12 @@ export class C { m(): Promise<number> { return null as any; } }
 
 /// 正向：`export declare function/const` = op、`export declare class` = class（`face = Both`）、
 /// `export interface/type` = type、`export type { X as A } from` = reexport +
-/// `import type … from './y.i'` 链接、`satisfies typeof apiGen.x` 见证；有体实现函数
+/// `import type … from './y.i'` 链接、`satisfies typeof _api.x` 见证；有体实现函数
 /// 不进声明集。
 #[test]
 fn extract_protocol只读declare声明面与见证() {
     let source = concat!(
-        "import type * as apiGen from './alpha.i';\n",
+        "import type * as _api from './alpha.i';\n",
         "import type { Other } from './other.i';\n",
         "export declare function load(id: string): Promise<string>;\n",
         "export declare const version: string;\n",
@@ -1794,8 +1794,8 @@ fn extract_protocol只读declare声明面与见证() {
         "export type Alias = string;\n",
         "export type { Thing as AliasThing } from './other.i';\n",
         "export function implemented(): string { return ''; }\n",
-        "load satisfies typeof apiGen.load;\n",
-        "export const Widget: typeof apiGen.Widget = class {};\n",
+        "load satisfies typeof _api.load;\n",
+        "export const Widget: typeof _api.Widget = class {};\n",
     );
     let set = extract_protocol("src/a.i.ts", source).expect("合法协议应 Ok");
     let names = set.names();
@@ -1809,10 +1809,10 @@ fn extract_protocol只读declare声明面与见证() {
         !names.contains(&"implemented".to_owned()),
         "有体实现函数不进协议声明集：{names:?}"
     );
-    assert!(set.witnessed, "`satisfies typeof apiGen.x` 记为见证（S2）");
+    assert!(set.witnessed, "`satisfies typeof _api.x` 记为见证（S2）");
     assert!(
         set.constructor_claimed,
-        "`export const X: typeof apiGen.X = class {{…}}` 记为构造面认领（S3）"
+        "`export const X: typeof _api.X = class {{…}}` 记为构造面认领（S3）"
     );
 
     let load = set
@@ -1870,7 +1870,7 @@ fn extract_protocol只读declare声明面与见证() {
         set.imports
             .iter()
             .any(|import| import.path == "./alpha.i" && import.protocol),
-        "`import type * as apiGen from './alpha.i'` 是协议链接（S1）：{:?}",
+        "`import type * as _api from './alpha.i'` 是协议链接（S1）：{:?}",
         set.imports
     );
     assert!(

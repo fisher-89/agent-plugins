@@ -1,8 +1,8 @@
-import type * as apiGen from "./mod.i";
+import type * as _api from "./mod.i";
 
-widget satisfies typeof apiGen.widget;
+widget satisfies typeof _api.widget;
 
-export const Widget: typeof apiGen.Widget = class {
+export const Widget: typeof _api.Widget = class {
   public id = "";
 };
 

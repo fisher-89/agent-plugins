@@ -1157,14 +1157,16 @@ fn 取数只读零写盘且零子进程() {
 #[test]
 fn 归属与枚举判据单源() {
     let raw = include_str!("tree.rs");
-    // 协议接线行（`#[path = "tree.i.rs"] pub mod api_gen;`）由拆分引入，不属于本面判据面——
+    // 协议接线行（`#[path = "tree.i.rs"] pub mod _api;`）由拆分引入，不属于本面判据面——
     // 扫描前剔除，禁用字面量仍逐字生效。
     let source: String = raw
         .lines()
-        .filter(|line| !line.contains("api_gen") && !line.contains("#[path"))
+        .filter(|line| !line.contains("_api") && !line.contains("#[path"))
         .collect::<Vec<_>>()
-        .join("
-");
+        .join(
+            "
+",
+        );
     for forbidden in [
         "starts_with",
         "replace(",

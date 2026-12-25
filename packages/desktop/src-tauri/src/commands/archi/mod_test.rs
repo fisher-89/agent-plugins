@@ -1385,7 +1385,7 @@ fn archi_module_root异常文案零契约词汇() {
 }
 
 /// 正向（AC-1 / AC-10 试点复测）：`archi_module` 出参 `api.apiPath` 有值（协议在盘），
-/// 且同一元素在 `archi_drift` 上协议判据零命中——接线（`#[path] mod api_gen;`）+ 见证
+/// 且同一元素在 `archi_drift` 上协议判据零命中——接线（`#[path] mod _api;`）+ 见证
 /// （`impl Ops for ()`）+ 声明齐备（op 与类型都在协议里、实现导出齐备）。
 #[test]
 fn archi_module试点declared且同输入判据零命中() {
@@ -1405,7 +1405,7 @@ fn archi_module试点declared且同输入判据零命中() {
     // 入口接线 + 实现导出（`pub fn file_stem`）；协议在入口同级
     temp.write(
         "crates/core/archi/src/lib.rs",
-        "#[path = \"lib.i.rs\"]\nmod api_gen;\npub use api_gen::*;\n\npub fn file_stem(timestamp: &str) -> String {\n    timestamp.to_owned()\n}\n",
+        "#[path = \"lib.i.rs\"]\nmod _api;\npub use _api::*;\n\npub fn file_stem(timestamp: &str) -> String {\n    timestamp.to_owned()\n}\n",
     );
     temp.write(
         "crates/core/archi/src/lib.i.rs",

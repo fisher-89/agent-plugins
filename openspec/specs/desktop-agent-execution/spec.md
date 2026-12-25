@@ -1756,7 +1756,7 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 
 #### Scenario: 写闸不越权判跨文件
 
-- **WHEN** 以 `write` 落一份 `use crate::other::api_gen::Missing;` 的协议（目标不在盘 / relation 未列）
+- **WHEN** 以 `write` 落一份 `use crate::other::_api::Missing;` 的协议（目标不在盘 / relation 未列）
 - **THEN** 写闸放行（跨文件事实不属文件级自洽）；该问题由后续 `archi_check` 以 `protocolUndeclaredDep` / `protocolForeignDep` / `protocolUnlinked` 报出——MUST NOT 在写闸里产出第二份跨文件判据
 
 #### Scenario: 不按 TOML 收录集判

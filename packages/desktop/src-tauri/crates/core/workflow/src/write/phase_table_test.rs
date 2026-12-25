@@ -5690,7 +5690,7 @@ fn 步注释换协议格式整理口径() {
 
 /// 正向（AC-1 / AC-9 · `phase_table_test.rs 语料随动()` 在场）：两份协议起草 prompt 的三条
 /// 原生协议约定逐名在场（`Ops` / `impl Ops for ()` / `#[path]` / `export declare` /
-/// `satisfies typeof apiGen`）；工具矩阵与步序断言不变。
+/// `satisfies typeof _api`）；工具矩阵与步序断言不变。
 #[test]
 fn 协议约定逐名在场且矩阵步序不变() {
     for name in ["dev-design-planner", "code-analyze-planner"] {
@@ -5698,9 +5698,9 @@ fn 协议约定逐名在场且矩阵步序不变() {
         for needle in [
             "trait Ops",
             "impl Ops for ()",
-            "#[path = \"<入口主干>.i.rs\"] pub mod api_gen;",
+            "#[path = \"<入口主干>.i.rs\"] pub mod _api;",
             "export declare function",
-            "satisfies typeof apiGen.<名>;",
+            "satisfies typeof _api.<名>;",
         ] {
             assert!(
                 text.contains(needle),

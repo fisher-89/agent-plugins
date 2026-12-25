@@ -6,9 +6,9 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。协议文件（`<入口主�
 ## 协议写法（语言原生，手写、签名只写一次）
 - **Rust**：`trait Ops { … }` 是 op 的唯一声明面（非 `pub`；头部加 `#[allow(dead_code, async_fn_in_trait)]`）；签名写一次——方法默认体里转发 `super::` 同名实现（单行，参数/返回不符由编译器报）；async 直接写 `async fn`；`pub struct` / `enum` / `type` 是 type；`pub use …::X;` 是 reexport。公共面判据：`trait Ops` 的方法 = op、`pub struct` / `enum` / `type` = type、非 `pub` = 内部。
 - **TS**：`export declare function` / `export declare const` 是 op、`export declare class` 是 class、`export interface` / `export type` 是 type；**反向只认 `export declare`**，有体实现不进协议；async 写 `Promise<T>`。
-- **见证**：Rust 写空 `impl Ops for ()`（即 `impl Ops for () {}`，仅作 S2 标记；签名在 trait 默认体里）；TS 写 `<名> satisfies typeof apiGen.<名>;`。
+- **见证**：Rust 写空 `impl Ops for ()`（即 `impl Ops for () {}`，仅作 S2 标记；签名在 trait 默认体里）；TS 写 `<名> satisfies typeof _api.<名>;`。
 - **踩坑 T1–T9**：T1 `typeof import()` 被禁（须命名空间类型导入）· T2 见证不用 const 绑定形式（未用告警）· T3 见证用 `satisfies` 表达式语句 · T4 `declare async` 非法（写 `Promise<T>`）· T5 协议 class 成员显式 `public`、constructor 不写 `public` · T6 未用的类型导入另计告警 · T7 类型循环合法 · T8 `declare` 写在 `.ts` 合法、含 `export` 即模块 · T9 `satisfies` 对 class 验构造 + 静态侧。
-- **实现侧须知**：Rust 走 `#[path] mod api_gen`、TS 走命名空间类型导入；接线 / 见证 / 跨元素纪律见协议文件头注释，`archi_contract(action = "format")` 刷。
+- **实现侧须知**：Rust 走 `#[path] mod _api`、TS 走命名空间类型导入；接线 / 见证 / 跨元素纪律见协议文件头注释，`archi_contract(action = "format")` 刷。
 - **命名**：协议里的名字就是源码标识符，逐字相等，不做大小写折叠或驼峰归一；Rust 类型 `PascalCase`、方法 `snake_case`、trait 名恒 `Ops`；文件内不得重名。
 - **格式**：头注释块由 `archi_contract(action = "format")` 幂等刷，块内文本 MUST NOT 手改；缺盘不造、孤儿不动。
 

@@ -771,7 +771,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 
 `source = "archi"` 会话与 **change 臂的三写权相位**（proposal / dev-design / code-analyze 的 executor）SHALL 注入同一段架构会话知识到 `SessionInjections.preamble`，内容 SHALL 覆盖以下**七段**（**协议换面**：三资产分工的资产②从 schema.json 换成原生协议文件；`x-` 面五项枚举退役）：
 
-- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；**协议文件**（`<入口主干>.i.rs` / `.i.ts`，**手写真相**，地址由 TOML `api` 三态给出：省略 = 由 `entry` 派生 / `"none"` = 尚未定义 / 路径 = 显式地址）答「跨过这条边时接触面长什么样」；`<叶段>.md`（`<archi_models_dir>/<分层目录…>/`）答「跨 api 的模块知识」（理由）。**协议写法是语言原生**：Rust `trait Ops`（非 `pub`、`#[allow(dead_code, async_fn_in_trait)]`；签名只写一次——方法默认体单行转发 `super::` 同名实现，async 直接写 `async fn`）+ 空 `impl Ops for () {}` 见证 + `#[path = "<入口主干>.i.rs"] pub mod api_gen;`；TS `export declare function/const/class`（成员 `public`、constructor 不写 `public`）+ `Promise<T>`（不可 `declare async`）+ `satisfies typeof apiGen.<名>` 见证 + `import type * as apiGen`。**红线**：协议 `use`/`import` 只指向别的元素的协议文件（+ std / 外部类型库）；名字必须在 relation `apis ∪ types`；协议 MUST NOT `use` 实现文件（见证的 `super::…` 是路径引用）。**`<叶段>.schema.json` 已退役**（`x-function` / `x-class` / `$ref` / `$defs` 等 schema 词汇零命中）；文档以跨 api 视角写业务功能与注意事项、不按单个接口叙事；**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、不写协议语法、协议不写理由（模块级）、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读。
+- **三资产分工（C）**：模型 TOML 答「谁在谁的里面、谁依赖谁」（拓扑）；**协议文件**（`<入口主干>.i.rs` / `.i.ts`，**手写真相**，地址由 TOML `api` 三态给出：省略 = 由 `entry` 派生 / `"none"` = 尚未定义 / 路径 = 显式地址）答「跨过这条边时接触面长什么样」；`<叶段>.md`（`<archi_models_dir>/<分层目录…>/`）答「跨 api 的模块知识」（理由）。**协议写法是语言原生**：Rust `trait Ops`（非 `pub`、`#[allow(dead_code, async_fn_in_trait)]`；签名只写一次——方法默认体单行转发 `super::` 同名实现，async 直接写 `async fn`）+ 空 `impl Ops for () {}` 见证 + `#[path = "<入口主干>.i.rs"] pub mod _api;`；TS `export declare function/const/class`（成员 `public`、constructor 不写 `public`）+ `Promise<T>`（不可 `declare async`）+ `satisfies typeof _api.<名>` 见证 + `import type * as _api`。**红线**：协议 `use`/`import` 只指向别的元素的协议文件（+ std / 外部类型库）；名字必须在 relation `apis ∪ types`；协议 MUST NOT `use` 实现文件（见证的 `super::…` 是路径引用）。**`<叶段>.schema.json` 已退役**（`x-function` / `x-class` / `$ref` / `$defs` 等 schema 词汇零命中）；文档以跨 api 视角写业务功能与注意事项、不按单个接口叙事；**过度设计 = 回答自己不该回答的那个问题**：文档不列接口、不写协议语法、协议不写理由（模块级）、TOML 不造空元素。**文档是产品面**——架构页「文档」段直接渲染给用户读。
 - **模块文档要点（C）**：五类内容（定位与功能 / 环境背景 / 模块内共识 / 关键状态、枚举与配置 / 特殊场景：条件 → 反应）；段名与段数自定、有则写无则省，不为凑类造内容。单个 api 的语义与约束写进协议的文档注释（Rust `///` / 参数用行内 `//`）；文档写业务功能与注意事项、跨 api 语义 / 默认值 / 迁移条件，不写协议语法（`trait Ops` / `export declare` 写法 / 写闸 / 头注释块 / 对账）。
 - **拓扑 / 登记两层**：逐字沿用（拓扑 = 人的决策；登记簿 = 代码与磁盘事实：`path` / `entry` / 关系名 `apis` / `types`，**`api` 三态是登记字段**；关系方向 = `from` 依赖 `to`；判据一句话：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记簿；不能 ⇒ 拓扑；元素身份是 FQN、目录只是布局；`summary` 一句话定位、`desc` 关系原因）。
 - **设计顺序（C）**：跨相位先拓扑（边界与依赖）→ 再接触面（协议声明）→ 最后理由（模块文档）；三者 MUST NOT 倒置。
@@ -784,7 +784,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 - `kind` 的值域 SHALL 由工具面承载（参数 `description`）；`api` 三态语义以散文句进骨架（省略 / `"none"` / 路径），骨架 MUST NOT 写值域行；键形与字段形态 MUST NOT 进骨架；结构诊断全量词表 MUST NOT 进知识文本。**文件序不进骨架**。
 - `entry` / `doc` / `apis` MUST NOT 进任何值域词表（开放集）；`entry` 的 `"none"` 字面量与「repo 相对 + 源扩展名」要求属工具面纪律句。
 - **`path` / `entry` 的语义句 MUST 在骨架内**（逐字沿用）；`api` 三态语义句 MUST 在骨架内。
-- **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项枚举**已退役**（不再逐名列出）；协议的三条约定的名字（`Ops` / `impl Ops for ()` / `#[path] mod api_gen`）是**协议词汇**，SHALL 在骨架内逐名列出；判据档位与检查点知识 MUST NOT 进骨架。
+- **协议词汇的枚举 MUST 逐名进骨架，判据面的事实 MUST NOT 进骨架**：`x-` 面五项枚举**已退役**（不再逐名列出）；协议的三条约定的名字（`Ops` / `impl Ops for ()` / `#[path] mod _api`）是**协议词汇**，SHALL 在骨架内逐名列出；判据档位与检查点知识 MUST NOT 进骨架。
 - **体量锚（本变更重测）**：骨架与全文的字节门限 SHALL 按改写后的**重测值**同批冻结（测量口径沿用 `lf_bytes(trim_end)`）；两处精确 `assert_eq!` 与三处门限文案同批更新。**本变更净变来源**：删 schema / `x-` 面五项 / reexport 形态语法教学，增协议写法（`trait Ops` / `export declare` / 见证 / 接线 / 红线三句）⇒ 体量按新实测同批重冻；超限 SHALL 压缩同段冗余表述，MUST NOT 删除三资产分工 / 模块文档要点 / 拓扑登记 / 设计顺序 / 手改出口 / 留给判断任一。
 - **尽力增强、不炸 run**、**单条 System**：逐字沿用。
 
@@ -796,7 +796,7 @@ archi 专用工具的**下发面** SHALL 由 `agent-runtime` 组合根以**工�
 #### Scenario: schema 词汇零残留且协议约定逐名在场
 
 - **WHEN** 对骨架做机械检查
-- **THEN** `x-function` / `x-class` / `x-common` / `x-constructor` / `x-static` / `$ref` / `$defs` / `.schema.json` / `bootstrap` / `generate` 全零命中；`Ops` / `impl Ops for ()` / `#[path]` / `export declare` / `satisfies typeof apiGen` 逐名在场；零示例 TOML 围栏、零 `[element.` 前缀、零字段值域行、零结构诊断词
+- **THEN** `x-function` / `x-class` / `x-common` / `x-constructor` / `x-static` / `$ref` / `$defs` / `.schema.json` / `bootstrap` / `generate` 全零命中；`Ops` / `impl Ops for ()` / `#[path]` / `export declare` / `satisfies typeof _api` 逐名在场；零示例 TOML 围栏、零 `[element.` 前缀、零字段值域行、零结构诊断词
 
 #### Scenario: 三条不可越界逐条在场（协议版）
 

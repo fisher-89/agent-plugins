@@ -1,7 +1,7 @@
 #[path = "mod.i.rs"]
-mod api_gen;
+mod _api;
 
-pub use api_gen::*;
+pub use _api::*;
 
 pub fn new(_kind: &str) -> Widget {
     Widget
