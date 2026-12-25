@@ -367,7 +367,7 @@
 | `.dev-team/architecture/models/Backend/Core/Foundation.md` | **已落盘**（本相位）：目录名清单去 `graph` / `model`；「架构域的五层目录」措辞随动 | 同上 |
 | `.dev-team/architecture/models/Backend/Infra/AgentRuntime.md` | **已落盘**（本相位）：共识补写面寻址 / 删除 / 单锁面一句 | 同上 |
 | `packages/desktop/src/lib/ipc.test.ts` | 测试面（归 test-design）：`ArchiDiagnosticKind` 长度锚 `toHaveLength(11)` → 14（AC-10 / Q-2）——只登记位置与随动面，本清单不写用例 | 归属元素 `Desktop`（`archi_resolve`：via path、matched `packages/desktop/src`），`Desktop` 不在 `### 涉及模块` 九组内；测试文件（扫描排除 `**/*.test.ts`） |
-| `packages/desktop/package.json` | 实现相位：`version` patch +1（版本纪律） | `archi_resolve` 归属 = `null`（不在任何元素 `path` 覆盖内） |
+| `packages/desktop/package.json` | 实现相位：`version` patch +1 → `"0.8.22"`（`"0.8.20"` 起；`"0.8.21"` 被 master 的 app 版本段特性占用后顺延一档） | `archi_resolve` 归属 = `null`（不在任何元素 `path` 覆盖内） |
 
 ### 禁止修改文件
 

@@ -118,6 +118,6 @@
 
 ## 13 · 版本与收口（版本纪律）
 
-- [x] `packages/desktop/package.json` `version` patch +1（`src-tauri/tauri.conf.json` 经 `"version": "../package.json"` 跟随、`src-tauri/Cargo.toml` 的 crate 版本行**不随动**）
+- [x] `packages/desktop/package.json` `version` patch +1：`"0.8.20"` → `"0.8.22"`（先 +1 到 `"0.8.21"`；合入 master 后该号已被 app 版本段特性占用，再顺延一档）（`src-tauri/tauri.conf.json` 经 `"version": "../package.json"` 跟随、`src-tauri/Cargo.toml` 的 crate 版本行**不随动**）
 - [x] 逐条复核 AC-1…AC-11（`design.md`「验收标准落点」表）与 `design.md` 变更清单的「已落盘 / 实现相位」行；清理文档里陈旧口径（如 `api/mod.rs` 模块头注释的 `graph/model`）
 - [ ] 收口自查：`archi_check`（除存量豁免/债务外无新错）、`archi_detail` 对涉改元素三资产（跑测试 / `pnpm check` 归 test-design 与实现自查，不入本清单）
