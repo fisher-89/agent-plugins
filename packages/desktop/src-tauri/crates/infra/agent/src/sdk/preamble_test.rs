@@ -209,44 +209,94 @@ fn agent_md非utf8字节返回none不报错() {
 // freeze：快照正文合成单点（段序 / 空段语义 / 零二次截断）
 // ---------------------------------------------------------------------------
 
-use crate::sdk::preamble::freeze;
+use crate::sdk::preamble::{freeze, version_segment};
 
 const KNOWN_AGENT_MD: &str = "<agent_md path=\"/ws/AGENT.md\">\n约定\n</agent_md>";
+const KNOWN_VERSION: &str = "0.8.21";
+
+/// 运行版本段的期望形态（与 `version_segment` 逐字同源，用例自证其包装与语义）。
+fn version_block(root: &str) -> String {
+    version_segment(root).expect("非空版本必有段")
+}
 
 #[test]
-fn freeze双段在场时按知识_agent_md序以单空行连接() {
-    let body = freeze(Some("知识正文"), Some(KNOWN_AGENT_MD));
-    assert_eq!(
-        body,
-        format!("知识正文\n\n{KNOWN_AGENT_MD}"),
-        "段序 = 知识 → AGENT.md 段，段间恰一个空行"
-    );
-    assert_eq!(body.matches("\n\n").count(), 1, "段间分隔恰一处");
+fn version_segment形态与语义三点() {
+    let segment = version_block(KNOWN_VERSION);
+    assert!(segment.starts_with("<desktop_version version=\"0.8.21\">"));
+    assert!(segment.ends_with("</desktop_version>"));
     assert!(
-        body.find("知识正文").unwrap() < body.find(KNOWN_AGENT_MD).unwrap(),
-        "知识段在首位"
+        segment.contains("当前运行的桌面端版本为 0.8.21"),
+        "含版本号"
+    );
+    assert!(
+        segment.contains("尚未随该版本发布"),
+        "提示源码/提交可能超前"
+    );
+    assert!(!segment.contains("<>"), "无占位符残留");
+}
+
+#[test]
+fn version_segment空白版本号为none() {
+    for raw in ["", "   ", "\n\t"] {
+        assert_eq!(version_segment(raw), None, "空白版本号 {raw:?} → 无段");
+    }
+}
+
+#[test]
+fn version_segment两端空白裁剪() {
+    assert_eq!(
+        version_segment("  0.8.21 \n"),
+        version_segment("0.8.21"),
+        "版本号 trim 后同段"
+    );
+    assert!(
+        version_block("  0.8.21 ").contains("version=\"0.8.21\""),
+        " trimming 后入标签"
     );
 }
 
 #[test]
-fn freeze单侧在场两形态() {
-    let only_agent_md = freeze(None, Some(KNOWN_AGENT_MD));
+fn freeze三段在场时按知识_agent_md_版本段序以单空行连接() {
+    let body = freeze(Some("知识正文"), Some(KNOWN_AGENT_MD), KNOWN_VERSION);
+    let version = version_block(KNOWN_VERSION);
+    assert_eq!(
+        body,
+        format!("知识正文\n\n{KNOWN_AGENT_MD}\n\n{version}"),
+        "段序 = 知识 → AGENT.md 段 → 运行版本段，段间恰一个空行"
+    );
+    assert_eq!(body.matches("\n\n").count(), 2, "段间分隔恰两处");
+    assert!(
+        body.find("知识正文").unwrap() < body.find(KNOWN_AGENT_MD).unwrap()
+            && body.find(KNOWN_AGENT_MD).unwrap() < body.find(&version).unwrap(),
+        "次序 = 知识 → AGENT.md → 版本段"
+    );
+}
+
+#[test]
+fn freeze单侧在场三形态() {
+    let version = version_block(KNOWN_VERSION);
+
+    let only_agent_md = freeze(None, Some(KNOWN_AGENT_MD), "");
     assert_eq!(only_agent_md, KNOWN_AGENT_MD, "仅 AGENT.md 段：无空前导");
     assert!(!only_agent_md.starts_with('\n'), "首位无空行");
 
-    let only_knowledge = freeze(Some("知识正文"), None);
+    let only_knowledge = freeze(Some("知识正文"), None, "");
     assert_eq!(only_knowledge, "知识正文", "仅知识段");
+
+    let only_version = freeze(None, None, KNOWN_VERSION);
+    assert_eq!(only_version, version, "仅运行版本段：版本段可单独成文");
 }
 
 #[test]
-fn freeze全空四形态均返回空串() {
-    for (label, knowledge, agent_md) in [
-        ("双 None", None, None),
-        ("知识空串", Some(""), None),
-        ("AGENT.md 空串", None, Some("")),
-        ("双空串", Some(""), Some("")),
+fn freeze全空全形态均返回空串() {
+    for (label, knowledge, agent_md, version) in [
+        ("三 None", None, None, ""),
+        ("知识空串", Some(""), None, ""),
+        ("AGENT.md 空串", None, Some(""), ""),
+        ("版本空白", None, None, "  "),
+        ("全空串", Some(""), Some(""), ""),
     ] {
-        let body = freeze(knowledge, agent_md);
+        let body = freeze(knowledge, agent_md, version);
         assert_eq!(body, String::new(), "形态「{label}」→ 空串");
     }
 }
@@ -257,7 +307,7 @@ fn freeze不trim_段内首尾空白逐字保留() {
     // 段间只多出连接用的 `\n\n` ⇒ 段界处连续 4 个换行（上段尾 1 + 连接 2 + 下段首 1）
     let knowledge = "\n  A  \n";
     let agent_md = "\n<agent_md/>\n";
-    let body = freeze(Some(knowledge), Some(agent_md));
+    let body = freeze(Some(knowledge), Some(agent_md), "");
 
     assert_eq!(
         body,
@@ -279,7 +329,7 @@ fn freeze不trim_段内首尾空白逐字保留() {
 fn freeze不二次截断_超长agent_md段长度逐字节守恒() {
     let long = "长".repeat(20000);
     let knowledge = "知识";
-    let body = freeze(Some(knowledge), Some(&long));
+    let body = freeze(Some(knowledge), Some(&long), "");
     let expected = knowledge.len() + 2 + long.len();
     assert_eq!(body.len(), expected, "拼接长度逐字节守恒（无二次截断）");
     assert!(
@@ -291,7 +341,7 @@ fn freeze不二次截断_超长agent_md段长度逐字节守恒() {
 #[test]
 fn freeze知识段不截断_超32kb知识原样在首位() {
     let knowledge = "知".repeat(20000);
-    let body = freeze(Some(&knowledge), None);
+    let body = freeze(Some(&knowledge), None, "");
     assert!(
         body.starts_with(&knowledge),
         "知识段 > 32KB 原样在首位（截断只作用于 AGENT.md 段）"
@@ -301,21 +351,30 @@ fn freeze知识段不截断_超32kb知识原样在首位() {
 
 #[test]
 fn freeze纯函数性_同入参两次相等且任一入参变化即结果变化() {
-    let first = freeze(Some("知识"), Some(KNOWN_AGENT_MD));
-    let second = freeze(Some("知识"), Some(KNOWN_AGENT_MD));
+    let first = freeze(Some("知识"), Some(KNOWN_AGENT_MD), KNOWN_VERSION);
+    let second = freeze(Some("知识"), Some(KNOWN_AGENT_MD), KNOWN_VERSION);
     assert_eq!(first, second, "同入参两次调用逐字相等（无内部缓存）");
 
     assert_ne!(
-        freeze(Some("知识二"), Some(KNOWN_AGENT_MD)),
+        freeze(Some("知识二"), Some(KNOWN_AGENT_MD), KNOWN_VERSION),
         first,
         "知识变即结果变"
     );
     assert_ne!(
-        freeze(Some("知识"), Some("<agent_md/>")),
+        freeze(Some("知识"), Some("<agent_md/>"), KNOWN_VERSION),
         first,
         "AGENT.md 段变即结果变"
     );
-    assert_ne!(freeze(Some("知识"), None), first, "段缺席即结果变");
+    assert_ne!(
+        freeze(Some("知识"), None, KNOWN_VERSION),
+        first,
+        "段缺席即结果变"
+    );
+    assert_ne!(
+        freeze(Some("知识"), Some(KNOWN_AGENT_MD), "9.9.9"),
+        first,
+        "运行版本变即结果变"
+    );
 }
 
 // ---------------------------------------------------------------------------

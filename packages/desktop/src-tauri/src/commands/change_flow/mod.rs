@@ -198,6 +198,9 @@ pub(crate) async fn change_flow_start_with<R: tauri::Runtime>(
     });
     let sink: Arc<dyn RunEventSink> = Arc::clone(&sink_impl) as Arc<dyn RunEventSink>;
     let ask_port: Arc<dyn AskPort> = sink_impl;
+    // 当前运行版本（`tauri.conf.json` 经 `../package.json` 跟随，即真实运行版本）：
+    // 随快照正文的运行版本段进会话系统提示词
+    let app_version = app.package_info().version.to_string();
     let composed: ComposedTurn = compose_turn(
         stores.inner(),
         Arc::clone(&registry),
@@ -212,6 +215,7 @@ pub(crate) async fn change_flow_start_with<R: tauri::Runtime>(
         Some(Arc::clone(&ask_port)),
         // 协议写盘端口：写盘单点的唯一实现，本处是 change 流程相位会话的注入点
         Some(Arc::new(ArchiArtifactWriter) as Arc<dyn archi::ArtifactWriter>),
+        &app_version,
     )?;
     // 排队 prompt 表（进程级单表，与 agent_queue_prompt 命令共用）：worker 软停止
     // 收口后从这里取队首续跑，walker 只看到最终一轮结果

@@ -417,6 +417,9 @@ pub struct ComposedTurn {
     models: Option<(String, String)>,
     /// 解析目标实例 id（快照 `agent_instance_id` 装配载荷）
     agent_instance_id: i64,
+    /// 当前运行桌面端版本（快照正文运行版本段的唯一来源；组合根透传，落库后
+    /// 随快照逐字复用）
+    app_version: String,
 }
 
 /// 运行发起解析 + 装配（解析单点）：`registry` 为壳层托管的停止注册表（内核
@@ -434,6 +437,8 @@ pub struct ComposedTurn {
 /// 实现方是壳层 sink，内核侧不需要它）。`artifact_writer` 是协议写盘端口（仅门面）：
 /// 唯一实现由组合根给出、经门面 → runner → per-turn 上下文透传，`agent-runtime` 仍不依赖
 /// `archi-runtime`（写盘单点对 agent 面不可达，只持 `core/archi` 的端口类型）。
+/// `app_version` 是当前运行桌面端版本（壳层从 `app.package_info().version` 拍取
+/// 原样传入；只进快照正文的运行版本段，不进注入面、不进引擎连接配置）。
 #[allow(clippy::too_many_arguments)]
 pub fn compose_turn(
     stores: &WorkspaceStores,
@@ -446,6 +451,7 @@ pub fn compose_turn(
     workspace_root: &Path,
     ask_port: Option<Arc<dyn orchestration::port::AskPort>>,
     artifact_writer: Option<Arc<dyn archi::ArtifactWriter>>,
+    app_version: &str,
 ) -> Result<ComposedTurn, String> {
     // 解析语义自命令层原样平移（缺省读当前 workspace 默认 / 显式 / sdk
     // provider 组装 / high 档 / 无默认 Err 引导管理页）
@@ -507,6 +513,7 @@ pub fn compose_turn(
         store_kind,
         models,
         agent_instance_id: resolved.agent_instance_id,
+        app_version: app_version.trim().to_owned(),
     })
 }
 
@@ -545,7 +552,7 @@ impl ComposedTurn {
         let mut injections = assemble_injections(&provenance)?;
         let (prior_handle, stamp) = match &session {
             SessionRef::New => {
-                let body = freeze_preamble(&injections, &ctx);
+                let body = freeze_preamble(&injections, &ctx, &self.app_version);
                 injections.preamble = injectable(body.clone());
                 (None, Some(body))
             }
@@ -569,7 +576,7 @@ impl ComposedTurn {
                         .store()
                         .restamp_session_config(id, &snapshot)
                         .map_err(|e| e.to_string())?;
-                    let body = freeze_preamble(&injections, &ctx);
+                    let body = freeze_preamble(&injections, &ctx, &self.app_version);
                     injections.preamble = injectable(body.clone());
                     (None, Some(body))
                 } else {
@@ -590,7 +597,7 @@ impl ComposedTurn {
                         }
                         None => {
                             // 存量补拍：本变更前创建的会话首次续轮现算一次并冻结
-                            let body = freeze_preamble(&injections, &ctx);
+                            let body = freeze_preamble(&injections, &ctx, &self.app_version);
                             injections.preamble = injectable(body.clone());
                             (prior_handle, Some(body))
                         }
@@ -634,10 +641,18 @@ impl ComposedTurn {
 /// 会话系统提示词快照现算（首轮与存量补拍共用）：读取根 = 会话执行根
 /// `SessionCtx.workspace_root`（worktree 即分支版），每次会话读取一次；知识段
 /// 取自注入面已产出的 `preamble` 位（provenance 判定单源在
-/// [`assemble_injections`]）。
-fn freeze_preamble(injections: &agent::SessionInjections, ctx: &agent::SessionCtx) -> String {
+/// [`assemble_injections`]）；运行版本段取组合根持有的 `app_version`。
+fn freeze_preamble(
+    injections: &agent::SessionInjections,
+    ctx: &agent::SessionCtx,
+    app_version: &str,
+) -> String {
     let agent_md = crate::sdk::preamble::load(&ctx.workspace_root);
-    crate::sdk::preamble::freeze(injections.preamble.as_deref(), agent_md.as_deref())
+    crate::sdk::preamble::freeze(
+        injections.preamble.as_deref(),
+        agent_md.as_deref(),
+        app_version,
+    )
 }
 
 /// 空快照正文 → `None`：无正文可注入即零 System 消息。
@@ -756,6 +771,7 @@ pub(crate) fn composed_with_runner(
         store_kind: AgentEngineKind::Sdk,
         models: Some(("m-high".to_owned(), "m-low".to_owned())),
         agent_instance_id: 0,
+        app_version: "0.0.0-test".to_owned(),
     }
 }
 

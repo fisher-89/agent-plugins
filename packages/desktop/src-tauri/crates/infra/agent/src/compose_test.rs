@@ -18,6 +18,9 @@ use store::{
     AgentProviderRecord, SessionConfigSnapshot, SessionRecord, WorkspaceStores, CLI_TENANT_RETIRED,
 };
 
+/// 组合根用例的运行版本入参（形态无关断言用；版本段语义由专门用例覆盖）。
+const TEST_APP_VERSION: &str = "0.0.0-test";
+
 /// sdk provider fixture 的可指定窗长变体（AC-9 组合根接线用）。
 fn seed_provider_with_context_length(
     stores: &WorkspaceStores,
@@ -264,6 +267,7 @@ async fn 缺省解析默认sdk实例_快照承接provider组装与high档模型(
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("缺省解析应成功");
 
@@ -312,6 +316,7 @@ async fn 快照模型按轮级档位定型_low轮取低档high轮取高档() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
@@ -373,6 +378,7 @@ async fn 显式cli实例解析_逐字拒收退役文案且零落库() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ));
 
     assert_eq!(
@@ -407,6 +413,7 @@ fn 缺省发起默认实例为存量cli_同臂同文案拒且不清默认标记�
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ));
 
     assert_eq!(
@@ -445,6 +452,7 @@ fn 空库缺省解析err引导管理页且零落库() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ));
 
     assert!(
@@ -478,6 +486,7 @@ fn 显式不存在agent的id解析err携id记因() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ));
     assert!(error.contains("404"), "Err 携 id 记因，实际: {error}");
 }
@@ -514,6 +523,7 @@ async fn provider引用完整性守卫使悬空成因不可达_解析照常成�
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("provider 完好时缺省解析应成功");
     let store = stores.for_root(&env.root()).expect("for_root 应成功");
@@ -561,6 +571,7 @@ async fn continue快照校验通过时begin成功且会话行不重复建() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -605,6 +616,7 @@ fn continue会话不存在时显式失败() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let error = err_of(composed.begin(
@@ -658,6 +670,7 @@ fn continue跨引擎续会话被快照比对拒绝() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let error = err_of(composed.begin(
@@ -695,6 +708,7 @@ async fn continue未开轮会话首轮放行并定型快照() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -748,6 +762,7 @@ async fn continue已开轮但句柄未上报仍走续会话治理() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -803,6 +818,7 @@ async fn 续会话缺引擎句柄不再硬拒_prior_handle透传none照常续接
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -853,6 +869,7 @@ async fn 装配产物真实驱动_sdk轮失败收敛且会话行轮行转录齐�
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
 
@@ -921,6 +938,7 @@ async fn 装配产物含查询面_continue校验经真实库行成立() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     composed
@@ -978,6 +996,7 @@ fn sdk实例缺provider_id的存量形态解析err引导管理页() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ));
 
     assert!(
@@ -1098,6 +1117,7 @@ async fn 注入实例消费_会话行轮行落注入库且异根库零行() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
 
@@ -1284,6 +1304,7 @@ fn composed_with_fakes(
         store_kind: AgentEngineKind::Sdk,
         models,
         agent_instance_id,
+        app_version: TEST_APP_VERSION.to_owned(),
     }
 }
 
@@ -1596,6 +1617,7 @@ fn 显式agent_id边界零与负数与i64max均miss记因() {
             Path::new(&env.root()),
             None,
             None,
+            TEST_APP_VERSION,
         ));
         assert!(
             error.contains("agent 不存在") && error.contains(&id.to_string()),
@@ -1621,6 +1643,7 @@ fn 续会话id边界空串与超长与特殊字符均走会话不存在分支不
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     for id in [
@@ -1661,6 +1684,7 @@ async fn 新会话快照携实例id_缺省与显式路径同填some() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("显式解析应成功");
     let running = composed
@@ -1700,6 +1724,7 @@ async fn 新会话快照携实例id_缺省与显式路径同填some() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("缺省解析应成功");
     let running = composed
@@ -1797,7 +1822,11 @@ async fn explore来源begin装配六工具收窄加explore枚举() {
         "名字清单含 create_explore_note（专用工具以名字进清单）"
     );
     assert_eq!(injections.finish, None, "explore 臂无收口档位");
-    assert_eq!(injections.preamble, None, "preamble 维持不消费");
+    assert_eq!(
+        injections.preamble.as_deref(),
+        Some(expected_body(None, &env.root()).as_str()),
+        "explore 臂无知识段：快照正文 = 运行版本段（无 AGENT.md）"
+    );
 }
 
 /// 六名子集校验等价断言：explore 装配产物逐名 ∈ `sdk::tools::TOOL_NAMES`
@@ -1890,7 +1919,12 @@ async fn 非explore来源begin恒default注入() {
         };
         assert_eq!(last.tools, expected_tools, "来源 {source:?} tools 面");
         assert_eq!(last.finish, None, "来源 {source:?} finish = None");
-        assert_eq!(last.preamble, None);
+        // 六来源均无知识段：快照正文只剩运行版本段（本环境无 AGENT.md）
+        assert_eq!(
+            last.preamble.as_deref(),
+            Some(expected_body(None, &env.root()).as_str()),
+            "来源 {source:?} preamble = 快照正文（无知识段时仅运行版本段）"
+        );
         // ask 位逐臂显式置位：change 恒 Flow，其余恒 Generic（任何来源都不落 None）
         let expected_ask = if source == "change" {
             agent::AskMode::Flow
@@ -1999,6 +2033,7 @@ async fn 装配产物真实驱动_explore来源runstarted报六工具加专用�
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -2063,6 +2098,7 @@ async fn 装配产物真实驱动_debug来源runstarted报七名() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -2115,6 +2151,7 @@ async fn explore装配不破坏失败收敛语义() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -2284,6 +2321,7 @@ async fn compose_turn注入缝生效_begin后会话在传入streams中可订阅(
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -2322,6 +2360,7 @@ async fn exec轨真实驱动_注册表订阅端收failed终态且started_at与�
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -2386,6 +2425,7 @@ async fn change轨真实驱动_同一streams收终态且run_update出口照常()
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let probe = WatchProbe::new(Arc::clone(&streams));
@@ -2497,6 +2537,7 @@ async fn change轨增量不进run通知_仅密封事件透传() {
         store_kind: AgentEngineKind::Sdk,
         models: Some(("m-high".to_owned(), "m-low".to_owned())),
         agent_instance_id: 71,
+        app_version: TEST_APP_VERSION.to_owned(),
     };
     let watch = WatchProbe::new(Arc::new(SessionStreamRegistry::new()));
     let port = crate::KernelWorkerPort::new(composed, watch.sink());
@@ -2577,6 +2618,7 @@ fn 解析失败不构造内核且零注册表条目() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ));
     assert!(
         error.contains("默认 agent"),
@@ -2594,6 +2636,7 @@ fn 解析失败不构造内核且零注册表条目() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ));
     assert!(error.contains("404"), "显式不存在 id Err，实际: {error}");
 
@@ -2627,6 +2670,7 @@ async fn stop与streams两表互不串台_收口后两表同时除名() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -2678,6 +2722,7 @@ async fn 两次compose_turn共享同一streams_条目并存互不覆盖() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("exec 轨解析应成功");
     let change_track = compose_turn(
@@ -2691,6 +2736,7 @@ async fn 两次compose_turn共享同一streams_条目并存互不覆盖() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("change 轨解析应成功");
 
@@ -3006,6 +3052,7 @@ async fn compose_turn尾参在场装配照常_引擎快照与既有口径一致(
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("尾参在场解析应成功");
 
@@ -3065,6 +3112,7 @@ async fn compose_turn尾参root形态不校验() {
             &root,
             None,
             None,
+            TEST_APP_VERSION,
         )
         .unwrap_or_else(|error| panic!("root 形态 {root:?} 只透传不校验（仍 Ok）: {error}"));
         drop(composed);
@@ -3096,6 +3144,7 @@ async fn compose_turn尾参与store的root不同源_双root不变量成立() {
         main_root.path(),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("尾参与 store 不同源仍应成功");
 
@@ -3869,11 +3918,16 @@ async fn archi臂调用点链路捕获与直调全等() {
         )
         .expect("archi 来源发起应成功");
 
-    // 装配面（知识段来源）→ 首轮快照合成体（本用例环境无 AGENT.md ⇒ 仅知识段）
+    // 装配面（知识段来源）→ 首轮快照合成体（本用例环境无 AGENT.md ⇒ 知识段 + 运行版本段）
     let assembled = injections_of("archi", None);
     let knowledge = assembled.preamble.clone().expect("archi 臂知识段在位");
     let snapshot = expected_body(Some(&knowledge), &env.root());
-    assert_eq!(snapshot, knowledge, "无 AGENT.md 时快照正文 = 知识段");
+    let version = crate::sdk::preamble::version_segment(TEST_APP_VERSION).expect("版本段在场");
+    assert_eq!(
+        snapshot,
+        format!("{knowledge}\n\n{version}"),
+        "无 AGENT.md 时快照正文 = 知识段 + 运行版本段"
+    );
 
     let captured = runner.captured_injections();
     assert_eq!(captured.len(), 1, "恰一次 open_session 捕获");
@@ -4310,6 +4364,7 @@ async fn compose_turn的注册表经双通道注入为同一张表() {
         Path::new(&env.root()),
         Some(Arc::new(RecordingAskPort::default())),
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
 
@@ -4378,6 +4433,7 @@ async fn compose_turn的ask_port两形态均贯通执行体() {
         Path::new(&env.root()),
         Some(Arc::clone(&port) as Arc<dyn orchestration::port::AskPort>),
         None,
+        TEST_APP_VERSION,
     )
     .expect("Some 形态组合成功");
     let running = composed
@@ -4441,6 +4497,7 @@ async fn compose_turn的ask_port两形态均贯通执行体() {
         Path::new(&env_none.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("None 形态组合成功");
     let running_none = composed_none
@@ -4499,6 +4556,7 @@ async fn 装配产物真实驱动_change来源runstarted含ask工具() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -4608,6 +4666,7 @@ async fn compose_turn透传steer实例_begin后同一实例可请求() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -4652,6 +4711,7 @@ async fn compose_turn注入实例随轮收口除名() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let running = composed
@@ -4707,6 +4767,7 @@ async fn 两次compose_turn各自的steer实例互不串表() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("左表解析应成功");
     let right_turn = compose_turn(
@@ -4720,6 +4781,7 @@ async fn 两次compose_turn各自的steer实例互不串表() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("右表解析应成功");
 
@@ -4792,6 +4854,7 @@ fn 解析失败时steer表零触点() {
             Path::new(&env.root()),
             None,
             None,
+            TEST_APP_VERSION,
         ));
         assert!(
             error.contains("默认 agent") || error.contains("404"),
@@ -4959,6 +5022,7 @@ async fn compose_turn双库原料齐备后begin成功且会话行落workspace库
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("双库原料齐备 → 解析应成功");
 
@@ -5082,6 +5146,7 @@ async fn compose_turn身份锚恒主仓root不随会话cwd的worktree派生() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("双库原料齐备 → 解析应成功");
 
@@ -5360,6 +5425,7 @@ async fn compose_turn门面链接入efforts后_new会话open照常成功() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("装配应成功（.with_efforts 链接入不塌 runner_for）");
 
@@ -6161,7 +6227,7 @@ fn write_agent_md(root: &str, content: &str) {
 /// 面是「拍存体 == 现算体」，不是合成算法本身（算法归 `preamble_test`）。
 fn expected_body(knowledge: Option<&str>, root: &str) -> String {
     let agent_md = crate::sdk::preamble::load(Path::new(root));
-    crate::sdk::preamble::freeze(knowledge, agent_md.as_deref())
+    crate::sdk::preamble::freeze(knowledge, agent_md.as_deref(), TEST_APP_VERSION)
 }
 
 /// 装配底座：真 tempdir 双库 + 假 runner / 假 sink 的组合根。
@@ -6587,10 +6653,11 @@ fn begin存量补拍取补拍当轮知识_文件缺席时仅知识() {
         .expect("补拍应成功");
 
     let knowledge = crate::archi_knowledge::knowledge().expect("archi 知识恒 Some");
+    let body = expected_body(Some(&knowledge), &env.root());
     assert_eq!(
         runner.captured_injections()[0].preamble.as_deref(),
-        Some(knowledge.as_str()),
-        "AGENT.md 缺席 → 快照 = 知识（无 AGENT.md 段、无空段占位）"
+        Some(body.as_str()),
+        "AGENT.md 缺席 → 快照 = 知识 + 运行版本段（无 AGENT.md 段、无空段占位）"
     );
 
     // 补拍后再写文件：本会话快照不随之改变
@@ -6613,7 +6680,7 @@ fn begin存量补拍取补拍当轮知识_文件缺席时仅知识() {
         .expect("第二次续轮应成功");
     assert_eq!(
         runner.captured_injections()[1].preamble.as_deref(),
-        Some(knowledge.as_str()),
+        Some(body.as_str()),
         "补拍后出现的文件不改本会话快照（AC-7）"
     );
 }
@@ -6910,6 +6977,64 @@ fn begin快照体量超32kb原样落库_只有agent_md段被截断() {
     assert!(body.starts_with(&knowledge), "知识段完整在首位");
 }
 
+#[test]
+fn begin快照正文末段携当前运行版本_全来源臂一致且落库逐字同源() {
+    let env = DualEnv::new("preamble-app-version");
+    let stores = env.stores();
+    let store = stores.for_root(&env.root()).expect("for_root 应成功");
+    let runner = RecordingRunner::new();
+    let sink = RecordingSink::new();
+    let mut composed = fake_composed(Arc::clone(&store), &runner, &sink);
+    composed.app_version = "1.2.3".to_owned();
+
+    // debug 来源无知识段、环境无 AGENT.md ⇒ 快照正文仅运行版本段
+    let running = composed
+        .begin(
+            SessionRef::New,
+            "版本段一轮".to_owned(),
+            ctx(&env.root()),
+            debug_provenance(),
+        )
+        .expect("debug 来源首轮应成功");
+    let version = crate::sdk::preamble::version_segment("1.2.3").expect("版本段在场");
+    let captured = runner.captured_injections();
+    assert_eq!(
+        captured[0].preamble.as_deref(),
+        Some(version.as_str()),
+        "无知识、无 AGENT.md 时快照正文 = 运行版本段（版本段可单独成文）"
+    );
+    assert_eq!(
+        store
+            .find_session_preamble(&running.session_id)
+            .expect("回读应成功")
+            .expect("首轮拍存应落库")
+            .content,
+        version,
+        "库行正文与注入位逐字同源"
+    );
+
+    // 有知识段来源：版本段作为末段追加（知识 → 版本段，本环境无 AGENT.md）
+    let knowledge = crate::archi_knowledge::knowledge().expect("archi 知识恒 Some");
+    let expected = format!("{knowledge}\n\n{version}");
+    composed
+        .begin(
+            SessionRef::New,
+            "版本段二轮".to_owned(),
+            ctx(&env.root()),
+            SessionProvenance {
+                source: ARCHI_SOURCE.to_owned(),
+                source_ref: None,
+            },
+        )
+        .expect("archi 来源首轮应成功");
+    let captured = runner.captured_injections();
+    assert_eq!(
+        captured[1].preamble.as_deref(),
+        Some(expected.as_str()),
+        "archi 来源：知识段 + 运行版本段（版本段居末）"
+    );
+}
+
 // ===========================================================================
 // 本变更：两写工具的矩阵面与写权锁同集不变式
 // ===========================================================================
@@ -7097,6 +7222,7 @@ fn compose_with_writer(
         Path::new(&env.root()),
         None,
         writer,
+        TEST_APP_VERSION,
     )
 }
 

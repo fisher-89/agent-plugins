@@ -47,6 +47,7 @@ fn crate根导出面锚定_组合根与查询面与既有门面re_export可达()
         &std::path::Path,
         Option<Arc<dyn orchestration::port::AskPort>>,
         Option<Arc<dyn archi::ArtifactWriter>>,
+        &str,
     ) -> Result<ComposedTurn, String> = compose_turn;
     let _ = compose_signature;
 
@@ -1842,6 +1843,7 @@ fn tool_surface经crate根再导出且与compose模块同址() {
         &std::path::Path,
         Option<Arc<dyn orchestration::port::AskPort>>,
         Option<Arc<dyn archi::ArtifactWriter>>,
+        &str,
     ) -> Result<ComposedTurn, String> = compose_turn;
     let query_signature: fn(Arc<store::Store>) -> Arc<dyn agent::SessionQuery> = session_query;
     let _ = compose_signature;

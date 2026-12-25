@@ -162,6 +162,9 @@ pub(crate) async fn agent_start_with<R: tauri::Runtime>(
     // steer 注入注册表同址取出（与 ask 成组进组合根）
     let steer_registry = Arc::clone(app.state::<Arc<SteerRegistry>>().inner());
     let store = stores.for_root(&root).map_err(|e| e.to_string())?;
+    // 当前运行版本（`tauri.conf.json` 经 `../package.json` 跟随，即真实运行版本）：
+    // 随快照正文的运行版本段进会话系统提示词
+    let app_version = app.package_info().version.to_string();
     let composed = compose_turn(
         stores.inner(),
         Arc::clone(registry.inner()),
@@ -178,6 +181,7 @@ pub(crate) async fn agent_start_with<R: tauri::Runtime>(
         // 协议写盘端口：写盘单点的唯一实现，本处是通用会话（含 `/architecture`
         // 页内会话）的注入点
         Some(Arc::new(ArchiArtifactWriter) as Arc<dyn archi::ArtifactWriter>),
+        &app_version,
     )?;
     let running = composed.begin(session, prompt, ctx, provenance)?;
     // 后台转发任务：内核泵输出 → Channel（事件与终态同构流出）；提前 resolve

@@ -115,7 +115,7 @@ pub trait Ops {
     fn parse_model_spec(raw: &str) -> Result<ModelSpec, ModelSpecError>;
 
     /// 运行发起解析 + 装配（解析单点）：按 workspace 默认 / 显式实例 / sdk provider 解析引擎与参数，组装会话内核、runner 与 store 查询面，产出可发起一轮的 `ComposedTurn`。解析缺省或 provider 缺件显式失败（引导管理页）；`Cli` 实例拒收。
-    fn compose_turn(stores: serde_json::Value, registry: serde_json::Value, streams: serde_json::Value, ask_registry: serde_json::Value, steer_registry: serde_json::Value, store: serde_json::Value, agent: Option<i64>, workspace_root: &str, ask_port: serde_json::Value, artifact_writer: serde_json::Value) -> Result<ComposedTurn, String>;
+    fn compose_turn(stores: serde_json::Value, registry: serde_json::Value, streams: serde_json::Value, ask_registry: serde_json::Value, steer_registry: serde_json::Value, store: serde_json::Value, agent: Option<i64>, workspace_root: &str, ask_port: serde_json::Value, artifact_writer: serde_json::Value, app_version: &str) -> Result<ComposedTurn, String>;
 
     /// 会话可用工具清单（只读投影）：按 provenance 装配注入面后投影成挂载定义的名字 / 描述 / 参数原文三项（序 = 挂载清单序）。不读写库与文件；装配失败原样直透。
     fn tool_surface(provenance: serde_json::Value, prompt: &str) -> Result<Vec<serde_json::Value>, String>;
@@ -145,8 +145,8 @@ impl Ops for () {
         super::parse_model_spec(raw)
     }
 
-    fn compose_turn(stores: serde_json::Value, registry: serde_json::Value, streams: serde_json::Value, ask_registry: serde_json::Value, steer_registry: serde_json::Value, store: serde_json::Value, agent: Option<i64>, workspace_root: &str, ask_port: serde_json::Value, artifact_writer: serde_json::Value) -> Result<ComposedTurn, String> {
-        super::compose_turn(stores, registry, streams, ask_registry, steer_registry, store, agent, workspace_root, ask_port, artifact_writer)
+    fn compose_turn(stores: serde_json::Value, registry: serde_json::Value, streams: serde_json::Value, ask_registry: serde_json::Value, steer_registry: serde_json::Value, store: serde_json::Value, agent: Option<i64>, workspace_root: &str, ask_port: serde_json::Value, artifact_writer: serde_json::Value, app_version: &str) -> Result<ComposedTurn, String> {
+        super::compose_turn(stores, registry, streams, ask_registry, steer_registry, store, agent, workspace_root, ask_port, artifact_writer, app_version)
     }
 
     fn tool_surface(provenance: serde_json::Value, prompt: &str) -> Result<Vec<serde_json::Value>, String> {

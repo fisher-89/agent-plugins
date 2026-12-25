@@ -332,33 +332,33 @@ SDK 引擎的系统提示词 SHALL 来自会话级注入位 `SessionInjections.p
 
 `AGENT.md` SHALL 是快照的**成分之一**，读取口径逐条不变：读取根为会话执行根 `SessionCtx.workspace_root`（首轮一次读取，worktree 场景即分支版）；读取范围严格限于 `AGENT.md` 单份文件，MUST NOT 做 `CLAUDE.md` / `AGENTS.md` 等兜底回退；内容**逐字**（不删改、不重排）并以 `<agent_md path="…">…</agent_md>` 标签包裹；体量上限 32KB（char 边界截断，只作用于该文件自身）、嵌套 `AGENT.md` 不级联；文件缺席 → 快照不含该段（与注入机制上线前的语义一致）。
 
-快照正文的合成次序 SHALL 为：会话 preamble 知识**在前**，`AGENT.md` 段在后，两段之间以空行分隔；**冻结指引常量**作为末段追加。**知识段的生产者三处**：`source = "archi"` 的架构会话知识（见 `desktop-archi-agent`「架构会话的系统知识注入」）、**`source = "change"` 在写权放开时的同一份架构会话知识**（判据 `model_write_lock(provenance) == None`，与 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」同源）、`source = "config"` 的配置协议知识（见 `desktop-config-agent`「配置协议知识的静态 preamble」）；其余来源恒无此段（「会话级系统前导不进 MVP」的裁定对它们继续生效）。合成产物即快照正文，单条 System 口径不变（工具面注入位仍自「会话级工具面注入与 explore 笔记工具」起按 provenance 来源装配，与本条的知识段来源判定同源）：
+快照正文的合成次序 SHALL 为：会话 preamble 知识**在前**，`AGENT.md` 段居中，**当前运行桌面端版本段**在末，非空段之间以空行分隔。**知识段的生产者三处**：`source = "archi"` 的架构会话知识（见 `desktop-archi-agent`「架构会话的系统知识注入」）、**`source = "change"` 在写权放开时的同一份架构会话知识**（判据 `model_write_lock(provenance) == None`，与 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」同源）、`source = "config"` 的配置协议知识（见 `desktop-config-agent`「配置协议知识的静态 preamble」）；其余来源恒无此段（「会话级系统前导不进 MVP」的裁定对它们继续生效）。合成产物即快照正文，单条 System 口径不变（工具面注入位仍自「会话级工具面注入与 explore 笔记工具」起按 provenance 来源装配，与本条的知识段来源判定同源）：
 
-- **单侧在场**：仅知识在场 → 「知识 + 空行 + 指引常量」；仅 `AGENT.md` 在场 → 「`<agent_md …>` 段 + 空行 + 指引常量」；两者皆无 → 快照正文为空串、不注入 System 消息（指引常量 MUST NOT 单独成条）。
-- **指引常量**：SHALL 为装配层静态常量（≤ 512 B、无路径字面量、无 `<>` 占位符），语义三点——系统提示词冻结于会话开始、项目规则真身为 `AGENT.md`、用户提示规则已更新时以 `read` 重读 `AGENT.md`；规则更新走「用户提示 + `read` 重读」通道（落在史尾，见下方场景）。
-- **截断口径分立**：`AGENT.md` 的 32KB / char 边界截断口径不变；知识段与指引常量不在该截断逻辑内（体量由生产者侧测试锚定）。
+- **运行版本段**：SHALL 由壳层在 `compose_turn` 的 `app_version` 入参给定（`app.package_info().version` 运行期拍取，即 `tauri.conf.json` 经 `../package.json` 跟随的真实运行版本），trim 后为空即无此段；格式为 `<desktop_version version="…">…</desktop_version>` 标签包裹，正文告知模型「当前运行的桌面端版本为 …，仓库源码与提交记录可能包含尚未随该版本发布的改动，判断某功能在当前运行版本是否已启用以本版本号为准」（避免模型读源码 / 提交记录误判新功能已启用）。版本段 SHALL 允许单独成文：即使无知识、无 `AGENT.md`，版本号在场即快照正文非空。
+- **单侧在场**：仅知识在场 → 「知识 + 空行 + 版本段」；仅 `AGENT.md` 在场 → 「`<agent_md …>` 段 + 空行 + 版本段」；仅版本在场 → 「版本段」；皆无（版本号空白） → 快照正文为空串、不注入 System 消息。
+- **截断口径分立**：`AGENT.md` 的 32KB / char 边界截断口径不变；知识段与运行版本段不在该截断逻辑内（体量由生产者侧测试锚定）。
 - **来源约束**：注入位只由装配层按 provenance 决定并经快照供给，前端 / 自由字符串 MUST NOT 直接供给；本机制仍属引擎 / 装配侧特性（P2 原则：跨会话持久上下文是 agent 产品特性、非协议义务）。`crates/core/agent` 本变更**零结构改动**（六位字段面与词汇不变，`preamble` 仍为 `Option<String>` 不透明承载）。
 - **缓存纪律**：会话内 System 消息 SHALL 逐字恒定——除「本会话首轮拍存」与「存量会话首次补拍」两个时刻外，任何一轮 MUST NOT 因 `AGENT.md` 或二进制内容变化而改变 System 消息。`context` 防线（L2 剪裁 / L3 compaction）改写的是历史消息而非 System 前缀，故剪裁时刻之后的前缀重建属**已承认的既有代价**，不在本条款承诺内。
 
-#### Scenario: 首轮逐字注入与常量末段
+#### Scenario: 首轮逐字注入与版本段末段
 
-- **WHEN** workspace 执行根存在 `AGENT.md`（`source = "debug"`，无知识段）时以 sdk 引擎发起首轮
-- **THEN** 请求系统提示词恰一条 System 消息，内容为「`<agent_md path="…">…</agent_md>` 段（内含文件内容逐字，不删改不重排）+ 空行 + 指引常量」；MUST NOT 出现第二条 System 消息
+- **WHEN** workspace 执行根存在 `AGENT.md`（`source = "debug"`，无知识段）时以 sdk 引擎发起首轮，运行版本为 V
+- **THEN** 请求系统提示词恰一条 System 消息，内容为「`<agent_md path="…">…</agent_md>` 段（内含文件内容逐字，不删改不重排）+ 空行 + 运行版本段（含 V）」；MUST NOT 出现第二条 System 消息
 
 #### Scenario: 缺席维持现状
 
 - **WHEN** 执行根无 `AGENT.md` 且来源无知识段时发起会话
-- **THEN** 请求不注入 System 消息（指引常量 MUST NOT 单独成条），请求形状与该注入机制上线前一致（空正文不产生 System 消息）
+- **THEN** 请求不注入 System 消息（版本号空白即无版本段，不产出空段；空正文不产生 System 消息）
 
 #### Scenario: 三处生产者的单条 System
 
 - **WHEN** 分别以 `source = "archi"`、`(dev-design, executor)` 的 change 会话、`source = "config"` 发起会话，且执行根存在 `AGENT.md`
-- **THEN** 三者 chat_history 都恰有一条 System 消息，内容依次为「架构会话知识 + 空行 + `AGENT.md` 段 + 空行 + 指引常量」/「架构会话知识 + 空行 + `AGENT.md` 段 + 空行 + 指引常量」（与 archi 臂同一份知识、逐字相同）/「配置协议知识 + 空行 + `AGENT.md` 段 + 空行 + 指引常量」；MUST NOT 出现第二条
+- **THEN** 三者 chat_history 都恰有一条 System 消息，内容依次为「架构会话知识 + 空行 + `AGENT.md` 段 + 空行 + 运行版本段」/「架构会话知识 + 空行 + `AGENT.md` 段 + 空行 + 运行版本段」（与 archi 臂同一份知识、逐字相同）/「配置协议知识 + 空行 + `AGENT.md` 段 + 空行 + 运行版本段」；MUST NOT 出现第二条
 
 #### Scenario: implement 臂零知识段
 
 - **WHEN** 以 `(implement, executor)` 的 change 会话发起，执行根存在 `AGENT.md`
-- **THEN** System 消息为「`<agent_md …>` 段 + 空行 + 指引常量」（无架构知识段）；工具面仍含 `archi_detail` / `archi_resolve` / `archi_check`
+- **THEN** System 消息为「`<agent_md …>` 段 + 空行 + 运行版本段」（无架构知识段）；工具面仍含 `archi_detail` / `archi_resolve` / `archi_check`
 
 #### Scenario: 会话中修改不改前缀
 
@@ -373,17 +373,17 @@ SDK 引擎的系统提示词 SHALL 来自会话级注入位 `SessionInjections.p
 #### Scenario: config 臂同样合为单条 System
 
 - **WHEN** 以 `source = "config"` 发起会话且执行根存在 `AGENT.md`
-- **THEN** chat_history 恰有一条 System 消息，内容为「配置协议知识 + 空行 + `AGENT.md` 段 + 空行 + 指引常量」；MUST NOT 出现第二条 System 消息
+- **THEN** chat_history 恰有一条 System 消息，内容为「配置协议知识 + 空行 + `AGENT.md` 段 + 空行 + 运行版本段」；MUST NOT 出现第二条 System 消息
 
 #### Scenario: 会话 preamble 与 AGENT.md 合为单条
 
 - **WHEN** 以 `source = "archi"` 发起会话且执行根存在 `AGENT.md`
-- **THEN** chat_history 恰有一条 System 消息，内容为「架构会话知识 + 空行 + `AGENT.md` 段 + 空行 + 指引常量」；MUST NOT 出现第二条 System 消息
+- **THEN** chat_history 恰有一条 System 消息，内容为「架构会话知识 + 空行 + `AGENT.md` 段 + 空行 + 运行版本段」；MUST NOT 出现第二条 System 消息
 
 #### Scenario: 仅单侧在场
 
 - **WHEN** 分别以 `source = "archi"`（无 `AGENT.md`）与 `source = "debug"`（有 `AGENT.md`）发起会话
-- **THEN** 前者 System 消息为「知识 + 空行 + 指引常量」；后者为「`<agent_md …>` 段 + 空行 + 指引常量」；两者皆无时零 System 消息
+- **THEN** 前者 System 消息为「知识 + 空行 + 运行版本段」；后者为「`<agent_md …>` 段 + 空行 + 运行版本段」；版本号亦为空时零 System 消息
 
 #### Scenario: 引擎零文件读取
 
@@ -1678,7 +1678,7 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 - **存量补拍**：已开轮但无快照行的会话（本变更前创建）SHALL 在其下一次 `Continue` 时按首轮口径现算 + 落库 + 使用；此为首轮之外的**唯一**现算入口，且至多发生一次（写一次）。该次切换令该会话前缀一次性重建（缓存 miss 一次），属显式接受的代价。
 - **写一次与不可变**：`stamp_session_preamble` SHALL 为写一次语义——行已存在即不再写入；快照一经落库 MUST NOT 被覆盖，MUST NOT 提供重载 / 刷新 / 编辑的命令面或前端写面。
 - **失败降级**：快照落库失败 SHALL NOT 中断本轮（本轮使用内存中已装配的正文，日志留痕——沿 `bind_remote_session` 尽力语义先例）；该会话此后按存量补拍路径再尝试一次。
-- **知识版本语义**：应用升级后旧会话 SHALL 沿用拍存时刻的知识文本与 `AGENT.md` 内容（前缀稳定优先），新会话自然取新内容；`AGENT.md` 缺席时拍下的快照 MUST NOT 因该文件后来出现而补入该段。
+- **知识版本语义**：应用升级后旧会话 SHALL 沿用拍存时刻的知识文本、`AGENT.md` 内容与运行版本段（前缀稳定优先），新会话自然取新内容（含新运行版本号）；`AGENT.md` 缺席时拍下的快照 MUST NOT 因该文件后来出现而补入该段。
 - **元信息**：快照 SHALL 落库 `saved_at`（拍存时刻，由 store 侧时钟取，沿「时间戳归落库侧」口径）以便出线呈现「冻结于何时」；其余元信息 MUST NOT 冗余落库——体量按正文长度导出即可；「用户改了 `AGENT.md` 但本会话未生效」的检测与提示面不在本能力内（未来落地时按既有 native_model 版本链演进字段面，另立变更）。
 - **core 边界**：快照的合成 / 落库 / 读回全在 infra（内核组合根 + store）；`crates/core/agent` 只承载字符串（`SessionInjections.preamble`），MUST NOT 出现「快照」/「AGENT.md」概念，字段面零结构改动。
 - **载荷纪律**：快照正文 MUST NOT 随会话清单返回（出口见「session_detail 单查面」）；清单读面 MUST NOT 触碰快照表。
@@ -1686,7 +1686,7 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 #### Scenario: 首轮拍存与正文合成
 
 - **WHEN** 以 `source = "archi"` 发起 `New` 会话且 workspace 执行根存在 `AGENT.md`
-- **THEN** 会话行与轮行建立后库中出现该会话的 `session_preamble` 行，正文为「架构会话知识 + 空行 + `<agent_md …>` 段」，`saved_at` 在场；本轮请求的 System 消息逐字等于该正文
+- **THEN** 会话行与轮行建立后库中出现该会话的 `session_preamble` 行，正文为「架构会话知识 + 空行 + `<agent_md …>` 段 + 空行 + 运行版本段（含当前运行版本 V）」，`saved_at` 在场；本轮请求的 System 消息逐字等于该正文
 
 #### Scenario: 续轮逐字复用且零文件读取
 
@@ -1700,8 +1700,13 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 
 #### Scenario: 空快照不注入也不补入
 
-- **WHEN** `source = "debug"`（无知识）且执行根无 `AGENT.md` 时首轮，之后在同一执行根创建 `AGENT.md` 再续轮
+- **WHEN** `source = "debug"`（无知识）且执行根无 `AGENT.md`、运行版本号亦为空时首轮，之后在同一执行根创建 `AGENT.md` 再续轮
 - **THEN** 首轮快照正文为空串、请求零 System 消息；续轮读回空正文仍零 System 消息，MUST NOT 因文件后来出现而改变本会话前缀
+
+#### Scenario: 运行版本段单独成文
+
+- **WHEN** `source = "debug"`（无知识）且执行根无 `AGENT.md`、运行版本 V 非空时首轮
+- **THEN** 快照正文即运行版本段，请求 System 消息逐字等于该段（版本段可单独成文）
 
 #### Scenario: 落库失败不中断本轮
 
@@ -1710,8 +1715,8 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 
 #### Scenario: 升级后旧会话沿用旧知识
 
-- **WHEN** 某知识注入会话首轮拍存后，应用的 `archi` / `config` 知识文本随版本变化（测试缝替换生产者）再续轮，同时开一个新会话
-- **THEN** 旧会话续轮 System 仍为首轮拍存的正文（旧知识）；新会话取其时刻的新知识
+- **WHEN** 某知识注入会话首轮拍存后，应用的 `archi` / `config` 知识文本随版本变化（测试缝替换生产者）且运行版本号变化再续轮，同时开一个新会话
+- **THEN** 旧会话续轮 System 仍为首轮拍存的正文（旧知识与旧运行版本段）；新会话取其时刻的新知识与新运行版本号
 
 ### Requirement: `write` / `edit` 的接口定义写闸（坏文本不可产出）
 
@@ -1995,7 +2000,7 @@ SDK 引擎 grep 目录分支 SHALL 在结果首部回报被屏蔽路径，并有
 | `crates/infra/agent/src/cli/` | CLI 引擎协议实现 | `session_pump` 一轮一命（单问服务后返回 → 内核 EOF 收口；停止/spawn 失败单轮终止语义不动，agent-turn-eof）；flag 组装 `--disallowedTools ask_user_question` 恒居参数序列末位（`--resume` 之后）；jsonl 泵与 resume flag 行为延续；恢复走 engine_handle 原生 `--resume` |
 | `crates/infra/agent/src/sdk/` | SDK 引擎协议实现 | `normalize.rs` 双层化（Text/ReasoningDelta → delta、轮末密封）；`loop.rs` 密封收口；`resume.rs` 会话全史重建；`runner.rs` 协议实现且 `session_pump` 一轮一命（跨轮史槽不存，会话史唯一源 = store 全史转录重建，agent-turn-eof）；工具面/权限/沙箱语义见 SDK 各专章（AGENT.md 注入 / L1 工具质量 / bash / 三档分化 / L2-L3 防线） |
 | `crates/infra/agent/src/sdk/{loop,normalize,resume,runner,tools,policy,config}.rs` | facade 路径迁移 | `rig_core::` → `rig::`（纯 re-export 同名）；`rig_core::` 路径零残留 |
-| `crates/infra/agent/src/sdk/preamble.rs` | 系统提示词快照合成（**行替换**：原「起播前读 + 每轮重读」表述退役） | `load(root)` 读取 + 32KB char 边界截断 + `<agent_md>` 包装（签名与口径零改动，调用方由引擎改为组合根）；`freeze(knowledge, agent_md)` 合成单点（知识 → 空行 → `AGENT.md` 段，空段跳过、全空 → 空串）；零 core 改动 |
+| `crates/infra/agent/src/sdk/preamble.rs` | 系统提示词快照合成（**行替换**：原「起播前读 + 每轮重读」表述退役） | `load(root)` 读取 + 32KB char 边界截断 + `<agent_md>` 包装（签名与口径零改动，调用方由引擎改为组合根）；`freeze(knowledge, agent_md, app_version)` 合成单点（知识 → 空行 → `AGENT.md` 段 → 空行 → `<desktop_version version="…">` 运行版本段，非空段跳过、全空 → 空串）；`version_segment(app_version)` 运行版本段生产单点（trim 后空 → `None`）；零 core 改动 |
 | `crates/infra/agent/src/sdk/tools.rs` + `bash.rs` | 七工具面与质量 | `TOOL_NAMES` 七项；read 截断 + offset 翻页 + >100KB 无分页参数时前 100 行预览；grep 正则 + 上下文行；全工具单结果字节上限（`MAX_RESULT_BYTES` 50KB）；bash `tokio::process` + git-bash 探测 / PowerShell 兜底 / unix `sh -c`（两壳不加载 profile）；`kill_on_drop` + `taskkill /T /F` 形状清理；超时活性护栏（缺省 120s、范围校验 [1s, 30min]，越界显式拒绝） |
 | `crates/infra/agent/src/sdk/policy.rs` | 三档决策表（bash 分化） | bash：Default 拒、AcceptEdits / Bypass 放；AcceptEdits ≠ Bypass 首次真实分化锁定测试 |
 | `crates/infra/agent/src/sdk/{context,compact}.rs` | L2 / L3 防线 | 标称窗长 = 该档模型名 `[1m]` 后缀 > provider `context_length` > 128K 启发式（按档独立）；生效窗长 = 标称 × 60% 与 400k 取小（水位一律据此推导）；字节启发式 token 估算（bytes ÷ 4）；prune 占位符（8k 门槛）+ 轮对裁剪（迟滞：剪到触发位 60% 目标，保护窗 + 首条 user 为地板）+ 保首条 user；LLM compaction（失败降级硬裁，run 不中断）；`context_pruned` / `context_compacted` SystemNotice；`TurnDone.usage.requests` 逐请求样本（`defense` 归因）；调用点 = resume 重建后 + 每请求前；store 转录全量不变 |
@@ -2362,7 +2367,7 @@ SDK 引擎 grep 目录分支 SHALL 在结果首部回报被屏蔽路径，并有
 
 | 模块 | 职责 | 关键契约（Function / Component） |
 |------|------|----------|
-| `crates/infra/agent/src/sdk/preamble.rs` | 系统提示词快照合成（**行替换**：原「起播前读 + 每轮重读」行以本行为准） | `load(root)` 读取 + 32KB char 边界截断 + `<agent_md>` 包装（签名与口径零改动，仅调用方由引擎改为组合根）；`freeze(knowledge, agent_md)` 合成单点（知识 → 空行 → `AGENT.md` 段，空段跳过、全空 → 空串）；模块可见性保持 `pub(crate)`，零新增第三方依赖 |
+| `crates/infra/agent/src/sdk/preamble.rs` | 系统提示词快照合成（**行替换**：原「起播前读 + 每轮重读」行以本行为准） | `load(root)` 读取 + 32KB char 边界截断 + `<agent_md>` 包装（签名与口径零改动，仅调用方由引擎改为组合根）；`freeze(knowledge, agent_md, app_version)` 合成单点（知识 → 空行 → `AGENT.md` 段 → 空行 → 运行版本段，非空段跳过、全空 → 空串）；`version_segment(app_version)` 运行版本段生产单点（`<desktop_version version="…">…</desktop_version>`，trim 后空 → `None`）；模块可见性保持 `pub(crate)`，零新增第三方依赖 |
 | `crates/infra/agent/src/compose.rs` | 快照拍存 / 读回 / 存量补拍单点 | `ComposedTurn::begin`：首轮判据 = `New` ∨ `is_unstarted_session`；首轮读 `ctx.workspace_root` 的 `AGENT.md` → `preamble::freeze` → `kernel.begin_turn` 后经 `self.query.store()` 落库（不扩 `SessionSink`），失败仅日志；续轮 `find_session_preamble` 覆盖 `injections.preamble`（空正文 → `None`）；存量补拍同首轮口径 |
 | `crates/infra/agent/src/sdk/loop.rs` | 系统消息一元消费 | 删 `preamble::load` 调用与二元 `system_prompt(knowledge, agent_md)` 形参；`turn.injections.preamble` 非空 → 恰一条 `Message::system`；`AGENT.md` / `preamble::load` 字样零残留（机械可查） |
 | `crates/core/agent/src/session.rs` | 出线 DTO 扩面 | `SessionPreambleInfo { saved_at, content }`（`specta::Type`）+ `SessionSummary.preamble: Option<SessionPreambleInfo>`；`SessionRow` / `SessionStats` 零变更 |
@@ -2370,7 +2375,7 @@ SDK 引擎 grep 目录分支 SHALL 在结果首部回报被屏蔽路径，并有
 | `crates/infra/store/src/{model,store,envelope}.rs` | 持久载体与操作面 | 见 `desktop-workspace-store`「会话系统提示词快照记录（写一次冻结）」；本能力只作消费者，MUST NOT 另写第二份模型或写面 |
 | `packages/desktop/src/components/agent/agent-session-view.tsx` | 快照只读可见面 | 见 `desktop-agent-chat-infra`「会话系统提示词快照的只读可见面」；本能力只作消费者 |
 | `packages/desktop/src/types/generated/`（生成物） | 再生成 | `bindings.ts` / `bindings.zod.ts` 增 `SessionPreambleInfo` 类型与 `SessionSummary.preamble`（`nullable`）；非手改，`bindings:export` 产出 |
-| `preamble::load` / `truncate` / `freeze`（`crates/infra/agent/src/sdk/preamble.rs`） | 函数面 | `async fn load(root: &Path) -> Option<String>`（签名与口径逐字不变，调用方由 `loop` 改为 `compose`）/ `fn truncate(text: &str) -> String`（32KB char 边界截断单点，`load` 唯一消费）/ `fn freeze(knowledge: Option<&str>, agent_md: Option<&str>) -> String` |
+| `preamble::load` / `truncate` / `freeze` / `version_segment`（`crates/infra/agent/src/sdk/preamble.rs`） | 函数面 | `fn load(root: &Path) -> Option<String>`（同步读取，调用方由 `loop` 改为 `compose`）/ `fn truncate(text: &str) -> String`（32KB char 边界截断单点，`load` 唯一消费）/ `fn freeze(knowledge: Option<&str>, agent_md: Option<&str>, app_version: &str) -> String` / `fn version_segment(app_version: &str) -> Option<String>` |
 | `ComposedTurn::begin` 快照分支（`crates/infra/agent/src/compose.rs`） | 内部形态 | 签名零变更（`session` / `question` / `ctx` / `provenance`），内部增首轮 / 续轮 / 补拍三分支；`ctx.workspace_root` 在移入 `TurnRequest` 前读取；首轮 `preamble::load` → `preamble::freeze` → 送入 `injections.preamble` → `begin_turn` 后 `store.stamp_session_preamble` |
 
 ### 模块增量：接口定义写闸与知识段第三生产者（archi-agent-context-review）

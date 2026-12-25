@@ -19,16 +19,34 @@ pub(crate) fn load(root: &Path) -> Option<String> {
     ))
 }
 
-/// 快照正文合成单点：非空段按「知识 → `AGENT.md` 段」以单空行
-/// 连接（空串视同缺席，不 trim——`AGENT.md` 段逐字语义不许改动空白）；知识与
-/// `AGENT.md` 段皆空 → 空串（无正文可冻结）。
+/// 当前运行桌面端版本段：告知模型「当前运行的是哪个版本」，避免它读源码或
+/// 提交记录时把尚未随该版本发布的改动当成已启用。版本号两侧空白裁剪后为空即
+/// 缺席（不产出空段、不写占位符）。
+pub(crate) fn version_segment(app_version: &str) -> Option<String> {
+    let version = app_version.trim();
+    if version.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "<desktop_version version=\"{version}\">当前运行的桌面端版本为 {version}。\
+         仓库源码与提交记录可能包含尚未随该版本发布的改动；\
+         判断某项功能在当前运行版本是否已启用时，以本版本号为准。</desktop_version>"
+    ))
+}
+
+/// 快照正文合成单点：非空段按「知识 → `AGENT.md` 段 → 运行版本段」以单空行
+/// 连接（空串视同缺席，不 trim——`AGENT.md` 段逐字语义不许改动空白）；三段皆空
+/// → 空串（无正文可冻结）。运行版本段允许单独成文：即便无知识、无 `AGENT.md`，
+/// 有运行版本号时快照正文即该段。
 ///
 /// 32KB 截断已在 [`load`] 内完成，本函数 MUST NOT 再截一次（两处截断必然在
 /// 32KB 边界上漂移）。
-pub(crate) fn freeze(knowledge: Option<&str>, agent_md: Option<&str>) -> String {
+pub(crate) fn freeze(knowledge: Option<&str>, agent_md: Option<&str>, app_version: &str) -> String {
+    let version = version_segment(app_version);
     let mut segments: Vec<&str> = Vec::with_capacity(3);
     segments.extend(knowledge.filter(|text| !text.is_empty()));
     segments.extend(agent_md.filter(|text| !text.is_empty()));
+    segments.extend(version.as_deref().filter(|text| !text.is_empty()));
     if segments.is_empty() {
         return String::new();
     }

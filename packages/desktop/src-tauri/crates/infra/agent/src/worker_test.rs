@@ -25,6 +25,9 @@ use crate::compose_turn;
 /// 会话 provenance 来源（与 walker 的 `SOURCE_CHANGE` 同一契约字面量）。
 const SOURCE_CHANGE: &str = "change";
 
+/// 组合根用例的运行版本入参（形态无关断言用）。
+const TEST_APP_VERSION: &str = "0.0.0-test";
+
 // ---------------------------------------------------------------------------
 // 装置：tempdir 真库双环境 + 假 sink（双面捕获）
 // ---------------------------------------------------------------------------
@@ -373,6 +376,7 @@ async fn change来源与permission装配入会话行_engine恒sdk携实例id() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let port = KernelWorkerPort::new(composed, sink);
@@ -458,6 +462,7 @@ async fn continue会话复用既有行不重复建() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let port = KernelWorkerPort::new(composed, sink);
@@ -508,6 +513,7 @@ fn 空库缺省解析err引导管理页且零落库() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     ) {
         Err(error) => error,
         Ok(_) => panic!("空库缺省解析必须 Err"),
@@ -546,6 +552,7 @@ async fn open段配置缺失显式err传播且零半成品记录() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let port = KernelWorkerPort::new(composed, sink);
@@ -600,6 +607,7 @@ async fn 泵收集密封转录并透传会话事件_拒连一轮一命收敛() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let port = KernelWorkerPort::new(composed, sink);
@@ -906,6 +914,7 @@ async fn finalized恒等于转录提取单点结果() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let port = KernelWorkerPort::new(composed, sink);
@@ -1170,6 +1179,7 @@ async fn 中途停止收敛stopped并保留已收集事件() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let port = KernelWorkerPort::new(composed, sink);
@@ -1239,6 +1249,7 @@ async fn 三角色provenance定式逐段落库且精确反查命中() {
         Path::new(&env.root()),
         None,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     let port = Arc::new(KernelWorkerPort::new(composed, sink));
@@ -1402,6 +1413,7 @@ fn worker_with_ask_port(
         Path::new(&env.root()),
         ask_port,
         None,
+        TEST_APP_VERSION,
     )
     .expect("解析应成功");
     KernelWorkerPort::new(composed, sink)
