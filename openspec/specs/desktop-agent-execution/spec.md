@@ -1727,7 +1727,7 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 
 - **同一实现**：写闸 SHALL 调 `desktop-archi-api`「接口定义文件的装载校验与写闸（零第二份校验）」定义的**同一个** `verify_protocol`（语法 + 命名，单文件）；抽取 / 装载期也调它。MUST NOT 在本层另写一份 Rust / TS 语法或命名判据，MUST NOT 只校验部分面。
 - **射程封闭（换面）**：进校验面的只有**文件名满足 `<主干>.i.rs` / `<主干>.i.ts` 判据**；（**不按 TOML 收录集判、不读模型**——写闸是逐文件即时面）；其余一切路径（普通源码 / 文档 / 模型 TOML / `.schema.json` / 其他 `*.rs` / `*.ts`）**写前零校验** 的既有承诺逐字不变。判据是命名单点（`scan::is_generated_file_name`），MUST NOT 在写闸内联第二份正则。
-- **判据恰两族**：① **语法**——Rust `syn::parse_file` / TS oxc `Parser`（与 `api/extract/**` 同一 parser）；② **命名**——trait 名必须 `Ops` / 有 `fn` 声明必须有 `pub trait Ops` / 类型 `PascalCase` 与方法 `snake_case` / TS 成员写 `public` 且 constructor 不写 `public` / 文件内不得重名。**不查跨文件**（`use` 指向非协议文件 / 未在 relation 声明 / 未接线 / 与代码对账 / 头注释块新鲜度）——那些归轮末 `archi_check` 与 `archi_api_check`。
+- **判据恰两族**：① **语法**——Rust `syn::parse_file` / TS oxc `Parser`（与 `api/extract/**` 同一 parser）；② **命名**——trait 名必须 `Ops` / 有 `fn` 声明必须有 `trait Ops`（`pub` 与否均可） / 类型 `PascalCase` 与方法 `snake_case` / TS 成员写 `public` 且 constructor 不写 `public` / 文件内不得重名。**不查跨文件**（`use` 指向非协议文件 / 未在 relation 声明 / 未接线 / 与代码对账 / 头注释块新鲜度）——那些归轮末 `archi_check` 与 `archi_api_check`。
 - **`root` 穿参不变**：`write` / `edit` 的执行体 SHALL 接收会话执行根（`tools::execute(root, name, input)` 已持有）；对外签名 MUST NOT 改动。语言判据由文件名后缀（`.i.rs` / `.i.ts`）给出，MUST NOT 读模型或目录名。
 - **`edit` 校验替换后的正文**：校验对象 SHALL 是 `old_string` → `new_string` 替换后的完整候选文本。
 - **失败语义**：`Err` 文案第一行自足（含文件、期望、出路之一）；`Err` 由模型在同一 turn 内自纠重试，**run 不中断**（与既有工具 `Err` 同构）。
@@ -1746,7 +1746,7 @@ SDK 引擎 SHALL 消费 provider 记录的 `efforts{high, low}`，把「同一�
 
 #### Scenario: edit 校验候选正文
 
-- **WHEN** 以 `edit` 把一份合法协议的 `pub trait Ops` 改成 `pub trait Ops2`
+- **WHEN** 以 `edit` 把一份合法协议的 `trait Ops` 改成 `trait Ops2`
 - **THEN** `Err`（命名闸），盘上字节零变化；改回 `Ops` 后落盘成功并回执
 
 #### Scenario: 非协议路径零校验

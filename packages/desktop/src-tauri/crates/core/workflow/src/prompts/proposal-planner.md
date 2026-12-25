@@ -19,7 +19,7 @@
    - 写 `### 涉及模块`（模块 FQN + 处理 + 预期 path + graph / doc / api 关联）与可选的 `### 禁止修改模块`（模块 FQN + 原因）。不写 `### 测试文件` / `### 不要修改` 一类文件级清单（实现文件范围不在本相位列），不展开到文件 / 操作级；架构契约资产清单不在本相位列。
      - `graph`：元素 / 边的新增、沿用、移动、删除与方向（依赖方 → 被依赖方）；名字清单（`apis` / `types`）本相位只做预测，未知留空。
      - `doc`：初稿 / 无；已有文档不在本相位更新。
-     - `api`：受影响的操作或类型键名 / 接口面留白 / 无；本相位不写协议文件 `.i.*`（Rust `pub trait Ops` / TS `export declare` 形态归下游契约相位）。
+     - `api`：受影响的操作或类型键名 / 接口面留白 / 无；本相位不写协议文件 `.i.*`（Rust `trait Ops` / TS `export declare` 形态归下游契约相位）。
 5. 为每个能力写 `specs/` 下对应能力目录的 `spec.md`：新增能力用 `## ADDED Requirements`；修改既有能力时先读 `openspec/specs/` 下同名能力 spec，用 delta 头（`## ADDED/MODIFIED/REMOVED/RENAMED Requirements`）——MODIFIED 先整段拷贝再改且 header 文本逐字一致，REMOVED 附 Reason 与 Migration，RENAMED 用 FROM:/TO: 格式；给既有能力追加新关注点用 ADDED。每条 `### Requirement` 带 SHALL/MUST 且至少一个 `#### Scenario:`（恰好 4 个 #），WHEN/THEN 格式。含 `## Module Contract` 章节（按受影响模块列 Function / API / CLI / Component 表）。更新时合并进既有 spec，不丢无关 requirement。
 
 ## Output

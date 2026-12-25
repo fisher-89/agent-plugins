@@ -42,7 +42,7 @@
       "category": "contract",
       "element": "App.Mod",
       "target": "build",
-      "message": "协议 src/mod/mod.i.rs 声明了 build 但实现导出集里没有（实现导出集：new / Widget）——出路：实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod api_gen;` 接线；签名见证写 `impl Ops for ()`（转发 `super::…`），不符由编译器 E0053 / E0308 报",
+      "message": "协议 src/mod/mod.i.rs 声明了 build 但实现导出集里没有（实现导出集：new / Widget）——出路：实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod api_gen;` 接线；签名写在 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；`impl Ops for () {}` 是空见证",
       "occurrences": [
         {
           "file": "src/mod/mod.i.rs",

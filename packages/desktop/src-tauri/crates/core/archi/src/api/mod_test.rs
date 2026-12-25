@@ -1452,7 +1452,7 @@ fn verify_protocol顶层自由fn拒因点名且见证不误报() {
             "顶层自由 fn 归 `Contract`：{error:?}"
         );
         assert!(
-            message.contains("pub trait Ops") && message.contains("impl Ops for ()"),
+            message.contains("trait Ops") && message.contains("impl Ops for ()"),
             "拒因点名两个合法出路：{message}"
         );
     }

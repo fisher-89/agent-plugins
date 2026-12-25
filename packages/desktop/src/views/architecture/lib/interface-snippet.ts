@@ -9,7 +9,7 @@ function escapeRegExp(text: string): string {
 function declarationPatterns(name: string, kind: SurfaceItemKind): RegExp[] {
   const escaped = escapeRegExp(name);
   if (kind === 'function') {
-    // Rust op 在 `pub trait Ops { … }` 块内以 `fn <name>(` 出现；TS op 是 `export declare`。
+    // Rust op 在 `trait Ops { … }` 块内以 `fn <name>(` 出现（`pub` 与否均可）；TS op 是 `export declare`。
     return [
       new RegExp(`(?:^|\\s)fn\\s+${escaped}\\s*[(<]`),
       new RegExp(`^export\\s+declare\\s+(?:function|const)\\s+${escaped}\\b`),

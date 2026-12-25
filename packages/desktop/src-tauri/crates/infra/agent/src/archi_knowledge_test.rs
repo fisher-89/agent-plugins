@@ -4,7 +4,7 @@
 //! 围栏 / 零键形示例 / 零字段值域行 / 零 `metadata` 示例）、零结构诊断可执行词、`kind` 三值
 //! bullet 与 `ElementKind::ALL` 同序、`path` 覆盖范围 / `entry` 三态两纪律句、`config.json`
 //! 两键同句（`checks` 必填 + 两形态）、双门限
-//! 体量冻结（骨架 ≤ 7976 B / 全文 ≤ 8196 B）、两处派生目录仍在行程、指路只指向真实工具、
+//! 体量冻结（骨架 ≤ 8166 B / 全文 ≤ 8386 B）、两处派生目录仍在行程、指路只指向真实工具、
 //! 旧立场零残留，以及拼装 / 降级语义零回归。
 //!
 //! 零 mock：`include_str!("archi-knowledge.md")` 取编译期内嵌的同一份字节（禁测试内
@@ -148,7 +148,7 @@ fn 实现侧须知零复述且作者须知约定名在场() {
         );
     }
     for needle in [
-        "`pub trait Ops`",
+        "`trait Ops`",
         "`impl Ops for ()`",
         "#[path]",
         "`export declare`",
@@ -206,30 +206,30 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 7974 B ≤ 7976 B、全文 8194 B ≤ 8196 B，两值同批重冻
+/// 边界（矩阵 2 数）：骨架 8150 B ≤ 8166 B、全文 8370 B ≤ 8386 B，两值同批重冻
 /// （抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 7974,
-        "骨架体量实测 7974 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 8150,
+        "骨架体量实测 8150 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
-        skeleton_bytes <= 7976,
-        "骨架体量 {skeleton_bytes} B 超过门限 7976 B"
+        skeleton_bytes <= 8166,
+        "骨架体量 {skeleton_bytes} B 超过门限 8166 B"
     );
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 8194,
-        "全文体量实测 8194 B（LF 归一，骨架 7974 + 派生段 220）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 8370,
+        "全文体量实测 8370 B（LF 归一，骨架 8150 + 派生段 220）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
-        full_bytes <= 8196,
-        "全文体量 {full_bytes} B 超过门限 8196 B"
+        full_bytes <= 8386,
+        "全文体量 {full_bytes} B 超过门限 8386 B"
     );
 }
 
@@ -359,7 +359,7 @@ fn 指令表收窄且新行集可判() {
         "`config.json`",
         "`file:line`",
         "MUST NOT 手改",
-        "`pub trait Ops`",
+        "`trait Ops`",
         "`export declare`",
         "`<名> satisfies typeof apiGen.<名>;`",
         "`apiMissing`",
@@ -631,7 +631,7 @@ fn 三条不可越界与协议留白在场() {
         "TOML 不造空元素",
         "历史 fence 读面不读、MUST NOT 新增",
         "不要编造导出",
-        "`pub trait Ops {}`",
+        "`trait Ops {}`",
     ] {
         assert!(source.contains(needle), "骨架含 `{needle}`");
     }
@@ -684,14 +684,14 @@ fn 判据面事实不进骨架() {
     assert!(!source.contains("<>"), "零占位符形态");
 }
 
-/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 7976 B / 全文 ≤ 8196 B」，测试 doc 写
-/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（7974 /
-/// 8194）；退役阈值与旧实测值零残留（产品模块零旧门限）。
+/// 回归（体量与文案随动）：测试模块头写「骨架 ≤ 8166 B / 全文 ≤ 8386 B」，测试 doc 写
+/// 「抬锚须显式豁免并同批更新四数」；两处 `assert_eq!` 失败文案写死重冻后的实测值（8150 /
+/// 8370）；退役阈值与旧实测值零残留（产品模块零旧门限）。
 #[test]
 fn 体量门限文案随动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("≤ 7976 B") && tests.contains("≤ 8196 B"),
+        tests.contains("≤ 8166 B") && tests.contains("≤ 8386 B"),
         "测试模块头写新门限"
     );
     assert!(
@@ -699,7 +699,7 @@ fn 体量门限文案随动() {
         "测试 doc 写抬锚纪律"
     );
     assert!(
-        tests.contains("7974") && tests.contains("8194"),
+        tests.contains("8150") && tests.contains("8370"),
         "两条 assert_eq! 失败文案写死重冻后的实测值"
     );
 
@@ -824,21 +824,21 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 // 本次：知识文本扩写（`mutates` + 内部定义），门限随实测同步（余量 16 B）
 // ---------------------------------------------------------------------------
 
-/// 正向：骨架字节数按 LF 归一后 `<= 7976`、全文 `<= 8196`；两处**精确断言**按实测值重冻
-/// （门限随实测同步）：实测 7974 / 8194（派生段恒 220 B；门限留 16 B 余量）。
+/// 正向：骨架字节数按 LF 归一后 `<= 8166`、全文 `<= 8386`；两处**精确断言**按实测值重冻
+/// （门限随实测同步）：实测 8150 / 8370（派生段恒 220 B；门限留 16 B 余量）。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 7974, "骨架实测值重冻为 7974 B");
-    assert_eq!(full_bytes, 8194, "全文实测值重冻为 8194 B");
+    assert_eq!(skeleton_bytes, 8150, "骨架实测值重冻为 8150 B");
+    assert_eq!(full_bytes, 8370, "全文实测值重冻为 8370 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
         220,
         "增量全在骨架之外（派生段体量固定 220 B）"
     );
-    assert!(skeleton_bytes <= 7976, "骨架在重冻门限内");
-    assert!(full_bytes <= 8196, "全文在重冻门限内");
+    assert!(skeleton_bytes <= 8166, "骨架在重冻门限内");
+    assert!(full_bytes <= 8386, "全文在重冻门限内");
 }
 
 /// 边界：派生段仍为追加（`full[..head.len()] == head.trim_end()` 且 `full.len() > head.len()`）；
@@ -849,7 +849,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 8194, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 8370, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -860,17 +860,17 @@ fn 体量冻结派生段追加且行尾归一() {
     );
 }
 
-/// 异常：超限时断言文案如实报「超过门限 7976 B / 8196 B」（重冻失败即红，不静默放宽）；零
+/// 异常：超限时断言文案如实报「超过门限 8166 B / 8386 B」（重冻失败即红，不静默放宽）；零
 /// 其它字节改动的可观测面：小节标题与三资产分工三句逐字仍在。
 #[test]
 fn 体量冻结超限文案如实且结构未动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("超过门限 7976 B") && tests.contains("超过门限 8196 B"),
+        tests.contains("超过门限 8166 B") && tests.contains("超过门限 8386 B"),
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 7974 B") && tests.contains("全文体量实测 8194 B"),
+        tests.contains("骨架体量实测 8150 B") && tests.contains("全文体量实测 8370 B"),
         "重冻实测值写进失败文案"
     );
 
@@ -974,7 +974,7 @@ fn 模块doc面改口且段清单与骨架一致() {
     }
 }
 
-/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`7976` / `8196` 与旧门限
+/// 边界（D-16）：该文件内零数字门限（门限只冻结在测试侧）——`8166` / `8386` 与旧门限
 /// 字面在本文件零命中。
 #[test]
 fn 模块头零数字门限() {

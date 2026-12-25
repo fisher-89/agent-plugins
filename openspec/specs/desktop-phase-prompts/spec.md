@@ -114,17 +114,17 @@
   8. **架构盘点与三面表**——先以 explore 代码锚点收敛架构切片：一次 `archi_resolve(files = 锚点)` 取归属与一跳；无归属锚点为候选新模块（显式标为新增并给 `kind` 与预期 `path`）；`### 涉及模块` 按「模块 FQN / 处理 / 预期 path / graph / doc / api」列表；api 只到键名级影响（不写协议）。
 - **`dev-design-planner` / `code-analyze-planner`（登记与接触面相位）** SHALL 指示五件事：
   1. **登记定稿与源码文件范围**——`path` / `entry` / **`api` 三态** / `relation.apis` / `relation.types` 按代码与磁盘事实定稿；**变更清单是源码文件范围的唯一权威**；用 `archi_resolve` 一次把「涉及模块 + 禁止修改模块」展开为源码文件与契约资产落点；`archi_trace` 只读确认依赖方向与影响面；覆盖 proposal `### 涉及模块` 与 AC，契约资产入清单。
-  2. **协议与理由**——**协议文件用原生语言手写**（Rust `pub trait Ops` + `impl Ops for ()` 见证 + `#[path = "<入口主干>.i.rs"] pub mod api_gen;`；TS `export declare` + `satisfies typeof apiGen.<名>` 见证 + `import type * as apiGen from './x.i'`）——**`api` 省略时地址由 `entry` 派生（`<入口主干>.i.<ext>`）；无对外约定就写 `api = "none"`，MUST NOT 编造导出**；写闸只查语法 + 命名，跨元素判据由 `archi_check` 轮末报。理由写模块文档（定稿）。本次新建 / 补登记的元素先 `archi_element` 登记，再写模块文档与协议文件。**`archi_contract(action = "bootstrap")` 已退役（零命中）**。
+  2. **协议与理由**——**协议文件用原生语言手写**（Rust `trait Ops` 默认体（单行转发 `super::` 同名实现）+ 空 `impl Ops for ()` 见证 + `#[path = "<入口主干>.i.rs"] pub mod api_gen;`；TS `export declare` + `satisfies typeof apiGen.<名>` 见证 + `import type * as apiGen from './x.i'`）——**`api` 省略时地址由 `entry` 派生（`<入口主干>.i.<ext>`）；无对外约定就写 `api = "none"`，MUST NOT 编造导出**；写闸只查语法 + 命名，跨元素判据由 `archi_check` 轮末报。理由写模块文档（定稿）。本次新建 / 补登记的元素先 `archi_element` 登记，再写模块文档与协议文件。**`archi_contract(action = "bootstrap")` 已退役（零命中）**。
   3. **协议头注释块与格式化**——`archi_contract(action = "format")` 刷协议头注释块（规则 R0），MUST NOT 手改头注释块；零产出是正常形态。**`archi_contract(action = "generate")` 已退役（零命中）**。
   4. **MUST NOT 改拓扑**——缺元素 / 缺边 / `kind` 错不是本相位可修的东西：停下并说明，由用户裁决 `backtrack` 回 proposal（或改用架构页会话）。
   5. **自查**——`archi_check` 与 `archi_detail` 双查；`code-analyze` 另加**执行前提**（逐字沿用）。
 - **`code-analyze-planner` 的执行前提**：逐字沿用。
 - **设计顺序（跨相位）**：`proposal` 先边界与依赖（拓扑）；`dev-design` / `code-analyze` 再定接触面（**协议声明**）、最后写理由（文档散文）。
-- **`test-design-planner` 的契约资产核对**：该 md SHALL 说明 `archi_detail` 返回的**接口面**是**测试面的唯一来源**——有效协议时把每个操作与每个具名类型（纯引用除外）作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块 FQN**；测试范围 SHALL 以 proposal 的 `### 涉及模块` 为上限。并 SHALL 明写七件事：① **协议是手写真相**（MUST NOT 用 grep 源码导出的方式替代它）；② 设计期只判**契约面覆盖**这一个静态事实，覆盖率归因 MUST NOT 写进 `test-design.md`；③ 章节粒度（逐字沿用）；④ 契约资产核对（模块文档 / **协议文件** / 模型声明；必须先在盘，缺失时在 `## 不可测试项` 如实记录）；⑤ 契约与 `design.md` 一致性核对（`design.md` 的公共 API / 类型新增或修改条目必须能在**协议声明**找到对应 op / 具名类型，否则在 `## 不可测试项` 点名登记；**接口面留白（`api = "none"`）时 `design.md` 明写留白与原因**，用例条件取 `design.md` 与 spec）；⑥ `## 间接覆盖`；⑦ 测试文件清单唯一表达。该 md MUST NOT 复述**协议写法词汇**（`pub trait Ops` / `export declare` 等语法教学不进 test-design 语料；接口面的派生输入由 `archi_detail` 载荷给出）。
+- **`test-design-planner` 的契约资产核对**：该 md SHALL 说明 `archi_detail` 返回的**接口面**是**测试面的唯一来源**——有效协议时把每个操作与每个具名类型（纯引用除外）作为 `#### 待测功能` 的派生输入，`### <左侧> -> <测试文件>` 的左侧写**模块 FQN**；测试范围 SHALL 以 proposal 的 `### 涉及模块` 为上限。并 SHALL 明写七件事：① **协议是手写真相**（MUST NOT 用 grep 源码导出的方式替代它）；② 设计期只判**契约面覆盖**这一个静态事实，覆盖率归因 MUST NOT 写进 `test-design.md`；③ 章节粒度（逐字沿用）；④ 契约资产核对（模块文档 / **协议文件** / 模型声明；必须先在盘，缺失时在 `## 不可测试项` 如实记录）；⑤ 契约与 `design.md` 一致性核对（`design.md` 的公共 API / 类型新增或修改条目必须能在**协议声明**找到对应 op / 具名类型，否则在 `## 不可测试项` 点名登记；**接口面留白（`api = "none"`）时 `design.md` 明写留白与原因**，用例条件取 `design.md` 与 spec）；⑥ `## 间接覆盖`；⑦ 测试文件清单唯一表达。该 md MUST NOT 复述**协议写法词汇**（`trait Ops` / `export declare` 等语法教学不进 test-design 语料；接口面的派生输入由 `archi_detail` 载荷给出）。
 - **清单 ID 序的消费面**：逐字沿用（T1–T14；`finish_step` 的 `id.enum` 由 `checklist_entries(prompt)` 派生）。
 - **test-gen 清单 ID 序**：逐字沿用（G1–G9）。
 - **`test-design-evaluator` 的 T11**：对象为 `design.md` 变更清单中的架构契约资产（模块文档 / **协议文件** / 架构模型声明）；「由桌面端检查工具承接」不构成落地证据。
-- **`implementation-generator` 的契约纪律句**：① **不改协议**（协议与模块文档受相位锁 / 纪律保护；写闸坏文本零落盘）；② **协议未就位 / 对不上时按 `archi_check` 逐条修**（本相位无 `archi_contract`，据响应指路转告用户）；③ **两条出路**（协议对就**改代码追上它**；协议确实不可实现或写错，就停下来说明冲突，由用户裁决 `backtrack` 回 dev-design）；④ **继承协议类型**——先整读**协议文件**（`.i.*`），**类型以它为准，MUST NOT 重复声明同名类型**；实现 `use` 协议（`use …::api_gen::*` / `import type * as apiGen`），签名见证合规（`impl Ops for ()` / `satisfies typeof apiGen.x`）；⑤ **红线**：实现文件不得把协议当生成物改写（协议是手写真相）。
+- **`implementation-generator` 的契约纪律句**：① **不改协议**（协议与模块文档受相位锁 / 纪律保护；写闸坏文本零落盘）；② **协议未就位 / 对不上时按 `archi_check` 逐条修**（本相位无 `archi_contract`，据响应指路转告用户）；③ **两条出路**（协议对就**改代码追上它**；协议确实不可实现或写错，就停下来说明冲突，由用户裁决 `backtrack` 回 dev-design）；④ **继承协议类型**——先整读**协议文件**（`.i.*`），**类型以它为准，MUST NOT 重复声明同名类型**；实现 `use` 协议（`use …::api_gen::*` / `import type * as apiGen`），签名见证合规（空 `impl Ops for ()` / `satisfies typeof apiGen.x`）；⑤ **红线**：实现文件不得把协议当生成物改写（协议是手写真相）。
 - **`code-analyze-evaluator` 的 CA9 与 `code-review-evaluator` 的 C11**：CA9 核对**协议文件在盘**（留白 `api = "none"` 也算合法态）与模型已声明接口面；C11 判「契约声明的行为在代码中已实现」，名字存在性不归本条、无契约面记 pass 并注明、覆盖面只到本次变更涉及的模块；C11 的接口面读数经 `archi_detail`。
 - **其余 md 的写入约束按产物风险分档**：逐字沿用（锁定句 MUST NOT 含 ASCII 子串 `archi`、evaluator md 零 `backtrack` 字样）。
 - **两半的落点**：逐字沿用（`implementation-generator` 命中 `archi_detail` / `archi_resolve` / `archi_check`、`code-review-evaluator` 命中 `archi_detail` + `archi_resolve`、`code-analyze-evaluator` 命中 `archi_detail` + `archi_search` + `archi_resolve`，三者 MUST NOT 提及 `archi_contract`）。
@@ -203,7 +203,7 @@
 #### Scenario: dev-design / code-analyze 指示协议写法与 format
 
 - **WHEN** 审查 `dev-design-planner.md` 与 `code-analyze-planner.md` 的协议相关段
-- **THEN** 两 md 均含：① 协议文件用原生语言手写（Rust `pub trait Ops` + `impl Ops for ()` 见证 + `#[path] mod api_gen` 接线；TS `export declare` + `satisfies`）；② `api = "none"` 表达「无对外约定 / 尚未定义」，禁止编造导出；③ `archi_contract(action = "format")` 刷头注释块、`MUST NOT` 手改块内文本；④ 写闸只查语法 + 命名、跨元素判据由 `archi_check` 报；⑤ 零 `bootstrap` / `generate` / `.schema.json`
+- **THEN** 两 md 均含：① 协议文件用原生语言手写（Rust `trait Ops` 默认体 + 空 `impl Ops for ()` 见证 + `#[path] mod api_gen` 接线；TS `export declare` + `satisfies`）；② `api = "none"` 表达「无对外约定 / 尚未定义」，禁止编造导出；③ `archi_contract(action = "format")` 刷头注释块、`MUST NOT` 手改块内文本；④ 写闸只查语法 + 命名、跨元素判据由 `archi_check` 报；⑤ 零 `bootstrap` / `generate` / `.schema.json`
 
 #### Scenario: 拓扑 / 登记两段 handoff 可指认
 
@@ -248,7 +248,7 @@
 #### Scenario: schema 词汇在 prompt 语料内零命中
 
 - **WHEN** 对 14 个 md 做机械检查
-- **THEN** `.schema.json` / `x-function` / `x-class` / `x-constructor` / `x-static` / `$defs` / `$ref` / `bootstrap` / `archi_contract(action = "generate")` 全零命中；`schemaPath` / `generatedPath` 零命中（路径键表换 `contractPath` / `apiPath`）；`api = "none"` 与「协议文件」「`pub trait Ops`」「`export declare`」在命中写权的三份 planner md 内逐名在场
+- **THEN** `.schema.json` / `x-function` / `x-class` / `x-constructor` / `x-static` / `$defs` / `$ref` / `bootstrap` / `archi_contract(action = "generate")` 全零命中；`schemaPath` / `generatedPath` 零命中（路径键表换 `contractPath` / `apiPath`）；`api = "none"` 与「协议文件」「`trait Ops`」「`export declare`」在命中写权的三份 planner md 内逐名在场
 
 ### Requirement: `design.md` 的模块层级与归属对齐
 

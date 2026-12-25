@@ -152,7 +152,7 @@
 | `ApiUnexpected` | `apiUnexpected` | 留白被违反（**单形态**）：`api = "none"` 而派生协议地址上 **i 文件在盘** | `entry` |
 | **`ApiUnfulfilled`** | **`apiUnfulfilled`** | **有约定无兑现**（旧 `apiMissing` 改名）：协议声明集声明的 op / 类型在实现导出集里不存在 | `contract` |
 | `ApiUndeclared` | `apiUndeclared` | 实现有 external 面但协议未声明（**唯一完备性判据**，只报非 Function；`warn`） | `contract` |
-| `ApiRelationMismatch` | `apiRelationMismatch` | 关系 `apis` / `types` 的名字不在目标元素**协议公共面**（`pub trait Ops` 方法 / `pub` 类型 / 协议 reexport）——未导出 / 内部定义 / 协议里完全缺席都算；目标无协议地址（`api = none` / `path` 空 / 派生不出）跳过不报 | `relation` |
+| `ApiRelationMismatch` | `apiRelationMismatch` | 关系 `apis` / `types` 的名字不在目标元素**协议公共面**（`trait Ops` 方法 / `pub` 类型 / 协议 reexport）——未导出 / 内部定义 / 协议里完全缺席都算；目标无协议地址（`api = none` / `path` 空 / 派生不出）跳过不报 | `relation` |
 | `ApiShadowing` | `apiShadowing` | 父协议与子元素协议**声明的类型名集**交集非空 | `reexport` |
 | `ApiNestedCrossCrate` | `apiNestedCrossCrate` | 嵌套元素父子分属不同 crate（读 `path`，与协议无关） | `nesting` |
 | **`ProtocolForeignDep`** | **`protocolForeignDep`** | **红线 R1a**：协议文件的 `use` / `import` 指向**非协议文件**（实现文件） | `protocol` |
@@ -235,22 +235,22 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 - **实现段单支首错**：同一元素在该段内只产一条（② 优先于 ③）——同一个对象的同一类缺口进阶。`apiEntryMissing` 仍 MUST NOT 收紧为 `error`。
 - **③ 的位置**：`apiUnexpected` 与文档 / 协议是否在盘无关，恒 `error`；在 `api = none` 支内排第一。
 - **ⓒ 的判定 SHALL 单点取自 `paths::entry_state`**：`Resolved` ⇒ 零条；`Absent(Undeclared)` / `Invalid(_)` ⇒ 一条 `apiEntryMissing`；`Absent(Disabled)` ⇒ 零条。
-- **② 的声明集 / 导出集口径**：声明集 = **协议声明集**（`pub trait Ops` 方法 / `pub` 类型 / `pub use` reexport；TS `export declare` / `interface` / `type` / `export type {…} from`）；导出集 = **实现导出集**（元素边界内的 `external` 代码导出，**排除协议文件**；TS 经入口导出闭包可达，见 `desktop-archi-api`）。记号逐字沿用：名字比较按字面（MUST NOT 跨语言大小写转换或驼峰归一）；TestOnly 符号不计入实现存在性；签名 / 成员完整性归编译器（已接线 2 份）与 `apiUnfulfilled` 存在性判据。
+- **② 的声明集 / 导出集口径**：声明集 = **协议声明集**（`trait Ops` 方法 / `pub` 类型 / `pub use` reexport；TS `export declare` / `interface` / `type` / `export type {…} from`）；导出集 = **实现导出集**（元素边界内的 `external` 代码导出，**排除协议文件**；TS 经入口导出闭包可达，见 `desktop-archi-api`）。记号逐字沿用：名字比较按字面（MUST NOT 跨语言大小写转换或驼峰归一）；TestOnly 符号不计入实现存在性；签名 / 成员完整性归编译器（已接线 2 份）与 `apiUnfulfilled` 存在性判据。
 - **`apiUndeclared` 只读协议声明集**，MUST NOT 并读 markdown；协议声明的伴生 / 内部符号不算未声明导出（`type_only` 来源排除逐字沿用）；`apiUndeclared` 仍只报**非 Function** 符号。
-- **`apiRelationMismatch` 的取值域**：目标元素协议公共面（`pub trait Ops` 方法 / `pub` 类型 / 协议 reexport），目标无协议地址则跳过不报，留白面照报；公共导出名可进 `apis` 或 `types` 任一清单（消费侧种类判据不变）。
+- **`apiRelationMismatch` 的取值域**：目标元素协议公共面（`trait Ops` 方法 / `pub` 类型 / 协议 reexport），目标无协议地址则跳过不报，留白面照报；公共导出名可进 `apis` 或 `types` 任一清单（消费侧种类判据不变）。
 - **pair 锚点的形状不变**；pair 锚点 MUST NOT 引用 `Model.relations`（`protocolForeignDep` / `protocolUndeclaredDep` 例外——它们本就以 `use` 事实 + relation 名单为输入：`protocolUndeclaredDep` 读 `apis ∪ types`，`protocolForeignDep` 只看目标是否协议文件）。
 - **零第二份判定**：十二判据 SHALL 只有一处实现（`crates/core/archi/src/api/check.rs`），命令面与门禁面 MUST NOT 各写一份。
 - **零启用前置**：判据面 MUST NOT 有「接口面是否启用」这一层——全部 `path` 非空元素恒参与判据。
 
 #### Scenario: 协议声明 op 而代码无
 
-- **WHEN** 元素协议在案、入口存在，`pub trait Ops` 声明 `parse` 与 `all_conclusions` 两个 op，实现只有 `parse`
+- **WHEN** 元素协议在案、入口存在，`trait Ops` 声明 `parse` 与 `all_conclusions` 两个 op，实现只有 `parse`
 - **THEN** 报一条 `apiUnfulfilled`，点名 `all_conclusions`；同元素不再出第二条实现段判据（首错）
 
 #### Scenario: class 成员 / 签名归编译器
 
 - **WHEN** 协议声明 class `Widget`（构造 / 静态 / 方法）与 function `parse`，实现分别写 `impl WidgetProtocol for Widget` 与 `pub fn parse`，签名故意与协议不一致
-- **THEN** 判据面零 `apiUnfulfilled`（存在性成立）且零签名判据；签名不符由编译器报 E0046 / E0053 / E0308；脚本 MUST NOT 归一化比较签名
+- **THEN** 判据面零 `apiUnfulfilled`（存在性成立）且零签名判据；签名不符由编译器报 E0061 / E0308；脚本 MUST NOT 归一化比较签名
 
 #### Scenario: TS 导出类型轴分流（存在性不看面）
 
@@ -345,7 +345,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 #### Scenario: 实现未兑现时红且修复路径唯一
 
 - **WHEN** 某元素协议在盘并声明了 `foo`，实现未导出 `foo`，在 `implement/executor` 相位取报告
-- **THEN** 报告含一条 `apiUnfulfilled`（`error` 档 ⇒ `status = errors` 且 `passed = false`）；使判据转绿的唯一动作是代码导出 `foo`（或补齐 `impl Ops for ()` 见证转发）
+- **THEN** 报告含一条 `apiUnfulfilled`（`error` 档 ⇒ `status = errors` 且 `passed = false`）；使判据转绿的唯一动作是代码导出 `foo`（或补齐 `trait Ops` 默认体转发与空 `impl Ops for ()` 见证）
 
 #### Scenario: 契约确有错时走 backtrack 而非就地改
 
@@ -376,7 +376,7 @@ pair 锚点（不进元素循环，与元素锚点并列、互不挤占）
 
 `check.rs` `remedies` 的 `apiUnfulfilled` 出路句 SHALL 保留 Rust 侧 `pub fn` / 见证 / 接线指路，MUST NOT 再引用 schema 词汇（`impl <C>Protocol` / `$defs` / `x-function`）：
 
-- **分派不变**：出路句仍按 `paths::entry_language` 分派；Rust 分支给 `pub fn <op>`（或实现文件 `impl Ops for ()` 的见证转发）/ `#[path] mod api_gen` 接线；TypeScript 分支给 `export function` / `export const` / `satisfies typeof apiGen.x`；入口语言未知给中性措辞。
+- **分派不变**：出路句仍按 `paths::entry_language` 分派；Rust 分支给 `pub fn <op>`（或 `trait Ops` 默认体转发 + 空 `impl Ops for ()` 见证）/ `#[path] mod api_gen` 接线；TypeScript 分支给 `export function` / `export const` / `satisfies typeof apiGen.x`；入口语言未知给中性措辞。
 - **别名分支退役**：旧句 `pub use <mod>::<原> as <别名>;` 的对象是旧 `$ref` op reexport 契约词汇（已 REMOVED）；新出路句 MUST NOT 再教 agent 写协议别名（原生取向 = 不写）。
 - **判据结论不分叉**：本要求只改文案——`apiUnfulfilled` 的 kind / 档位 / 求值 / 首错序、`ArchiApiFinding` 形状、词汇面零改动；`check_test.rs` 的文案断言同批随动。
 
@@ -402,7 +402,7 @@ Rust 取数面仍抽 `pub type`（`External ∧ kind ≠ Type 系` 仍计入实�
 
 #### Scenario: 协议里的 `pub type` 不自证
 
-- **WHEN** 元素协议写 `pub type RunId = String;` 与 `pub trait Ops { fn new_run_id() -> String; }`，实现只导出 `new_run_id`
+- **WHEN** 元素协议写 `pub type RunId = String;` 与 `trait Ops { fn new_run_id() -> String { super::new_run_id() } }`，实现只导出 `new_run_id`
 - **THEN** 实现导出集不含 `RunId`（协议排除）；`apiUndeclared` 零条目；协议声明集含 `RunId` 作为 type
 
 ### Requirement: 协议红线两闸与软性继承判据（`protocol` 组）

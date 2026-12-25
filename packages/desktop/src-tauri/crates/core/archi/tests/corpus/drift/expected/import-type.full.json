@@ -54,7 +54,7 @@
       "category": "api",
       "element": "App.Auth",
       "target": null,
-      "message": "元素 App.Auth 应有一份协议而 i 文件不在盘：src/auth/token.i.ts——按该包原生语言手写协议（Rust `pub trait Ops` + `pub struct/enum/type`；TS `export declare`）；本模块确实无公共 API 就写 `api = \"none\"`",
+      "message": "元素 App.Auth 应有一份协议而 i 文件不在盘：src/auth/token.i.ts——按该包原生语言手写协议（Rust `trait Ops` 默认体 + `pub struct/enum/type`；TS `export declare`）；本模块确实无公共 API 就写 `api = \"none\"`",
       "occurrences": []
     },
     {
@@ -62,7 +62,7 @@
       "category": "api",
       "element": "App.Billing",
       "target": null,
-      "message": "元素 App.Billing 应有一份协议而 i 文件不在盘：src/billing/x.i.ts——按该包原生语言手写协议（Rust `pub trait Ops` + `pub struct/enum/type`；TS `export declare`）；本模块确实无公共 API 就写 `api = \"none\"`",
+      "message": "元素 App.Billing 应有一份协议而 i 文件不在盘：src/billing/x.i.ts——按该包原生语言手写协议（Rust `trait Ops` 默认体 + `pub struct/enum/type`；TS `export declare`）；本模块确实无公共 API 就写 `api = \"none\"`",
       "occurrences": []
     },
     {

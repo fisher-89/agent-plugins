@@ -143,7 +143,7 @@ fn 单点性_派生实现恰一份且落账侧零第二份实现体() {
     let mut definition_sites: Vec<String> = Vec::new();
     for path in collect("src") {
         // 测试文件本体不计入产品定义面（其内为断言用字面量，非实现）；协议文件
-        // 只声明不实现（`pub trait Ops` 方法 / 见证转发），不是第二份定义
+        // 签名只写一次（`trait Ops` 方法默认体转发 / 空 `impl Ops for ()` 见证），不是第二份定义
         let display = path.to_string_lossy().replace('\\', "/");
         if display.ends_with("_test.rs") || display.ends_with(".i.rs") {
             continue;

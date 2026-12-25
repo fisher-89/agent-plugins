@@ -533,7 +533,7 @@ pub struct ArchiTopologyAsset {
 
 /// 接口资产：**协议文件**的声明名摘要与一句话判读（**零 content**）。
 ///
-/// 四个名字数组即定义（来源 = 协议声明集）：`ops` = `pub trait Ops` 的方法 /
+/// 四个名字数组即定义（来源 = 协议声明集）：`ops` = `trait Ops` 的方法 /
 /// `export declare function|const`、`classes` = `export declare class`、`types` =
 /// `pub struct/enum/type` / `export interface|type`、`reexports` = 协议 reexport
 /// （`pub use …::X;` / `export type { X } from './y.i'`）。整读协议文件会灌爆上下文，且
@@ -548,7 +548,7 @@ pub struct ArchiInterfaceAsset {
     pub present: bool,
     /// 文件字节数（不在盘 ⇒ `0`）
     pub bytes: u64,
-    /// 操作名（`pub trait Ops` 方法 / `export declare function|const`；去重、字典序）
+    /// 操作名（`trait Ops` 方法 / `export declare function|const`；去重、字典序）
     pub ops: Vec<String>,
     /// class 名（`export declare class`；去重、字典序）
     pub classes: Vec<String>,

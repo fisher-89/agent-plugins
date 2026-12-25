@@ -34,7 +34,7 @@
 #[allow(dead_code)]
 mod api_gen;
 // 本 crate 各模块用 `crate::<类型名>` 取协议声明的类型（`lib.i.rs` 的 `pub struct/enum/type`
-// 一族与 `impl Ops for ()` 见证行），本行是唯一的接线点。`clippy --fix` 会把未使用导入
+// 一族与 `impl Ops for () {}` 空见证行），本行是唯一的接线点。`clippy --fix` 会把未使用导入
 // 当死代码删掉，而删除后接线静默失效，故显式 `allow`。
 #[allow(unused_imports)]
 pub use api_gen::*;

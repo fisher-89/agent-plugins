@@ -3,10 +3,10 @@
 ## 三资产分工
 TOML 答拓扑：谁在谁的里面、谁依赖谁。协议文件（`<入口主干>.i.rs` / `<入口主干>.i.ts`，**手写真相**，唯一凭据）答接触面：跨过这条边时它长什么样；地址由 TOML `api` 三态给出（省略 = 由 `entry` 派生 / `"none"` = 尚未定义 i 文件 / 路径 = 显式协议地址）。md 答理由：以跨 api 视角写业务功能与注意事项，不按接口叙事。过度设计 = 回答自己不该回答的那个。文档是产品面（架构页渲染给用户读）。
 
-## 协议写法（语言原生，手写、只声明不实现）
-- **Rust**：`pub trait Ops { … }` 是 op 的唯一声明面（自由 `pub fn f();` 无体是 E0642）；async 声明写 `-> impl Future<Output = T> + Send`（RPITIT）；`pub struct` / `enum` / `type` 是 type；`pub use …::X;` 是 reexport。公共面判据：`pub trait Ops` 的方法 = op、`pub struct` / `enum` / `type` = type、非 `pub` = 内部。
+## 协议写法（语言原生，手写、签名只写一次）
+- **Rust**：`trait Ops { … }` 是 op 的唯一声明面（非 `pub`；头部加 `#[allow(dead_code, async_fn_in_trait)]`）；签名写一次——方法默认体里转发 `super::` 同名实现（单行，参数/返回不符由编译器报）；async 直接写 `async fn`；`pub struct` / `enum` / `type` 是 type；`pub use …::X;` 是 reexport。公共面判据：`trait Ops` 的方法 = op、`pub struct` / `enum` / `type` = type、非 `pub` = 内部。
 - **TS**：`export declare function` / `export declare const` 是 op、`export declare class` 是 class、`export interface` / `export type` 是 type；**反向只认 `export declare`**，有体实现不进协议；async 写 `Promise<T>`。
-- **见证**：Rust 写 `impl Ops for ()`；TS 写 `<名> satisfies typeof apiGen.<名>;`。
+- **见证**：Rust 写空 `impl Ops for ()`（即 `impl Ops for () {}`，仅作 S2 标记；签名在 trait 默认体里）；TS 写 `<名> satisfies typeof apiGen.<名>;`。
 - **踩坑 T1–T9**：T1 `typeof import()` 被禁（须命名空间类型导入）· T2 见证不用 const 绑定形式（未用告警）· T3 见证用 `satisfies` 表达式语句 · T4 `declare async` 非法（写 `Promise<T>`）· T5 协议 class 成员显式 `public`、constructor 不写 `public` · T6 未用的类型导入另计告警 · T7 类型循环合法 · T8 `declare` 写在 `.ts` 合法、含 `export` 即模块 · T9 `satisfies` 对 class 验构造 + 静态侧。
 - **实现侧须知**：Rust 走 `#[path] mod api_gen`、TS 走命名空间类型导入；接线 / 见证 / 跨元素纪律见协议文件头注释，`archi_contract(action = "format")` 刷。
 - **命名**：协议里的名字就是源码标识符，逐字相等，不做大小写折叠或驼峰归一；Rust 类型 `PascalCase`、方法 `snake_case`、trait 名恒 `Ops`；文件内不得重名。
@@ -19,7 +19,7 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。协议文件（`<入口主�
 - 模块内共识：不写在协议上、但改代码前必须知道的约定（错误处理、并发、生命周期、命名）；
 - 关键状态 / 枚举 / 配置：取值全集与含义、默认值、状态迁移；
 - 特殊场景：按 Q&A 记「条件 → 反应」（什么条件下出现、应作何反应）。
-单个 api 的调用语义 / 边界 / 失败条件写进协议该声明的 doc 注释。文档写业务功能与注意事项、语义 / 默认值 / 迁移条件，不写协议语法（`pub trait Ops` / `export declare` / `#[path]`）；类型与签名归协议。
+单个 api 的调用语义 / 边界 / 失败条件写进协议该声明的 doc 注释。文档写业务功能与注意事项、语义 / 默认值 / 迁移条件，不写协议语法（`trait Ops` / `export declare` / `#[path]`）；类型与签名归协议。
 
 ## 拓扑与登记两层
 拓扑（人的决策）：元素 / `kind` / 层级 / 关系方向与 `desc` / `summary` / `metadata`；登记簿（代码与磁盘事实）：`path` / `entry` / `api` / 关系上选用的名字。判据：该字段的值能不能从代码或磁盘事实里读出来？能 ⇒ 登记，不能 ⇒ 拓扑。
@@ -56,4 +56,4 @@ TOML 答拓扑：谁在谁的里面、谁依赖谁。协议文件（`<入口主�
 - `package`：一个包（最小编译单元 / 独立依赖），`path` 至多一条包根，纯容器可留空；
 - `module`：模块（crate / 目录型模块 / 视图 / 单文件组件），`path` 必填、可多条；
 - `composite`：纯分层容器（不承载实现，可嵌套在任意类型之上）。
-接口面留白写空协议（`pub trait Ops {}` + 无类型 / `export {}`），不要编造导出。`api` 三态：省略 = 承诺协议（由 `entry` 派生地址，文件不在盘即 `apiMissing`）；`"none"` 显式无协议面（不写 i 文件）；显式路径 = 协议在别处。**i 文件在盘但空声明 = 留白；i 文件不在盘 = 缺失**，两者不同。
+接口面留白写空协议（`trait Ops {}` + 无类型 / `export {}`），不要编造导出。`api` 三态：省略 = 承诺协议（由 `entry` 派生地址，文件不在盘即 `apiMissing`）；`"none"` 显式无协议面（不写 i 文件）；显式路径 = 协议在别处。**i 文件在盘但空声明 = 留白；i 文件不在盘 = 缺失**，两者不同。

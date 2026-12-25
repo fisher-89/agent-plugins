@@ -7,9 +7,10 @@
 //! 留到轮末 `archi_check` / `archi_api_check`。
 //!
 //! **命名四判据**（照 `desktop-archi-api` 的协议约定）：① trait 名必须 `Ops`；② **顶层自由
-//! fn 一律拒**（协议文件只声明不实现：op 写进 `pub trait Ops`、见证写 `impl Ops for ()`；
-//! 顶层无体 `fn f();` 在 Rust 语法非法，归 [`ApiError::Syntax`]）；③ Rust 类型 `PascalCase` /
-//! 方法 `snake_case`、TS 成员写 `public` 且 constructor 不写 `public`；④ 文件内不得重名。
+//! fn 一律拒**（协议文件只声明不实现：op 写进 `trait Ops` 默认体并转发 `super::` 同名实现、
+//! 见证写 `impl Ops for () {}`；顶层无体 `fn f();` 在 Rust 语法非法，归 [`ApiError::Syntax`]）；
+//! ③ Rust 类型 `PascalCase` / 方法 `snake_case`、TS 成员写 `public` 且 constructor 不写
+//! `public`；④ 文件内不得重名。
 //!
 //! **语法错与命名错可辨**：语法失败 ⇒ [`ApiError::Syntax`]，命名 / 重名失败 ⇒
 //! [`ApiError::Contract`]（`drift::check` 据此映射 `CheckError::Syntax`）。
@@ -56,22 +57,15 @@ fn verify_rust(source: &str) -> Result<(), ApiError> {
         match item {
             syn::Item::Trait(item_trait) => {
                 let name = item_trait.ident.to_string();
-                if !matches!(&item_trait.vis, syn::Visibility::Public(_)) {
-                    return Err(ApiError::Contract(format!(
-                        "第 {} 行：协议 trait MUST 是 `pub trait Ops`（期望 `pub`）——把第 {} 行的 `trait {name}` 改成 `pub trait Ops`",
-                        item_trait.ident.span().start().line,
-                        item_trait.ident.span().start().line
-                    )));
-                }
                 if name != "Ops" {
                     return Err(ApiError::Contract(format!(
-                        "第 {} 行：协议 trait 名必须 `Ops`（读到 `{name}`）——重命名为 `pub trait Ops`",
+                        "第 {} 行：协议 trait 名必须 `Ops`（读到 `{name}`）——重命名为 `trait Ops`",
                         item_trait.ident.span().start().line
                     )));
                 }
                 if !names.insert(name) {
                     return Err(ApiError::Contract(format!(
-                        "第 {} 行：文件内重名（`Ops` 已声明）——一个协议文件只许一个 `pub trait Ops`",
+                        "第 {} 行：文件内重名（`Ops` 已声明）——一个协议文件只许一个 `trait Ops`",
                         item_trait.ident.span().start().line
                     )));
                 }
@@ -88,7 +82,7 @@ fn verify_rust(source: &str) -> Result<(), ApiError> {
                     }
                     if !names.insert(format!("Ops::{method_name}")) {
                         return Err(ApiError::Contract(format!(
-                            "第 {line} 行：文件内重名（`{method_name}` 已声明）——`pub trait Ops` 内不得有同名方法"
+                            "第 {line} 行：文件内重名（`{method_name}` 已声明）——`trait Ops` 内不得有同名方法"
                         )));
                     }
                 }
@@ -106,7 +100,7 @@ fn verify_rust(source: &str) -> Result<(), ApiError> {
                 let name = item_fn.sig.ident.to_string();
                 let line = item_fn.sig.ident.span().start().line;
                 return Err(ApiError::Contract(format!(
-                    "第 {line} 行：顶层自由 fn `{name}` 非法——协议文件只声明不实现：op 写进 `pub trait Ops`；见证写 `impl Ops for ()`"
+                    "第 {line} 行：顶层自由 fn `{name}` 非法——协议文件只声明不实现：op 写进 `trait Ops` 默认体；见证写 `impl Ops for () {{}}`"
                 )));
             }
             // 顶层无体 `fn f();`：`syn` 解成 `Item::Verbatim`（无函数体不是合法模块项），
@@ -114,7 +108,7 @@ fn verify_rust(source: &str) -> Result<(), ApiError> {
             syn::Item::Verbatim(tokens) if is_bodyless_fn(tokens) => {
                 let line = tokens.span().start().line;
                 return Err(ApiError::Syntax(format!(
-                    "第 {line} 行：协议顶层无体自由 fn 非法（无函数体的 `fn` 不是合法模块项）——op 写进 `pub trait Ops`；见证写 `impl Ops for ()`"
+                    "第 {line} 行：协议顶层无体自由 fn 非法（无函数体的 `fn` 不是合法模块项）——op 写进 `trait Ops` 默认体；见证写 `impl Ops for () {{}}`"
                 )));
             }
             _ => {}

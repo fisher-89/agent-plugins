@@ -247,7 +247,7 @@ pub fn load_contracts(root: &Path, elements: &[ArchiElement]) -> Result<ApiSnaps
         }
         // 已接线元素把协议编进 crate（`#[path] mod api_gen; pub use api_gen::*;`）：协议里的
         // **类型声明**就是本元素的类型真身（实现文件不重复声明同名类型），故随实现导出集一并
-        // 计入；协议自己的 `pub trait Ops` / 见证 / 常量不进导出集（否则协议自证）。
+        // 计入；协议自己的 `trait Ops` / 见证 / 常量不进导出集（否则协议自证）。
         if wired.get(&element.fqn).copied().unwrap_or(false) {
             if let Some(symbols) = symbols.get_mut(&element.fqn) {
                 symbols.extend(

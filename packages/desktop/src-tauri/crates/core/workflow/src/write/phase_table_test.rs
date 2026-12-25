@@ -4248,7 +4248,7 @@ fn 测试设计评估者清单第十项在场且前九项保留() {
     let text = prompt_text("test-design-evaluator");
     assert!(text.contains("| T10 | 契约面覆盖 |"), "T10 行在位");
     for needle in [
-        "协议的每个 `pub trait Ops` 方法 / `export declare` 与类型声明",
+        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
         "在 `#### 待测功能` 里有条目",
         "在 `#### 用例` 里有用例",
         "判据取引擎的接口面读数",
@@ -5537,7 +5537,7 @@ fn 测试设计评估者清单口径换面与项数随动() {
         );
     }
     for needle in [
-        "协议的每个 `pub trait Ops` 方法 / `export declare` 与类型声明",
+        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
         "判据取引擎的接口面读数",
     ] {
         assert!(prompt.contains(needle), "T10 既有判据保留：缺「{needle}」");
@@ -5696,7 +5696,7 @@ fn 协议约定逐名在场且矩阵步序不变() {
     for name in ["dev-design-planner", "code-analyze-planner"] {
         let text = prompt_text(name);
         for needle in [
-            "pub trait Ops",
+            "trait Ops",
             "impl Ops for ()",
             "#[path = \"<入口主干>.i.rs\"] pub mod api_gen;",
             "export declare function",

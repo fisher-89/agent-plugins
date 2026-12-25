@@ -1764,7 +1764,9 @@ pub fn extract_protocol(
     for item in &parsed.items {
         match item {
             syn::Item::Trait(item_trait) => {
-                if !is_pub(&item_trait.vis) || item_trait.ident != "Ops" {
+                // 协议 trait 统一名 `Ops`（非 `pub` 也认：`#[allow(dead_code, async_fn_in_trait)] trait Ops`
+                // 是推荐形态——只被空 `impl Ops for ()` 引用，不导出给消费侧）。
+                if item_trait.ident != "Ops" {
                     continue;
                 }
                 for trait_item in &item_trait.items {
@@ -1785,10 +1787,13 @@ pub fn extract_protocol(
                         })
                         .collect();
                     let (returns, is_async) = match &signature.output {
-                        syn::ReturnType::Default => (ApiType::Unknown("()".to_owned()), false),
+                        syn::ReturnType::Default => (
+                            ApiType::Unknown("()".to_owned()),
+                            signature.asyncness.is_some(),
+                        ),
                         syn::ReturnType::Type(_, ty) => match future_output(ty) {
                             Some(inner) => (convert_type(inner), true),
-                            None => (convert_type(ty), false),
+                            None => (convert_type(ty), signature.asyncness.is_some()),
                         },
                     };
                     set.symbols.push(ApiSymbol {
@@ -1992,7 +1997,8 @@ fn is_protocol_module_path(segments: &[String]) -> bool {
     segments.iter().any(|segment| segment == "api_gen")
 }
 
-/// `impl Future<Output = T>` / `-> impl Future<Output = T> + Send` 的 `T`（RPITIT 声明面）。
+/// `impl Future<Output = T>` / `-> impl Future<Output = T> + Send` 的 `T`（RPITIT 声明面；
+/// `async fn` 的返回类型不经此函数，由 `signature.asyncness` 判 async）。
 fn future_output(ty: &syn::Type) -> Option<&syn::Type> {
     match ty {
         syn::Type::ImplTrait(impl_trait) => {

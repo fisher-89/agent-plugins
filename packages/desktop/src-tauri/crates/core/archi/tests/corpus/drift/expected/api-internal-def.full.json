@@ -63,7 +63,7 @@
       "category": "relation",
       "element": "App.Consumer",
       "target": "App.Mod",
-      "message": "关系 App.Consumer → App.Mod 的 `apis` 名单 `Hidden` 不在目标元素的协议声明集（`pub trait Ops` 方法 / `pub` 类型 / 协议 reexport）——先在目标协议声明，或改引已声明的名字",
+      "message": "关系 App.Consumer → App.Mod 的 `apis` 名单 `Hidden` 不在目标元素的协议声明集（`trait Ops` 方法 / `pub` 类型 / 协议 reexport）——先在目标协议声明，或改引已声明的名字",
       "occurrences": []
     },
     {
@@ -71,7 +71,7 @@
       "category": "protocol",
       "element": "App.Mod",
       "target": null,
-      "message": "元素 App.Mod 的协议 src/mod/mod.i.ts 缺见证（S2）：Rust 写 `impl Ops for ()`（转发 `super::…`）；TS 写 `<名> satisfies typeof apiGen.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
+      "message": "元素 App.Mod 的协议 src/mod/mod.i.ts 缺见证（S2）：Rust 写 `impl Ops for () {}`（空见证；签名在 `trait Ops` 默认体里转发 `super::` 同名实现）；TS 写 `<名> satisfies typeof apiGen.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
       "occurrences": []
     }
   ],

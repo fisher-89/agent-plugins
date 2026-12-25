@@ -445,10 +445,10 @@
 | `packages/desktop/src-tauri/src/commands/archi/mod.rs` | 命令面 | `archi_api_check` 出参 `{ meta, unformatted, orphaned }`；新增 `archi_api_format` / `archi_api_format_inner`（`check_root` → `api::format::plans` → `write_artifacts` → 错误映射）；`archi_api_generate` 退役；命令层零领域规则 |
 | `packages/desktop/src/views/architecture/components/dashboard/contract-panel.tsx` | 两轴呈现 | 上区两列（`unformatted` / `orphaned`）+ 下区 `category` 八组 chip（`protocol` 新组、`api` 换名、`constructor` 零命中）；「整理格式」交互（二次确认 / 重跑检查 / 并发禁用 / 模式权限） |
 | `packages/desktop/src/views/architecture/components/dashboard/api-panel.tsx` | 面板载荷 | props `schemaPath` / `generatedPath` 合成一个 `apiPath`；`SummaryLayer` 随 `categories` 去留（`categories` 删则一并删）；四数组仍展示 |
-| `packages/desktop/src/views/architecture/components/dashboard/api-item-drawer.tsx` | 条目抽屉 | 删「属性 / 签名」页签（`interface-detail.ts` 退役）；「类型代码」改读 `apiPath`（`interface-snippet.ts` native pattern：op 在 `pub trait Ops` 块内找 `fn <name>(` + `///` 块）；「被引用」保留 |
+| `packages/desktop/src/views/architecture/components/dashboard/api-item-drawer.tsx` | 条目抽屉 | 删「属性 / 签名」页签（`interface-detail.ts` 退役）；「类型代码」改读 `apiPath`（`interface-snippet.ts` native pattern：op 在 `trait Ops` 块内找 `fn <name>(` + `///` 块）；「被引用」保留 |
 | `packages/desktop/src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏文档分段 | `docFilesOf` 的 `schemaPath` → `apiPath`、`generatedPath` 分支删 |
 | `packages/desktop/src/views/architecture/lib/interface-detail.ts` + test | **退役** | 整件删除（`JSON.parse` schema 的第二解析面随 schema 退役）；`interface-detail.test.ts` 同退 |
-| `packages/desktop/src/views/architecture/lib/interface-snippet.ts` + test | 保留改造 | `declarationPatterns` 按 native 重写（Rust op 在 `pub trait Ops` 块内；TS `export declare`；`functionAlias` / `candidateNames` 的旧伴生名 `<C>Protocol` / `<C>Constructor` / `<F>` 退役） |
+| `packages/desktop/src/views/architecture/lib/interface-snippet.ts` + test | 保留改造 | `declarationPatterns` 按 native 重写（Rust op 在 `trait Ops` 块内；TS `export declare`；`functionAlias` / `candidateNames` 的旧伴生名 `<C>Protocol` / `<C>Constructor` / `<F>` 退役） |
 | `packages/desktop/src/views/architecture/lib/surface-items.ts` + test | 保留 | 仍读四数组（`ops` / `classes` / `types` / `reexports`）；`categories` 随删 |
 | `packages/desktop/src/views/architecture/hooks/use-archi-api-check.ts`（既有 hook） | 取数面 | 返回 `ArchiApiCheck` 新形状（`meta` / `unformatted` / `orphaned`）；触发纪律（三触发 / 模式未选零 invoke / 失败清旧数据）逐字不变 |
 | `desktop-archi-api` / `desktop-ipc-type-bindings` | 上游面（同批引） | `format::artifact_check` / `protocol_addresses` / `ArchiApiCheck` 新形状 / `archiApiFormat` 包装 |

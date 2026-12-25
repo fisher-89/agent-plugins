@@ -4465,13 +4465,16 @@ fn rust侧源码doc抽取面口径() {
 // extract_protocol：协议声明集只读 `.i.rs`（`pub trait Ops` 方法 / 类型 / reexport / 见证）
 // ---------------------------------------------------------------------------
 
-/// 正向：`pub trait Ops` 方法（`-> impl Future<…>` 判 async）/ `pub struct/enum/type` /
-/// `pub use` reexport / `impl Ops for ()` 见证 / `use …::api_gen::X` 协议依赖事实；
-/// 非 `pub` 不进集；有体实现不进声明集。
+/// 正向：`trait Ops` 方法（`-> impl Future<…>` 与 `async fn` 都判 async）/ `pub struct/enum/type` /
+/// `pub use` reexport / 空 `impl Ops for () {}` 见证 / `use …::api_gen::X` 协议依赖事实；
+/// 非 `pub` 类型不进集；有体实现不进声明集。
 #[test]
 fn extract_protocol只读协议声明集与见证() {
     let source = concat!(
-        "pub trait Ops {\n",
+        "trait Ops {\n",
+        "    async fn run(&self, id: String) -> String {\n",
+        "        super::run(id).await\n",
+        "    }\n",
         "    fn load(&self, id: String) -> String;\n",
         "    fn fetch(&self) -> impl std::future::Future<Output = String> + Send;\n",
         "}\n",
@@ -4533,6 +4536,14 @@ fn extract_protocol只读协议声明集与见证() {
     assert!(fetch.is_async, "`-> impl Future<Output = …>` 判 async");
     assert_eq!(fetch.returns, ApiType::OwnedString, "Future 的输出类型");
 
+    let run = set
+        .symbols
+        .iter()
+        .find(|symbol| symbol.name == "run")
+        .expect("run 在案");
+    assert!(run.is_async, "`async fn` 判 async");
+    assert_eq!(run.returns, ApiType::OwnedString, "async fn 返回类型");
+
     let session = set
         .symbols
         .iter()
@@ -4571,15 +4582,20 @@ fn extract_protocol只读协议声明集与见证() {
     assert_eq!(shared.alias, None, "无别名");
 }
 
-/// 边界 / 异常：非 `pub` 声明（trait / 类型 / 函数）不进声明集；语法错 ⇒ `ApiError::Syntax`
-/// 且文案点名协议文件。
+/// 边界 / 异常：非 `pub` 的 `trait Ops` 方法进声明集（协议 trait 非 `pub` 是推荐形态）；
+/// 非 `pub` 的类型 / 自由函数不进声明集；语法错 ⇒ `ApiError::Syntax` 且文案点名协议文件。
 #[test]
 fn extract_protocol非pub不进集与语法错归syntax() {
     let source = "trait Ops {\n    fn hidden(&self);\n}\nstruct Hidden;\nfn helper() {}\n";
     let set = extract_protocol("src/a.i.rs", source).expect("合法协议应 Ok");
     assert!(
-        set.symbols.is_empty(),
-        "非 pub 声明不进协议声明集：{:?}",
+        set.names().contains(&"hidden".to_owned()),
+        "非 pub `trait Ops` 方法进协议声明集：{:?}",
+        set.names()
+    );
+    assert!(
+        !set.names().contains(&"Hidden".to_owned()) && !set.names().contains(&"helper".to_owned()),
+        "非 pub 类型 / 自由函数不进声明集：{:?}",
         set.names()
     );
     assert!(!set.witnessed, "无 `impl Ops for ()` ⇒ 无见证");

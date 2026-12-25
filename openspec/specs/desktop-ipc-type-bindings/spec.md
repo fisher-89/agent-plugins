@@ -274,7 +274,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 | `ArchiModuleDetail.reading` | `String` | 一句话读法指引（静态文本） |
 | `ArchiAssetSet` | `{ topology, interface, doc }` | 聚合类型 |
 | `ArchiTopologyAsset` | `{ file, line, out, in }` | 模型声明位置与出入度数（`out` / `in` 为汇总组数） |
-| `ArchiInterfaceAsset` | `{ path, present, bytes, ops, classes, types, reexports, abstract, reexportedAs }` | 接口键名摘要（**零 content**）；四数组来源换**协议声明集**（`ops` = `pub trait Ops` 方法 / `export declare function|const`；`classes` = `export declare class`（Rust 空数组）；`types` = `pub struct|enum|type` / `export interface|type`；`reexports` = `pub use` / `export type {…} from`）；`categories` **已删**（schema 形状词汇退役） |
+| `ArchiInterfaceAsset` | `{ path, present, bytes, ops, classes, types, reexports, abstract, reexportedAs }` | 接口键名摘要（**零 content**）；四数组来源换**协议声明集**（`ops` = `trait Ops` 方法 / `export declare function|const`；`classes` = `export declare class`（Rust 空数组）；`types` = `pub struct|enum|type` / `export interface|type`；`reexports` = `pub use` / `export type {…} from`）；`categories` **已删**（schema 形状词汇退役） |
 | `ArchiDocAsset` | `{ path, present, bytes, lines, headings }` | 文档段名与体量（**零正文**） |
 | `ArchiResolvedEntry` | `{ path, absence, problem }` | 入口三态的投影（逐字沿用） |
 | `EntryAbsence` | `"undeclared" \| "disabled"` | 出线枚举（逐字沿用） |
@@ -341,7 +341,7 @@ zod exporter SHALL 以 vendored crate 落位 `packages/desktop/src-tauri/crates/
 
 #### Scenario: 来源换协议 reexport
 
-- **WHEN** 祖先协议写 `pub use crate::ask::api_gen::validate as ask_validate;`，本元素协议声明 `pub trait Ops { fn validate(); }`
+- **WHEN** 祖先协议写 `pub use crate::ask::api_gen::validate as ask_validate;`，本元素协议声明 `trait Ops { fn validate(); }`
 - **THEN** 本元素 `assets.interface.reexportedAs` 含 `{ name: "validate", element: <祖先 FQN>, alias: "ask_validate" }`；协议无 reexport 时为空数组（字段不省略）
 
 ### Requirement: archi_module 返回页与新出线 DTO 的清单随动

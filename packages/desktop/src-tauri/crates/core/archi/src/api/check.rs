@@ -183,7 +183,7 @@ fn api_missing(element: &ArchiElement, facts: &ElementFacts) -> ArchiApiFinding 
         element,
         None,
         format!(
-            "元素 {} 应有一份协议而 i 文件不在盘：{expected}——按该包原生语言手写协议（Rust `pub trait Ops` + `pub struct/enum/type`；TS `export declare`）；本模块确实无公共 API 就写 `api = \"none\"`",
+            "元素 {} 应有一份协议而 i 文件不在盘：{expected}——按该包原生语言手写协议（Rust `trait Ops` 默认体 + `pub struct/enum/type`；TS `export declare`）；本模块确实无公共 API 就写 `api = \"none\"`",
             element.fqn
         ),
         Vec::new(),
@@ -285,7 +285,7 @@ fn remedies(language: Language) -> Vec<&'static str> {
     match language {
         Language::Rust => vec![
             "实现侧写 `pub fn` / `pub struct`（签名照抄协议）；元素对外面经 `#[path = \"<入口主干>.i.rs\"] pub mod api_gen;` 接线",
-            "签名见证写 `impl Ops for ()`（转发 `super::…`），不符由编译器 E0053 / E0308 报",
+            "签名写在 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；`impl Ops for () {}` 是空见证",
         ],
         Language::TypeScript => vec![
             "实现侧写 `export function` / `export const`",
@@ -405,7 +405,7 @@ fn relation_mismatches(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFin
                     from,
                     Some(relation.to.clone()),
                     format!(
-                        "关系 {} → {} 的 `{list}` 名单 `{name}` 不在目标元素的协议声明集（`pub trait Ops` 方法 / `pub` 类型 / 协议 reexport）——先在目标协议声明，或改引已声明的名字",
+                        "关系 {} → {} 的 `{list}` 名单 `{name}` 不在目标元素的协议声明集（`trait Ops` 方法 / `pub` 类型 / 协议 reexport）——先在目标协议声明，或改引已声明的名字",
                         relation.from, relation.to
                     ),
                     Vec::new(),
@@ -564,7 +564,7 @@ fn unlinked(input: &ApiCheckInput<'_>, findings: &mut Vec<ArchiApiFinding>) {
         }
         if !protocol.witnessed {
             missing.push(format!(
-                "元素 {} 的协议 {rel} 缺见证（S2）：Rust 写 `impl Ops for ()`（转发 `super::…`）；TS 写 `<名> satisfies typeof apiGen.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
+                "元素 {} 的协议 {rel} 缺见证（S2）：Rust 写 `impl Ops for () {{}}`（空见证；签名在 `trait Ops` 默认体里转发 `super::` 同名实现）；TS 写 `<名> satisfies typeof apiGen.<名>;`——见证是可选的门，缺它时签名不符不会被编译器捕获",
                 element.fqn
             ));
         }

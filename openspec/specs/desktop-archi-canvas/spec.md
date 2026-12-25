@@ -242,12 +242,12 @@ apis 非空          实线
 
 右栏「公共面」分段 SHALL 把本元素的**接口清单**按 class → function → type → reexport 四组常显分组，并在组内按依赖数倒序排列；每条目显示名称与依赖数量，点击条目 SHALL 打开详情抽屉（**本变更撤「属性 / 签名」页签**：剩「类型代码」「被引用」两页签）。清单数据 MUST 全部来自画布已在手的两份载荷（右栏 `useArchiModule` 的 `assets.interface` 与父级已取的 `rollup`）；抽屉内的协议原文 SHALL 经既有通用 `read_file` 按需读取（页签激活才发一次 invoke，MUST NOT 新增专用命令、MUST NOT 引入新取数 hook）。
 
-- **四组 = 协议声明集的四类**：**class**（`classes`：TS `export declare class`；Rust A 形态无 class 词汇 ⇒ 空数组）/ **function**（`ops`：Rust `pub trait Ops` 方法；TS `export declare function` + `export declare const`；含协议 reexport 的 op 名）/ **type**（`types`：Rust `pub struct/enum/type`；TS `export interface/type`）/ **reexport**（`reexports`：Rust `pub use …::X;` 的 `X`；TS `export type { X } from './y.i'` 的 `X`）。组序 SHALL 为 class → function → type → reexport；某组为空则整组不渲。
+- **四组 = 协议声明集的四类**：**class**（`classes`：TS `export declare class`；Rust A 形态无 class 词汇 ⇒ 空数组）/ **function**（`ops`：Rust `trait Ops` 方法；TS `export declare function` + `export declare const`；含协议 reexport 的 op 名）/ **type**（`types`：Rust `pub struct/enum/type`；TS `export interface/type`）/ **reexport**（`reexports`：Rust `pub use …::X;` 的 `X`；TS `export type { X } from './y.i'` 的 `X`）。组序 SHALL 为 class → function → type → reexport；某组为空则整组不渲。
 - **第一层不折叠**：分组标题带计数并直接渲染组内全部条目行；组内按依赖数倒序（同数按名字字典序）；每行 SHALL 显示名称与「引用 N」。**再导出徽章**：当 `N = 0` 且该名字在 `assets.interface.reexportedAs` 有别名时，行 MUST 改呈再导出徽章（`再导出 → <element>.<alias>`）；`reexportedAs` 无人使用时为空数组（零新增取数）。
 - **依赖方向恒为入向**：依赖数 SHALL 由 `rollup.incoming` 汇总组反查得出——按名字同时合并组的 `apis` 与 `types` 并集；计数 SHALL 为去重后的声明者元素数（组数），MUST NOT 计关系条数。反查 MUST NOT 读协议内部的 `use` 关系（那是红线 R1b 的事实侧，不等于模块依赖声明；`reexportedAs` 是展示 / 导航事实，MUST NOT 被读成依赖声明或改计入向计数）。
 - **反查 SHALL 单点**：名字 → 声明者清单的映射 SHALL 由一个零 IO 纯函数给出（`rollup.incoming` 汇总组 + 按组内 `apis` / `types` 并集摊平，零命令、确定性序 = 声明者 FQN 字典序、同名跨两张清单不串表）；组件 MUST NOT 内联第二份过滤逻辑。
 - **条目行开抽屉**：点击条目行 SHALL 打开 `StandardDrawer` 详情抽屉（标题为条目名），页签声明序固定：
-  1. **类型代码**：经 `read_file` 读 `api.apiPath`（协议文件）并抽出该条目对应的**类型代码 + 注释片段**——Rust op 在 `pub trait Ops { … }` 块内找 `fn <name>(` 那一行并连同其 `///` 注释块、type/class 找 `pub struct|enum|type <name>`、reexport 找 `pub use …::<name>;`；TS op 找 `export declare function <name>` / `export declare const <name>`、class 找 `export declare class <name>`、type 找 `export interface|type <name>`、reexport 找 `export type { … <name> … } from '…'`；无 `apiPath` 时提示且零读取；
+  1. **类型代码**：经 `read_file` 读 `api.apiPath`（协议文件）并抽出该条目对应的**类型代码 + 注释片段**——Rust op 在 `trait Ops { … }` 块内找 `fn <name>(` 那一行并连同其 `///` 注释块、type/class 找 `pub struct|enum|type <name>`、reexport 找 `pub use …::<name>;`；TS op 找 `export declare function <name>` / `export declare const <name>`、class 找 `export declare class <name>`、type 找 `export interface|type <name>`、reexport 找 `export type { … <name> … } from '…'`；无 `apiPath` 时提示且零读取；
   2. **被引用**：逐字沿用（声明者清单 / 再导出别名 / 点击聚焦）。
 - **抽屉内容按页签懒读**：协议原文只在「类型代码」页签首次挂载时发一次 `read_file`；关闭抽屉或切换聚焦元素即卸载。
 - **四态早退，判据全部读现成字段**：逐字沿用（① 读取中；② 取数失败行内错误；③ `present === false` → 一行 `abstract`；④ `present` 为真但四组全空 → 一行 `abstract`；`abstract` 的措辞改协议版：「协议未写（i 文件不在盘）」「协议留白」「协议不可解析」三句结构不变）。
@@ -659,7 +659,7 @@ apis 非空          实线
 |---|---|---|
 | `packages/desktop/src/views/architecture/components/dashboard/api-panel.tsx` | 公共面面板 | props `schemaPath` / `generatedPath` → 单个 `apiPath`；`SummaryLayer` 删（`categories` 已删）、摘要改四组计数；四组计数与行序不变 |
 | `packages/desktop/src/views/architecture/components/dashboard/api-item-drawer.tsx` | 条目抽屉 | 删「属性 / 签名」页签（`interface-detail` / `functionView` / `function-ref` 支全退）；「类型代码」改读 `apiPath`（协议文件）并抽类型代码 + 注释片段；「被引用」逐字沿用 |
-| `packages/desktop/src/views/architecture/lib/interface-snippet.ts` + test | 片段抽取 | `declarationPatterns` 按 native 重写（Rust op 在 `pub trait Ops` 块内；TS `export declare`；`functionAlias` / `candidateNames` 的旧伴生名退役）；`interface-detail.ts` + test 整件删除 |
+| `packages/desktop/src/views/architecture/lib/interface-snippet.ts` + test | 片段抽取 | `declarationPatterns` 按 native 重写（Rust op 在 `trait Ops` 块内；TS `export declare`；`functionAlias` / `candidateNames` 的旧伴生名退役）；`interface-detail.ts` + test 整件删除 |
 | `packages/desktop/src/views/architecture/lib/surface-items.ts` + test | 分组与排序 | 仍读四数组（来源换协议声明集）；`categories` 随删 |
 | `packages/desktop/src/views/architecture/components/dashboard/architecture-node.tsx` | 右栏文档分段 | `docFilesOf`：`schemaPath` → `apiPath`、`generatedPath` 分支删（两路径：`contractPath` / `apiPath`）；`api.status` 零读取 |
 | `packages/desktop/src/views/architecture/components/dashboard/model-info.tsx` | 警告分段 | `apiFindings` 过滤与 `Alert` 渲染不变；`ExemptSection` 不变；判据十二值词面不改前端常量 |
