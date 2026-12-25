@@ -41,6 +41,9 @@
 //! `api_findings` **全量**参与 `status` 与 `passed`（任一 `error` 档条目把 `status` 抬到
 //! `errors`）。
 
+#[path = "mod.i.rs"]
+pub mod api_gen;
+
 pub mod config;
 pub mod fact;
 pub mod report;

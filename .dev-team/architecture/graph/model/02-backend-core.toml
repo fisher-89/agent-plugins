@@ -1,4 +1,4 @@
-# 02 · core 分层（18 元素 / 37 关系）
+# 02 · core 分层（33 元素 / 92 关系）
 # 与基础设施无关的领域与流程引擎；出边只沿本层内部的依赖方向，全部边 = Cargo [dependencies] 的 workspace 内声明。
 
 [element."Backend.Core"]
@@ -29,6 +29,96 @@ kind = "package"
 entry = "./packages/desktop/src-tauri/crates/core/archi/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/archi/"]
 summary = "架构模型的解析、图投影与检索语料"
+
+[element."Backend.Core.Archi.Model"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/model.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/model.rs", "./packages/desktop/src-tauri/crates/core/archi/src/model_test.rs"]
+summary = "模型 AST：Model / Element / Relation / Diagnostic / ParseOutcome 与源区间"
+
+[element."Backend.Core.Archi.Parse"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/parse/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/parse/"]
+summary = "TOML 源解析：SourceParser 契约与 TomlParser 实现（模型文件 → AST + 诊断）"
+
+[element."Backend.Core.Archi.Graph"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/graph.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/graph.rs", "./packages/desktop/src-tauri/crates/core/archi/src/graph_test.rs"]
+summary = "内存架构图唯一构建点：节点 / 边索引、邻域、子树切片与汇总组、强连通判环"
+
+[element."Backend.Core.Archi.Dto"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/dto.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/dto.rs", "./packages/desktop/src-tauri/crates/core/archi/src/dto_test.rs"]
+summary = "封闭词汇全量单点与全部线面投影类型（图 / 详情 / 文件树 / 检索 / 变更摘要）"
+
+[element."Backend.Core.Archi.Diff"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/diff.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/diff.rs", "./packages/desktop/src-tauri/crates/core/archi/src/diff_test.rs"]
+summary = "两模型的结构差异：元素增删与关系计数（全零即等价）"
+
+[element."Backend.Core.Archi.Search"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/search.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/search.rs", "./packages/desktop/src-tauri/crates/core/archi/src/search_test.rs"]
+summary = "元素与在盘资产路径的检索语料（驼峰分词，空白 query 即错）"
+
+[element."Backend.Core.Archi.Suggest"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/suggest.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/suggest.rs", "./packages/desktop/src-tauri/crates/core/archi/src/suggest_test.rs"]
+summary = "未知 FQN 的近似候选兜底：段序列五档判据 + 确定性序 + 上限（纯计算）"
+
+[element."Backend.Core.Archi.Tree"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/tree.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/tree.rs", "./packages/desktop/src-tauri/crates/core/archi/src/tree_test.rs"]
+summary = "磁盘文件树：模块根标记与归属 / 后代计数（遍历、归属、排除全经 scan/）"
+
+[element."Backend.Core.Archi.Resolve"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/resolve.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/resolve.rs", "./packages/desktop/src-tauri/crates/core/archi/src/resolve_test.rs"]
+summary = "坐标切片：文件 / 目录 / 元素 → 归属、三资产在盘、缺口六类与区域四类（零解析零 walk）"
+
+[element."Backend.Core.Archi.Trace"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/trace.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/trace.rs", "./packages/desktop/src-tauri/crates/core/archi/src/trace_test.rs"]
+summary = "拓扑遍历四 op：多跳邻域、最短链、子树聚合与元素对边事实投影（一次建邻接表）"
+
+[element."Backend.Core.Archi.Relation"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/relation.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/relation.rs", "./packages/desktop/src-tauri/crates/core/archi/src/relation_test.rs"]
+summary = "元素对边事实取样（edge_facts）：声明（可空）+ 事实面 + 两桶 + 命中点"
+
+[element."Backend.Core.Archi.Scan"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/scan/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/scan/"]
+summary = "遍历 → 排除 → 归属 → Rust / TS 依赖抽取 → 跨元素边聚合（只出事实，零判定）"
+
+[element."Backend.Core.Archi.Drift"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/drift/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/drift/"]
+summary = "漂移判定：看护配置、对账 / 定级 / 豁免 / 两桶 / status 推导与报告词汇"
+
+[element."Backend.Core.Archi.Edit"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/edit/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/edit/"]
+summary = "写回原语：文本级改写、读盘定位与反馈面（产出待落盘文本，零写盘零子进程）"
+
+[element."Backend.Core.Archi.Api"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/api/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/api/"]
+summary = "契约面：接口装载与十一判据求值、声明抽取、协议格式化、路径派生与生成物比对"
 
 [element."Backend.Core.Orchestration"]
 kind = "package"
@@ -107,12 +197,6 @@ kind = "package"
 entry = "./packages/desktop/src-tauri/crates/core/notification/src/lib.rs"
 path = ["./packages/desktop/src-tauri/crates/core/notification/"]
 summary = "通知词表与扇出点（渠道中立，零基础设施依赖）"
-
-[[relation]]
-from = "Backend.Core.Archi"
-to = "Backend.Core.Foundation"
-desc = "模型目录与架构域相对路径派生"
-apis = ["CancelFlag", "archi_graph_model_dir", "archi_models_dir"]
 
 [[relation]]
 from = "Backend.Core.Checks"
@@ -344,3 +428,349 @@ from = "Backend.Core.Orchestration"
 to = "Backend.Core.Orchestration.Finish"
 desc = "crate 根以 finish_* 别名再导出 finish_step 工具协议三函数（同名消歧）"
 apis = ["description", "parameters", "validate"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Api"
+desc = "包根再导出契约面（接口判据、协议格式化、路径派生与绑定词表）"
+apis = ["Ancestor", "ApiCheckInput", "ApiError", "ApiMeta", "ApiParam", "ApiSnapshot", "ApiSymbol", "ApiSymbolKind", "ApiType", "ArtifactWriter", "EntryForm", "EntryProblem", "EntryState", "ExportKind", "ExportSurface", "GeneratedFile", "GeneratedKind", "HeaderSlots", "ImportBinding", "Language", "ModuleRef", "NamedExport", "Position", "ProtocolAddress", "ProtocolImport", "ProtocolReexport", "ProtocolSet", "StarExport", "SymbolFace", "TypeDecl", "Visibility", "api_path", "api_ref", "api_ref_of", "api_rel", "artifact_check", "check", "display", "findings", "format_source", "is_fqn", "load_contracts", "meta", "plans", "protocol_addresses", "verify_protocol"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Diff"
+desc = "包根再导出模型差异类型"
+apis = ["ModelDiff"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Drift"
+desc = "包根再导出漂移判定、报告词汇与看护配置"
+apis = ["ApiFindingSeverity", "ArchiApiFinding", "ArchiApiFindingKind", "ArchiCheckStatus", "ArchiDriftEntry", "ArchiDriftKind", "ArchiDriftModel", "ArchiDriftOccurrence", "ArchiDriftReport", "ArchiDriftSuppressedEntry", "ArchiExcludedFile", "ArchiMatchedElement", "ArchiScanReport", "ArchiUnresolvedFile", "CheckConfig", "CheckError", "CheckInput", "ConfigError", "ElementFacts", "FixScope", "IgnoreRule", "Report", "api_fix_scope", "check", "drift_fix_scope", "drift_severity", "element_has_code", "file_hash", "file_hash_of", "has_import_facts", "load_config", "severity"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Dto"
+desc = "包根再导出线面词汇与全部投影类型"
+apis = ["ArchiApiCheck", "ArchiApiMeta", "ArchiApiRef", "ArchiApiWriteOutcome", "ArchiAssetSet", "ArchiChangeSummary", "ArchiDependedBy", "ArchiDependsOn", "ArchiDiagnostic", "ArchiDiagnosticKind", "ArchiDocAsset", "ArchiElement", "ArchiElementBrief", "ArchiFileEntry", "ArchiFileTree", "ArchiGraph", "ArchiInterfaceAsset", "ArchiModuleDetail", "ArchiModulePage", "ArchiModuleRollup", "ArchiModuleSlice", "ArchiReexportAlias", "ArchiRelation", "ArchiResolvedEntry", "ArchiRollupEdge", "ArchiRollupGroup", "ArchiSearchResult", "ArchiTopologyAsset", "DiagnosticKind", "EdgeMark", "ElementKind", "EntryAbsence", "FileEntryKind", "FileTreeMark", "NodeMark", "SearchScope", "graph_diagnostics_error"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Edit"
+desc = "包根再导出写回原语（计划 / 应用 / 警告面）"
+apis = ["DeleteSet", "EditError", "EditErrorKind", "EditWarning", "ElementSpec", "ModelWrite", "REORDER_BLOCKS_CAP", "RelationSpec", "RelationTally", "Reorder", "WriteAction", "WriteCounts", "WriteOutcome", "apply_element_delete", "apply_element_spec", "apply_relation_delete", "apply_relation_upsert", "delete_warnings", "plan_element_delete", "plan_element_upsert", "plan_relation_delete", "plan_relation_upsert", "upsert_warnings"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Graph"
+desc = "包根再导出内存图类型"
+apis = ["ModelGraph", "Neighborhood", "RollupEdge", "RollupGroup", "SubtreeRollup", "SubtreeSlice"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Model"
+desc = "包根再导出模型 AST 与诊断类型"
+apis = ["Diagnostic", "Element", "Model", "ParseOutcome", "Relation", "SourceSpan"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Parse"
+desc = "包根再导出源解析契约"
+apis = ["SourceParser", "TomlParser"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Relation"
+desc = "包根再导出元素对边事实 op"
+apis = ["PairDeclared", "PairFacts", "edge_facts"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Resolve"
+desc = "包根再导出坐标切片 op 与报告类型"
+apis = ["RegionEntry", "RegionPartial", "ResolveAsset", "ResolveAssetFile", "ResolveAssetFiles", "ResolveAssets", "ResolveCoverage", "ResolveElement", "ResolveEntry", "ResolveGaps", "ResolveInput", "ResolveMatch", "ResolveModel", "ResolveNeighbor", "ResolveNeighbors", "ResolveRegion", "ResolveReport", "resolve"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Scan"
+desc = "包根再导出扫描面（入参 / 产出 / 遍历工具）"
+apis = ["DependencyEdge", "ExcludeSet", "ImportFact", "Owner", "OwnerIndex", "RustError", "RustResolver", "ScanInput", "ScanOutcome", "TsResolver", "is_generated_file_name", "scan"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Search"
+desc = "包根再导出检索结果"
+apis = ["SearchOutcome"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Trace"
+desc = "包根再导出拓扑遍历四 op 与报告类型"
+apis = ["EdgeReport", "EdgeRequest", "ExpandReport", "ExpandRequest", "FrontierNode", "PathReport", "PathRequest", "SubtreeCounts", "SubtreeEdges", "SubtreeReport", "SubtreeRequest", "TopologyEdge", "TraceCounts", "TraceDirection", "TraceNode", "TraceOccurrence", "trace_edge", "trace_expand", "trace_path", "trace_subtree"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Tree"
+desc = "包根再导出文件树 op"
+apis = ["file_tree"]
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Archi.Drift"
+desc = "判据定级与事实面：判据求值读漂移严重度与元素的代码事实"
+apis = ["ApiFindingSeverity", "ArchiApiFindingKind", "severity"]
+types = ["ArchiApiFinding", "ArchiDriftOccurrence", "ElementFacts"]
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Archi.Dto"
+desc = "契约判据与声明抽取读线面词汇与元素视图"
+apis = ["EntryAbsence"]
+types = ["ArchiApiCheck", "ArchiApiRef", "ArchiApiWriteOutcome", "ArchiElement", "ArchiReexportAlias", "ArchiRelation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Archi.Scan"
+desc = "声明抽取复用扫描面的归属索引与 TS specifier 解析"
+apis = ["Owner", "OwnerIndex", "TsResolver"]
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Foundation"
+desc = "契约资产目录相对路径派生"
+apis = ["archi_models_dir"]
+
+[[relation]]
+from = "Backend.Core.Archi.Diff"
+to = "Backend.Core.Archi.Model"
+desc = "两模型结构差异读 AST 本体"
+types = ["Model"]
+
+[[relation]]
+from = "Backend.Core.Archi.Drift"
+to = "Backend.Core.Archi.Dto"
+desc = "漂移判定读线面诊断与元素视图词汇"
+apis = ["dto"]
+types = ["ArchiDiagnostic", "ArchiElement"]
+
+[[relation]]
+from = "Backend.Core.Archi.Drift"
+to = "Backend.Core.Archi.Scan"
+desc = "漂移判定吃扫描事实：归属索引、遍历与依赖边"
+apis = ["OwnerIndex", "is_source_file", "posix", "walk_source_files"]
+types = ["DependencyEdge", "Owner", "ScanInput"]
+
+[[relation]]
+from = "Backend.Core.Archi.Drift"
+to = "Backend.Core.Foundation"
+desc = "判定取消标志取自 foundation::cancel"
+types = ["CancelFlag"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Diff"
+desc = "图视图的差异段经 diff 计算"
+apis = ["diff"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Model"
+desc = "投影读模型 AST 本体"
+types = ["Diagnostic", "Element", "Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Parse"
+desc = "详情投影经 parse 取模型目录"
+apis = ["parse"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Search"
+desc = "检索投影经 search 出结果"
+apis = ["search"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Suggest"
+desc = "未知 FQN 的候选兜底经 suggest"
+apis = ["suggest"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Api"
+desc = "写回前的路径与重名判据取自契约路径派生"
+apis = ["api_address_of", "checked_root", "contract_path", "duplicate_api", "duplicate_entry", "duplicate_root"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Drift"
+desc = "写回反馈面读漂移词汇与文件哈希"
+apis = ["ApiFindingSeverity", "ArchiApiFindingKind", "ArchiDriftKind", "file_hash_of"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Dto"
+desc = "写回计划的线面词汇"
+apis = ["DiagnosticKind"]
+types = ["ElementKind"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Graph"
+desc = "写回前建图自查"
+apis = ["ModelGraph"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Model"
+desc = "写回原语读模型 AST"
+types = ["Diagnostic", "Element", "Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Parse"
+desc = "写回前文本重解析"
+apis = ["TomlParser"]
+types = ["SourceParser"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Foundation"
+desc = "模型目录相对路径派生"
+apis = ["archi_graph_model_dir"]
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Archi.Api"
+desc = "建图前取路径派生判定（crate 根与入口形态）"
+apis = ["paths"]
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Archi.Dto"
+desc = "图构建产出的诊断词汇"
+apis = ["DiagnosticKind"]
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Archi.Model"
+desc = "图节点 / 边索引读模型 AST"
+types = ["Diagnostic", "Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Parse"
+to = "Backend.Core.Archi.Model"
+desc = "解析产出模型 AST 与诊断"
+apis = ["Model", "SourceSpan"]
+types = ["Diagnostic", "Element", "ParseOutcome", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Parse"
+to = "Backend.Core.Foundation"
+desc = "模型目录相对路径派生"
+apis = ["archi_graph_model_dir"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Drift"
+desc = "边事实取样读漂移判定域"
+apis = ["drift"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Dto"
+desc = "边事实按元素 FQN 建索引读线面元素视图"
+types = ["ArchiElement"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Scan"
+desc = "边事实取样走扫描面（归属索引、遍历入参）"
+apis = ["OwnerIndex"]
+types = ["Owner", "ScanInput"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Trace"
+desc = "命中点结构复用 TraceOccurrence"
+types = ["TraceOccurrence"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Foundation"
+desc = "取样取消标志取自 foundation::cancel"
+apis = ["CancelFlag"]
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Api"
+desc = "坐标切片读入口三态判定"
+types = ["EntryState"]
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Dto"
+desc = "切片投影读线面元素视图"
+types = ["ArchiElement", "ElementKind"]
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Graph"
+desc = "切片读内存图（一跳邻域 / 汇总组）"
+types = ["ModelGraph"]
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Scan"
+desc = "切片读扫描面的排除集与归属索引"
+apis = ["ExcludeSet", "OwnerIndex", "posix"]
+types = ["OwnerMatch"]
+
+[[relation]]
+from = "Backend.Core.Archi.Scan"
+to = "Backend.Core.Archi.Dto"
+desc = "跨元素边按线面元素视图归属"
+types = ["ArchiElement"]
+
+[[relation]]
+from = "Backend.Core.Archi.Scan"
+to = "Backend.Core.Foundation"
+desc = "扫描取消标志取自 foundation::cancel"
+types = ["CancelFlag"]
+
+[[relation]]
+from = "Backend.Core.Archi.Search"
+to = "Backend.Core.Archi.Model"
+desc = "检索语料读模型元素"
+types = ["Element"]
+
+[[relation]]
+from = "Backend.Core.Archi.Suggest"
+to = "Backend.Core.Archi.Model"
+desc = "候选兜底读模型元素与全量 FQN"
+types = ["Element", "Model"]
+
+[[relation]]
+from = "Backend.Core.Archi.Trace"
+to = "Backend.Core.Archi.Dto"
+desc = "遍历报告投影读线面词汇"
+apis = ["dto"]
+
+[[relation]]
+from = "Backend.Core.Archi.Trace"
+to = "Backend.Core.Archi.Model"
+desc = "遍历读模型 AST（节点 / 边）"
+types = ["Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Tree"
+to = "Backend.Core.Archi.Dto"
+desc = "文件树条目读线面树词汇"
+apis = ["FileEntryKind", "FileTreeMark"]
+types = ["ArchiFileEntry", "ArchiFileTree"]
+
+[[relation]]
+from = "Backend.Core.Archi.Tree"
+to = "Backend.Core.Archi.Scan"
+desc = "文件树走扫描面（排除集、归属索引、遍历）"
+apis = ["ExcludeSet", "Owner", "OwnerIndex", "is_source_file", "posix", "walk_source_files"]

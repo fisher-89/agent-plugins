@@ -549,10 +549,10 @@ fn load_contracts_d8未接线不并入与wired逐元素() {
     let probes: Vec<ArchiElement> = repo_elements
         .into_iter()
         .filter(|element| {
-            element.fqn == "Backend.Core.Archi" || element.fqn == "Backend.Infra.ArchiRuntime"
+            element.fqn == "Backend.Core.Archi.Api" || element.fqn == "Backend.Infra.ArchiRuntime"
         })
         .collect();
-    assert_eq!(probes.len(), 2, "本仓两已接线元素在模型在案");
+    assert_eq!(probes.len(), 2, "本仓两已接线元素在模型在案（Archi 拆分子面之一 + ArchiRuntime）");
     let repo_snapshot = load_contracts(&repo, &probes).expect("本仓协议装载应成功");
     for probe in &probes {
         assert_eq!(

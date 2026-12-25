@@ -36,7 +36,7 @@ use crate::dto::ArchiDiagnostic;
 // 里声明：本模块不再定义类型，只再导出它们（三个词表另补进程内面 `ALL` / `as_str`，
 // `FixScope` 另补 `layer`）。
 // `pub use` 让既有 `crate::drift::report::*` 引用面逐字不变。
-pub use crate::{ArchiApiFindingKind, ArchiDriftKind, ArchiDriftSuppressedEntry, FixScope};
+pub use super::api_gen::{ArchiApiFindingKind, ArchiDriftKind, ArchiDriftSuppressedEntry, FixScope};
 
 /// 报告结构版本号（字段演进须递增并走显式兼容说明）。
 ///

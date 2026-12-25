@@ -4,6 +4,9 @@
 //! 本模块反向引用——不存在第二份枚举定义。`derive PartialEq`（UI diff 预留）；
 //! 关系级源区间为可选占位（当前只消费行号）。
 
+#[path = "model.i.rs"]
+pub mod api_gen;
+
 use std::collections::BTreeMap;
 
 use crate::dto::{DiagnosticKind, ElementKind};

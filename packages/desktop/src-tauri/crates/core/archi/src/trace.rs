@@ -17,6 +17,9 @@
 //!    struct，本文件只填值，MUST NOT 另写同名类型；动作词表归工具参数面（本层
 //!    不再类型化「四个动作之一」，四臂各是一个 op）。
 
+#[path = "trace.i.rs"]
+pub mod api_gen;
+
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -24,7 +27,7 @@ use std::path::Path;
 use crate::dto;
 use crate::model::{Model, Relation};
 use crate::relation;
-use crate::{
+use crate::trace::api_gen::{
     EdgeReport, EdgeRequest, ExpandReport, ExpandRequest, FrontierNode, PathReport, PathRequest,
     SubtreeCounts, SubtreeEdges, SubtreeReport, SubtreeRequest, TopologyEdge, TraceCounts,
     TraceDirection, TraceNode,

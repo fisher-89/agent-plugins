@@ -1,3 +1,6 @@
+
+#[path = "dto.i.rs"]
+pub mod api_gen;
 use std::collections::BTreeMap;
 use std::path::Path;
 

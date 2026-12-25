@@ -94,6 +94,45 @@ pub use resolve::resolve;
 pub use scan::{is_generated_file_name, scan, ScanInput, ScanOutcome};
 pub use trace::{trace_edge, trace_expand, trace_path, trace_subtree};
 pub use tree::file_tree;
+// 子元素协议面的一跳再导出（拆分后各面协议落在实现入口同级；crate 根保持拆分前的
+// 名字全集——原 `pub use api_gen::*` 摊平的那批名字逐声明显式再导出）。
+pub use model::api_gen::{ParseOutcome, SourceSpan};
+pub use parse::api_gen::{SourceParser, TomlParser};
+pub use graph::api_gen::{
+    ModelGraph, Neighborhood, RollupEdge, RollupGroup, SubtreeRollup, SubtreeSlice,
+};
+pub use dto::api_gen::{
+    ArchiApiRef, ArchiAssetSet, ArchiDependedBy, ArchiDependsOn, ArchiDiagnostic,
+    ArchiDiagnosticKind, ArchiDocAsset, ArchiElement, ArchiElementBrief, ArchiInterfaceAsset,
+    ArchiModuleRollup, ArchiModuleSlice, ArchiReexportAlias, ArchiRelation, ArchiResolvedEntry,
+    ArchiRollupEdge, ArchiRollupGroup, ArchiTopologyAsset, EntryAbsence,
+};
+pub use diff::api_gen::ModelDiff;
+pub use search::api_gen::SearchOutcome;
+pub use resolve::api_gen::{
+    RegionEntry, RegionPartial, ResolveAsset, ResolveAssetFile, ResolveAssetFiles, ResolveAssets,
+    ResolveCoverage, ResolveElement, ResolveEntry, ResolveGaps, ResolveInput, ResolveMatch,
+    ResolveModel, ResolveNeighbor, ResolveNeighbors, ResolveRegion, ResolveReport,
+};
+pub use trace::api_gen::{
+    EdgeReport, EdgeRequest, ExpandReport, ExpandRequest, FrontierNode, PathReport, PathRequest,
+    SubtreeCounts, SubtreeEdges, SubtreeReport, SubtreeRequest, TopologyEdge, TraceCounts,
+    TraceDirection, TraceNode, TraceOccurrence,
+};
+pub use relation::api_gen::{PairDeclared, PairFacts};
+pub use scan::api_gen::{
+    DependencyEdge, ExcludeSet, ImportFact, Owner, OwnerIndex, RustError, RustResolver, TsResolver,
+};
+pub use drift::api_gen::{
+    ArchiDriftModel, ArchiDriftOccurrence, ArchiDriftSuppressedEntry, ArchiExcludedFile,
+    ArchiMatchedElement, ArchiScanReport, ArchiUnresolvedFile, ConfigError, FixScope, Report,
+};
+pub use api::api_gen::{
+    Ancestor, ApiParam, ApiSymbol, ApiSymbolKind, ApiType, EntryForm, EntryProblem, EntryState,
+    ExportKind, ExportSurface, GeneratedKind, ImportBinding, Language, ModuleRef, NamedExport,
+    Position, ProtocolImport, ProtocolReexport, ProtocolSet, StarExport, SymbolFace, TypeDecl,
+    Visibility,
+};
 
 #[cfg(test)]
 mod diff_test;
@@ -117,3 +156,4 @@ mod suggest_test;
 mod trace_test;
 #[cfg(test)]
 mod tree_test;
+

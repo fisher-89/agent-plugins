@@ -24,6 +24,9 @@
 //! 的任意文件存在性探测（八个 archi 工具无路径参数，`tools::input_path` 的沙箱改写面
 //! 在这一层不介入）。`dirs` / `elements` 只参与前缀比较与模型查表，零读盘。
 
+#[path = "resolve.i.rs"]
+pub mod api_gen;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -33,7 +36,7 @@ use crate::graph::ModelGraph;
 use crate::scan::exclude::ExcludeSet;
 use crate::scan::owner::{OwnerIndex, OwnerMatch};
 use crate::scan::posix;
-use crate::{
+use crate::resolve::api_gen::{
     RegionEntry, RegionPartial, ResolveAsset, ResolveAssetFile, ResolveAssetFiles, ResolveAssets,
     ResolveCoverage, ResolveElement, ResolveEntry, ResolveGaps, ResolveInput, ResolveMatch,
     ResolveModel, ResolveNeighbor, ResolveNeighbors, ResolveRegion, ResolveReport,

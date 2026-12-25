@@ -254,8 +254,8 @@ fn trace_expand本仓语料两跳入向() {
     assert_eq!(report.root, "Backend.Core.Archi", "root 回显起点");
     assert_eq!(report.direction, "in", "direction 是线格式词");
     assert_eq!(report.depth, 2, "depth 回显本次跳数");
-    assert_eq!(report.counts.nodes, 5, "起点 + 3 个一跳 + 1 个两跳");
-    assert_eq!(report.nodes.len(), 5, "counts 与节点数组长度对拍");
+    assert_eq!(report.counts.nodes, 3, "起点 + 1 个一跳 + 1 个两跳");
+    assert_eq!(report.nodes.len(), 3, "counts 与节点数组长度对拍");
     assert_eq!(report.counts.edges, report.edges.len() as i64);
     assert_eq!(report.counts.frontier, report.frontier.len() as i64);
 
@@ -268,11 +268,7 @@ fn trace_expand本仓语料两跳入向() {
         .filter(|node| node.distance == 2)
         .map(|node| node.fqn.as_str())
         .collect();
-    assert_eq!(
-        two_hop,
-        vec!["Backend.Tools.ExportBindings"],
-        "两跳恰一个入向节点"
-    );
+    assert_eq!(two_hop, vec!["Backend.Shell"], "两跳恰一个入向节点");
     for node in &report.nodes {
         assert!(
             !node.kind.is_empty(),
@@ -302,11 +298,11 @@ fn trace_expand本仓语料两跳入向() {
 
     assert_eq!(report.frontier.len(), 1, "两跳后仍有未展开边的节点恰一个");
     assert_eq!(
-        report.frontier[0].fqn, "Backend.Tools.ExportBindings",
+        report.frontier[0].fqn, "Backend.Shell",
         "收敛点是两跳边界上的节点"
     );
-    assert_eq!(report.frontier[0].out, 1, "收敛点出度");
-    assert_eq!(report.frontier[0].r#in, 0, "收敛点入度");
+    assert_eq!(report.frontier[0].out, 19, "收敛点出度");
+    assert_eq!(report.frontier[0].r#in, 1, "收敛点入度");
 }
 
 /// 边界：`direction ∈ {in, out, both}` × `depth ∈ {1, 2, 3}` 九格逐格 —— 一层 / 三层与

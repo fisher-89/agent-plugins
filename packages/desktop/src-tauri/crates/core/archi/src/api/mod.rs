@@ -16,6 +16,9 @@
 //! 边界：零 UI 框架 / 零库句柄 / 零子进程 / 零工作流与编排 crate 依赖 / 零工作区
 //! 配置读取。
 
+#[path = "mod.i.rs"]
+pub mod api_gen;
+
 pub mod check;
 pub mod extract;
 pub mod format;

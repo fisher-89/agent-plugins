@@ -44,6 +44,9 @@
 //! MUST NOT 产出被 parser 判 `invalidValue` 的形态（渲染空数组即一例）——值面 / 形态判据
 //! 全归 parser，越界值经自证链变成 `RenderSelfCheck`。
 
+#[path = "mod.i.rs"]
+pub mod api_gen;
+
 mod layout;
 mod messages;
 pub mod warnings;

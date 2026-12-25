@@ -14,6 +14,9 @@
 //! 取样，不是一次检查（不产出 `status` / `passed`，`findings` / `unmatchedFiles` /
 //! `unresolved` 都不进响应）。
 
+#[path = "relation.i.rs"]
+pub mod api_gen;
+
 use std::path::Path;
 
 use foundation::cancel::CancelFlag;
@@ -21,7 +24,8 @@ use foundation::cancel::CancelFlag;
 use crate::drift;
 use crate::dto::{self, ArchiElement};
 use crate::scan::{self, owner::Owner, owner::OwnerIndex, ScanInput};
-use crate::{PairDeclared, PairFacts, TraceOccurrence};
+use crate::relation::api_gen::{PairDeclared, PairFacts};
+use crate::trace::api_gen::TraceOccurrence;
 
 /// 元素对的事实采样：声明可空、`from` 元素缺席仍 `Err`（那是打错了 FQN，不是「没依赖」）。
 ///

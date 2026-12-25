@@ -1790,15 +1790,15 @@ fn 契约资产同源容器口径与ArchiInterfaceAsset描述() {
     let doc = fs::read_to_string(&doc_path)
         .unwrap_or_else(|error| panic!("读模块文档失败（{}）：{error}", doc_path.display()));
     for needle in [
-        "具名落点是条目层容器",
-        "`items`（必填）",
-        "对象型 `additionalProperties`",
-        "结构键适用性两层同判",
-        "只在条目层",
+        "三资产分工",
+        "模型禁环",
+        "协议声明面的第一波口径",
+        "豁免两层",
+        "子元素（面）",
     ] {
         assert!(
             doc.contains(needle),
-            "`Archi.md` 的 C7 改口在盘：`{needle}`"
+            "`Archi.md` 的拆分母页在盘：`{needle}`"
         );
     }
     for retired in ["没有具名落点", "只出现在值位"] {

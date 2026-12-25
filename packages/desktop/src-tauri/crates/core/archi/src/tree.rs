@@ -12,6 +12,9 @@
 //! 4. **确定性**：节点集合用 `BTreeMap` 承载（天然去重 + 有序），条目按 `path` 字节序
 //!    输出——同输入同输出。
 
+#[path = "tree.i.rs"]
+pub mod api_gen;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 

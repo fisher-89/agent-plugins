@@ -12,6 +12,9 @@
 //! 面窄：本文件零 `pub fn` / 零 `pub struct` / 零 `pub const`（全 `pub(crate)`），
 //! 消费者只有同 crate 的 `dto` ⇒ 不进 external 导出集。
 
+#[path = "suggest.i.rs"]
+pub mod api_gen;
+
 use crate::model::{Element, Model};
 
 /// 候选条数上限（单点；调用方 MUST NOT 写字面量）。

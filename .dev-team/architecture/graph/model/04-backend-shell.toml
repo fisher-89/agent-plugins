@@ -16,12 +16,6 @@ apis = ["AskRegistry", "ModelLevel", "PromptQueue", "SessionRef", "SessionStream
 
 [[relation]]
 from = "Backend.Shell"
-to = "Backend.Core.Archi"
-desc = "架构命令面投影图、模块详情与文档条目"
-types = ["ArchiApiCheck", "ArchiApiWriteOutcome", "ArchiChangeSummary", "ArchiDriftReport", "ArchiFileTree", "ArchiGraph", "ArchiModulePage", "CheckInput"]
-
-[[relation]]
-from = "Backend.Shell"
 to = "Backend.Core.Config"
 desc = "配置命令面读取与校验工作区配置"
 types = ["ConfigDiagnostic", "WorkspaceConfig"]
@@ -121,4 +115,16 @@ from = "Backend.Shell"
 to = "Backend.Core.Orchestration.Run"
 desc = "相位循环入口与运行史 / 快照适配"
 apis = ["StoreRunHistory", "StoreSnapshot", "new_run_id", "walk_run"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Archi.Drift"
+desc = "架构命令面读漂移报告与判定入参"
+types = ["ArchiDriftReport", "CheckInput"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Archi.Dto"
+desc = "架构命令面投影图、模块详情与文档条目"
+types = ["ArchiApiCheck", "ArchiApiWriteOutcome", "ArchiChangeSummary", "ArchiFileTree", "ArchiGraph", "ArchiModulePage"]
 

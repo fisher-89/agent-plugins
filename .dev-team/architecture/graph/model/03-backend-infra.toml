@@ -1,4 +1,4 @@
-# 03 · infra 适配层（8 元素 / 30 关系）
+# 03 · infra 适配层（8 元素 / 34 关系）
 # 外部系统适配器，依赖方向为 infra → core（跨域边 store → core.workflow / core.notification 与生产依赖一致）。
 
 [element."Backend.Infra"]
@@ -54,13 +54,6 @@ to = "Backend.Core.Agent"
 desc = "会话事件与运行状态的领域词表复用"
 types = ["AgentBlock", "AgentCitation", "AgentDelta", "AgentEvent", "AgentEventKind", "AgentRunner", "AgentSession", "KernelOutput", "NewSessionRow", "RunningTurn", "SessionCtx", "SessionOpen", "SessionPage", "SessionProtectRule", "SessionProvenance", "SessionQuery", "SessionSink", "SessionStats", "SessionSummary", "SessionToolInfo", "SteerMessage", "TurnOutcome", "TurnQuestion", "TurnRequest", "WebSearchSource"]
 apis = ["AgentMessageRole", "AgentPermissionMode", "AgentStartError", "ModelLevel", "PromptQueue", "RunHandle", "SessionKernel", "SessionRef", "SessionStreamRegistry", "StopRegistry"]
-
-[[relation]]
-from = "Backend.Infra.AgentRuntime"
-to = "Backend.Core.Archi"
-desc = "架构检索工具读取模型图与文档关联"
-types = ["ElementSpec", "RelationSpec", "ArchiDriftReport", "WriteOutcome"]
-apis = ["ApiFindingSeverity", "ElementKind", "FixTarget", "SearchScope", "WriteAction"]
 
 [[relation]]
 from = "Backend.Infra.AgentRuntime"
@@ -124,11 +117,30 @@ desc = "worker 收口文本提取"
 apis = ["final_assistant_text"]
 
 [[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Archi.Drift"
+desc = "架构检索工具读漂移报告与严重度"
+apis = ["ApiFindingSeverity", "FixTarget"]
+types = ["ArchiDriftReport"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Archi.Dto"
+desc = "架构检索工具读元素视图与检索范围词汇"
+apis = ["ElementKind", "SearchScope"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Archi.Edit"
+desc = "架构写面工具复用写回规格与结果"
+apis = ["WriteAction"]
+types = ["ElementSpec", "RelationSpec", "WriteOutcome"]
+
+[[relation]]
 from = "Backend.Infra.ArchiRuntime"
 to = "Backend.Core.Archi"
-desc = "架构漂移判定与报告结构取自 core 判定域"
-apis = ["ArchiCheckStatus", "CheckError", "FixTarget", "api_fix_scope", "check", "drift_fix_scope"]
-types = ["ArchiApiWriteOutcome", "ArchiDriftReport", "GeneratedFile"]
+desc = "根面再导出：生成物写盘面类型"
+types = ["GeneratedFile"]
 
 [[relation]]
 from = "Backend.Infra.ArchiRuntime"
@@ -149,6 +161,19 @@ from = "Backend.Infra.ArchiRuntime"
 to = "Backend.Core.Orchestration.Protocol"
 desc = "报告字符上限同源"
 apis = ["MAX_REPORT_CHARS"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Archi.Drift"
+desc = "架构漂移判定、配置校验与处置映射取自 core 判定域"
+apis = ["ArchiCheckStatus", "CheckError", "FixTarget", "api_fix_scope", "check", "drift_fix_scope"]
+types = ["ArchiDriftReport"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Archi.Dto"
+desc = "契约生成写盘结果读线面词汇"
+types = ["ArchiApiWriteOutcome"]
 
 [[relation]]
 from = "Backend.Infra.ChecksRuntime"

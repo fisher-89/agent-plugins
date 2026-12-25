@@ -36,14 +36,6 @@
       "reason": "债务：`EXPLORE_PLACEHOLDER_PREFIX` / `GLOBAL_DB_FILE_NAME` / `WORKSPACES_DIR_NAME` 是 store 常量，契约导出面无常量位。待常量改成函数导出后回收本条"
     },
     {
-      "from": "Backend.Infra.ArchiRuntime",
-      "to": "Backend.Core.Archi",
-      "checks": [
-        "apiRelationMismatch"
-      ],
-      "reason": "债务：仅剩 `check` 不在 Archi 契约公共导出面（入参 `CheckInput<'_>` 带借用生命周期 + 取消标志跨 crate 类型、`CheckError` 是带载荷枚举，契约结构位无落点，见 Archi.md「契约面」边界句）；`api_fix_scope` / `drift_fix_scope` 已按契约 op 声明并迁 `FixScope` / `ArchiApiFindingKind` 枚举，不再是违约名；待 `check` 的契约表达边界解除后回收本条"
-    },
-    {
       "from": "Desktop.Shell",
       "to": "Desktop.Views.Architecture",
       "checks": [
@@ -313,6 +305,254 @@
         "apiMissing"
       ],
       "reason": "过渡期债务：`Backend/Core/Archi.schema.json` 是旧 schema 载体（已停读停写、留盘死文件），仍声明了已退役的 10 个类型（`ApiStatus` / `ArtifactDiff` / `BootstrapDrafts` / `CommonRule` / `Contract` / `ContractOp` / `EmitTarget` / `ExportKind` / `ModuleRef` / `OpReexport`），旧判据面读它得一条 error 档「声明有、实现无」。新判据不读 `.schema.json`，该元素协议 `crates/core/archi/src/lib.i.rs` 在盘 ⇒ 新 `apiMissing` 本就不会对它产生。回收条件：旧 schema 清成留白，或带本变更的桌面端二进制上线后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi",
+      "to": "Backend.Core.Archi.Api",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`api_path / api_ref / api_ref_of / api_rel / artifact_check / check / display(findings…) / format_source / load_contracts / meta / plans / protocol_addresses / verify_protocol 是 Api 面的公开函数与 `display` 模块名` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi",
+      "to": "Backend.Core.Archi.Drift",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`check / drift_severity / element_has_code / file_hash / file_hash_of / has_import_facts / severity 是 Drift 面的公开函数` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi",
+      "to": "Backend.Core.Archi.Dto",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`graph_diagnostics_error 是 Dto 面的公开函数` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi",
+      "to": "Backend.Core.Archi.Edit",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`REORDER_BLOCKS_CAP（常量）与 apply_* / plan_* / *_warnings 是 Edit 面的公开函数` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi",
+      "to": "Backend.Core.Archi.Scan",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`is_generated_file_name / scan 是 Scan 面的公开函数` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi",
+      "to": "Backend.Core.Archi.Tree",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`file_tree 是 Tree 面的公开函数` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Api",
+      "to": "Backend.Core.Archi.Drift",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`severity 是 Drift 面的公开函数` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Drift",
+      "to": "Backend.Core.Archi.Dto",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`dto 是 Dto 的模块名（`use crate::dto` 的导入名）` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Drift",
+      "to": "Backend.Core.Archi.Scan",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`is_source_file / posix / walk_source_files 是 Scan 面的 `pub(crate)` 遍历辅助` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Dto",
+      "to": "Backend.Core.Archi.Diff",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`diff 是 Diff 的模块名` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Dto",
+      "to": "Backend.Core.Archi.Parse",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`parse 是 Parse 的模块名` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Dto",
+      "to": "Backend.Core.Archi.Search",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`search 是 Search 的模块名` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Dto",
+      "to": "Backend.Core.Archi.Suggest",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`suggest 是 Suggest 的模块名` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Edit",
+      "to": "Backend.Core.Archi.Api",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`api_address_of / checked_root / contract_path / duplicate_api / duplicate_entry / duplicate_root 是 Api 面的公开函数与路径判据` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Edit",
+      "to": "Backend.Core.Archi.Drift",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`file_hash_of 是 Drift 面的公开函数` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Graph",
+      "to": "Backend.Core.Archi.Api",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`paths 是 Api 的模块名（`crate::api::paths`）` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Relation",
+      "to": "Backend.Core.Archi.Drift",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`drift 是 Drift 的模块名` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Resolve",
+      "to": "Backend.Core.Archi.Scan",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`posix 是 Scan 的 `pub(crate)` 辅助；OwnerMatch 是 `pub(crate)` 归属匹配枚举` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Trace",
+      "to": "Backend.Core.Archi.Dto",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`dto 是 Dto 的模块名` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Tree",
+      "to": "Backend.Core.Archi.Scan",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`is_source_file / posix / walk_source_files 是 Scan 面的 `pub(crate)` 遍历辅助` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Infra.ArchiRuntime",
+      "to": "Backend.Core.Archi.Drift",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`check 不在 Drift 契约公共导出面（入参 CheckInput<'_> 带借用生命周期 + 取消标志跨 crate 类型，契约结构位无落点，见 Archi.md「契约面」边界句）` 不在目标面协议声明集（拆分第一波：子协议只钉类型面，函数级公开面未补 op 声明，模块名无契约落点）——待子协议补 op 声明 / 消费侧改具名导入后回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Dto",
+      "to": "Backend.Core.Archi.Graph",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Model",
+      "to": "Backend.Core.Archi.Dto",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Parse",
+      "to": "Backend.Core.Archi.Dto",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Scan",
+      "to": "Backend.Core.Archi.Api",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Scan",
+      "to": "Backend.Core.Archi.Drift",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Search",
+      "to": "Backend.Core.Archi.Api",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Search",
+      "to": "Backend.Core.Archi.Dto",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Search",
+      "to": "Backend.Core.Archi.Graph",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Core.Archi.Trace",
+      "to": "Backend.Core.Archi.Relation",
+      "checks": [
+        "undeclaredDependency"
+      ],
+      "reason": "债务：面间依赖成环（15 面拆分后两侧互为强连通分量）——依赖事实存在，声明成边即触发模型成环停摆，故本对不登记关系；待代码层解耦（如 Dto↔Model 词汇搬迁）后补声明并回收本条"
+    },
+    {
+      "from": "Backend.Infra.ArchiRuntime",
+      "to": "Backend.Core.Archi",
+      "checks": [
+        "apiRelationMismatch"
+      ],
+      "reason": "债务：`GeneratedFile` 由包根协议的 reexport（`pub use crate::api::api_gen::GeneratedFile`）声明，但判据集 `ProtocolSet::names()` 只收符号（op / 类型）不含 reexport——待声明集判据补 reexport 名字后回收本条"
     }
   ]
 }

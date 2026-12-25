@@ -1049,7 +1049,7 @@ fn 两型形状与契约生成锚() {
         assert!(!config_source.contains(banned), "删除面零命中：{banned}");
     }
     assert!(
-        config_source.contains("pub use crate::{CheckConfig, IgnoreRule};"),
+        config_source.contains("pub use super::api_gen::{CheckConfig, IgnoreRule};"),
         "两型由契约生成物再导出（手写零同名定义）"
     );
 }
