@@ -9,8 +9,8 @@
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
 
-use serde::{Deserialize, Serialize};
 use crate::dto::api_gen::ArchiDiagnostic;
+use serde::{Deserialize, Serialize};
 
 /// 架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（可按 `ignore` 成对条目的 `checks` 按元素对屏蔽报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]

@@ -9,9 +9,9 @@
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
 
+use crate::dto::api_gen::ElementKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use crate::dto::api_gen::ElementKind;
 
 /// 删除动作的唯一入参形态：待删元素集 + 待删关系对集。 单元素删除只是「集合恰含一个 FQN」的退化形——MUST NOT 另有第二种删除形态。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]

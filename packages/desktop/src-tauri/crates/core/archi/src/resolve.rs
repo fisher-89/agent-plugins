@@ -33,14 +33,14 @@ use std::path::Path;
 use crate::api::paths::{self, EntryState};
 use crate::dto::{self, ArchiElement, ElementKind};
 use crate::graph::ModelGraph;
-use crate::scan::exclude::ExcludeSet;
-use crate::scan::owner::{OwnerIndex, OwnerMatch};
-use crate::scan::posix;
 use crate::resolve::api_gen::{
     RegionEntry, RegionPartial, ResolveAsset, ResolveAssetFile, ResolveAssetFiles, ResolveAssets,
     ResolveCoverage, ResolveElement, ResolveEntry, ResolveGaps, ResolveInput, ResolveMatch,
     ResolveModel, ResolveNeighbor, ResolveNeighbors, ResolveRegion, ResolveReport,
 };
+use crate::scan::exclude::ExcludeSet;
+use crate::scan::owner::{OwnerIndex, OwnerMatch};
+use crate::scan::posix;
 
 /// 输入文件上限（超出即截断 + `truncated`，不 Err）。
 const MAX_FILES: usize = 200;

@@ -9,8 +9,8 @@
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
 
-use serde::{Deserialize, Serialize};
 use crate::model::api_gen::Relation;
+use serde::{Deserialize, Serialize};
 
 /// 内存架构图（唯一构建点产物；非 `Clone`——单点持有语义）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

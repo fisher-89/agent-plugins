@@ -9,10 +9,10 @@
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
 
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use crate::drift::api_gen::ElementFacts;
 use crate::dto::api_gen::{ArchiElement, ArchiRelation};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// 导出面的类别（统一导出模型：`properties` 的键只有三种落点）。 `$ref` 的类别由目标决定——目标 `$defs` 条目是 `x-class` ⇒ [`ExportKind::Class`]， 否则 ⇒ [`ExportKind::Type`]；公共 / 内部只由导出面决定（未导出的 `$defs` 不在 `public_surface`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
