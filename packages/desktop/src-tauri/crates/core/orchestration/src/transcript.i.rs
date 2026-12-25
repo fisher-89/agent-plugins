@@ -1,11 +1,27 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Orchestration.Transcript 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/orchestration/src/transcript.rs 写 `#[path = "transcript.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type FinalAssistantText = fn(&[serde_json::Value]) -> Option<String>;
-pub type FailureReason = fn(&[serde_json::Value]) -> Option<String>;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 密封转录 → 末条 assistant 消息的文本块拼接（trim 后为空即不取）：收口判定读「agent 最后说了什么」的一条路径，调用方 MUST NOT 自己扫事件。
+    fn final_assistant_text(transcript: &[serde_json::Value]) -> Option<String>;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: FinalAssistantText = super::transcript::final_assistant_text;
-const _: FailureReason = super::transcript::failure_reason;
+    /// 密封转录 → 失败成因（人读一句话）：末条 `api_error` 记因通知的 `error` 载荷，兜底 `TurnDone.subtype`；只在失败收敛语境调用，成因缺席为 None（调用点回落通用文案）。
+    fn failure_reason(transcript: &[serde_json::Value]) -> Option<String>;
+}
+
+impl Ops for () {
+    fn final_assistant_text(transcript: &[serde_json::Value]) -> Option<String> {
+        super::transcript::final_assistant_text(transcript)
+    }
+
+    fn failure_reason(transcript: &[serde_json::Value]) -> Option<String> {
+        super::transcript::failure_reason(transcript)
+    }
+}

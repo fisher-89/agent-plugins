@@ -63,9 +63,7 @@ export function SessionTranscriptPanel({
           if (actions.running) {
             // 运行中：后端排队 + 软停（worker 收口后同会话续跑），不开前端新轮
             if (root !== null) {
-              void ipc
-                .agentQueuePrompt(root, sessionId, text)
-                .catch(() => undefined);
+              void ipc.agentQueuePrompt(root, sessionId, text).catch(() => undefined);
             }
             return;
           }

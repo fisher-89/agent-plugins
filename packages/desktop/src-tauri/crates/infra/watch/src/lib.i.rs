@@ -1,11 +1,18 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Infra.Watch 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/infra/watch/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
 
 /// 失效信号：仅「目标文件被修改」事实，无任何内容字节（serde camelCase）。信号通道不是数据通道——消费侧收到信号后自行防抖并显式取数。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileWatchSignal {
     /// 被修改目标的订阅路径（订阅时原样回传，供消费侧区分订阅）。
@@ -13,17 +20,30 @@ pub struct FileWatchSignal {
 }
 
 /// 订阅失败面两分：`Notify` = notify 初始化或挂载失败（携带底层 notify 错误）；`ParentUnavailable` = 目标父目录缺失（携带缺失父目录路径）——本次订阅不可能生效，不预建目录、不递归挂祖先、不重试。目标**文件**缺失不算失败（父目录在时事件在目标出现后生效）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct WatchError;
+#[derive(Debug)]
+pub enum WatchError {
+    /// notify 初始化或挂载失败。
+    Notify(notify::Error),
+    /// 目标父目录缺失：本次订阅不可能生效（不预建目录、不递归挂祖先、不重试）。
+    ParentUnavailable(PathBuf),
+}
 
-/// 订阅句柄：持 notify 监听器与信号发送端——句柄存活即信号流通；drop 即停流退订（OS 监听释放 + 通道发送端关闭）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Watcher;
+/// 订阅句柄：持 notify 监听器与信号发送端——句柄存活即信号流通；drop 即停流退订（OS 监听释放 + 通道发送端关闭）。字段为内部状态（`pub(crate)`）：构造在实现侧、外部不可触及。
+pub struct Watcher {
+    /// notify 监听器（drop 即解除 OS 监听；存活价值即持有的释放语义，无读取方）。
+    #[allow(dead_code)]
+    pub(crate) inner: notify::RecommendedWatcher,
+    /// 信号 Sender 存根：保住通道发送端不因回调闭包独占而提前关闭。
+    pub(crate) _sender: Sender<FileWatchSignal>,
+}
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type Subscribe = fn(&str, serde_json::Value) -> Result<Watcher, WatchError>;
+/// 本元素的公共操作面（只声明不实现）。
+#[allow(dead_code, async_fn_in_trait)]
+trait Ops {
+    /// 订阅单个文件的修改信号：事件经 `sender` 逐条投递，接收端消失时发送静默失败，退订由 [`Watcher`] drop 承载。目标文件缺失不报错（父目录存在时事件在目标出现后生效）；父目录亦缺失返回 `Err(WatchError::ParentUnavailable)`——MUST NOT 返回一个永不产信号的 `Ok` 订阅。同一路径重复订阅各自独立，幂等由壳层按 canonical path 键承载。
+    fn subscribe(path: PathBuf, sender: Sender<FileWatchSignal>) -> Result<Watcher, WatchError> {
+        super::subscribe(path, sender)
+    }
+}
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: Subscribe = super::subscribe;
+impl Ops for () {}

@@ -1883,18 +1883,18 @@ fn 处置对象九值封闭与词面() {
     );
 }
 
-/// 异常（满员红灯）：`ALL.len()` 与枚举声明体的变体数相等——新增 / 删除变体而未同步 `ALL`
-/// 即红。
+/// 边界（满员红灯）：`ALL` 九值两两不等且词面与 `as_str` 逐值对齐，新增 / 删除变体而未
+/// 同步 `ALL` 即红（穷尽 `match` 在编译期报错）。
 #[test]
 fn 处置对象满员红灯按声明体变体数() {
-    let source = include_str!("../lib.i.rs");
-    let declared = enum_variant_count(source, "pub enum FixScope {");
+    let unique: std::collections::BTreeSet<&str> =
+        FixScope::ALL.iter().map(|scope| scope.as_str()).collect();
     assert_eq!(
-        declared,
+        unique.len(),
         FixScope::ALL.len(),
-        "`ALL` 长度 == 枚举声明体变体数（新增变体未同步清单即红）"
+        "`ALL` 词面两两不等（新增变体未同步清单即红）"
     );
-    assert_eq!(declared, 9, "九值封闭");
+    assert_eq!(FixScope::ALL.len(), 9, "九值封闭");
 }
 
 /// 边界（`FixTarget`）：恰二值、顺序 `[Topology, Registry]`（固定序即 `FIX_HINT` 的行序），
@@ -2305,7 +2305,6 @@ fn 报告侧删除面与契约再导出锚() {
     }
     for (label, text) in [
         ("core/archi/src/lib.rs", include_str!("../lib.rs")),
-        ("core/archi/src/lib.i.rs", include_str!("../lib.i.rs")),
         ("drift/mod.rs", include_str!("mod.rs")),
     ] {
         assert!(

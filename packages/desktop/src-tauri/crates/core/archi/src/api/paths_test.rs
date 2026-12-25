@@ -2629,7 +2629,7 @@ fn duplicate_root归一单点与零第二份trim() {
 }
 
 /// 边界（可见性）：`duplicate_root` / `RootConflict` 恰为 `pub(crate)`——`lib.rs` 再导出面
-/// 与 `lib.i.rs` 协议面全零命中（crate 外零命中）。
+/// 全零命中（crate 外零命中）。
 #[test]
 #[allow(non_snake_case)]
 fn duplicate_root可见性crate外零命中() {
@@ -2650,16 +2650,12 @@ fn duplicate_root可见性crate外零命中() {
         "`duplicate_root` MUST NOT 为 `pub`"
     );
 
-    for (label, text) in [
-        ("lib.rs", include_str!("../lib.rs")),
-        ("lib.i.rs", include_str!("../lib.i.rs")),
-    ] {
-        for forbidden in ["duplicate_root", "RootConflict"] {
-            assert!(
-                !text.contains(forbidden),
-                "{label} 零 {forbidden}（不进再导出面 / 协议面）"
-            );
-        }
+    let source = include_str!("../lib.rs");
+    for forbidden in ["duplicate_root", "RootConflict"] {
+        assert!(
+            !source.contains(forbidden),
+            "lib.rs 零 {forbidden}（不进再导出面）"
+        );
     }
 }
 

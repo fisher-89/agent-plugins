@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Orchestration.Protocol 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/orchestration/src/protocol/mod.rs 写 `#[path = "mod.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -56,20 +61,56 @@ pub struct EvaluatorChecklist {
     pub checklist: Vec<serde_json::Value>,
 }
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type EnsureBacktrackAllowed = fn(DecisionAction, &str, &[serde_json::Value]) -> Option<String>;
-pub type DecisionPrompt = fn(DecisionInput) -> String;
-pub type EvaluatorPrompt = fn(&str) -> String;
-pub type MergeConflictPrompt = fn(&str, &[String]) -> String;
-pub type SpecSyncPrompt = fn(&str) -> String;
-pub type ValidateDecision = fn(serde_json::Value) -> serde_json::Value;
-pub type ValidateChecklist = fn(serde_json::Value, &str) -> serde_json::Value;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 越权 backtrack 预校验（决策会话内每轮软拒环的一道）：非 backtrack 动作恒通过；backtrack 目标不在白名单即 Err（写面二次校验兜底，不执行回溯）。拒绝文案两类：自环（目标 = 失败相位且该相位不在白名单，零 agent 步相位不可重做）与通用越权（携 allowed 列表）。
+    fn ensure_backtrack_allowed(action: DecisionAction, failed_phase: &str, allowed: &[serde_json::Value]) -> Option<String>;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: EnsureBacktrackAllowed = super::decision::ensure_backtrack_allowed;
-const _: DecisionPrompt = super::prompt::decision_prompt;
-const _: EvaluatorPrompt = super::prompt::evaluator_prompt;
-const _: MergeConflictPrompt = super::prompt::merge_conflict_prompt;
-const _: SpecSyncPrompt = super::prompt::spec_sync_prompt;
-const _: ValidateDecision = super::decision::validate_decision;
-const _: ValidateChecklist = super::verdict::validate_checklist;
+    /// 决策 prompt 的有界输入组装（变更目录一行 + 回溯重做窗口 + 失败报告 + fail checklist + 覆盖率归因 + 契约资产缺失归因 + 变更清单遗漏归因 + 写权分工对照 + 白名单 + 候选 eval report）与两动作封闭集说明；不读输入之外的事实、不解析任何产物。
+    fn decision_prompt(input: DecisionInput) -> String;
+
+    /// evaluator prompt：静态角色知识主体 + 输出协议附录（落账归属红线 + 调 `finish_step` 收口 + 字数上限），附录是唯一动态 append。
+    fn evaluator_prompt(phase_prompt: &str) -> String;
+
+    /// 归档链解冲突 prompt（入参为 change name）：冲突清单内文件为唯一可编辑范围，逐文件精确 add、git 动作由编排侧代行。
+    fn merge_conflict_prompt(change: &str, conflicts: &[String]) -> String;
+
+    /// 归档链 delta specs 同步 prompt（入参为 change name）：每个 capability 按 ADDED / MODIFIED / REMOVED / RENAMED 增量语义合并进主基线（缺失即创建、合并幂等），只编辑 `openspec/specs/**`、不执行 git。
+    fn spec_sync_prompt(change: &str) -> String;
+
+    /// `finish_step` 的 decision 形态参数校验：`action` tag ∈ 封闭集 → 各动作必填字段（backtrack：to + reason；stop：reason）→ reason 长度上限。Err 文案自足（字段名 + 期望 + 当前值），由工具体当场回灌同一 turn。
+    fn validate_decision(args: serde_json::Value) -> serde_json::Value;
+
+    /// `finish_step` 的 evaluator 形态参数校验：形状 → ID 三分类比对（`prompt` 里的清单 ID 集权威）→ report 上限 → title 与权威正文比对 → id → item 映射 → verdict 推导；模型传入的 verdict 字段忽略。
+    fn validate_checklist(args: serde_json::Value, prompt: &str) -> serde_json::Value;
+}
+
+impl Ops for () {
+    fn ensure_backtrack_allowed(action: DecisionAction, failed_phase: &str, allowed: &[serde_json::Value]) -> Option<String> {
+        super::decision::ensure_backtrack_allowed(action, failed_phase, allowed)
+    }
+
+    fn decision_prompt(input: DecisionInput) -> String {
+        super::prompt::decision_prompt(input)
+    }
+
+    fn evaluator_prompt(phase_prompt: &str) -> String {
+        super::prompt::evaluator_prompt(phase_prompt)
+    }
+
+    fn merge_conflict_prompt(change: &str, conflicts: &[String]) -> String {
+        super::prompt::merge_conflict_prompt(change, conflicts)
+    }
+
+    fn spec_sync_prompt(change: &str) -> String {
+        super::prompt::spec_sync_prompt(change)
+    }
+
+    fn validate_decision(args: serde_json::Value) -> serde_json::Value {
+        super::decision::validate_decision(args)
+    }
+
+    fn validate_checklist(args: serde_json::Value, prompt: &str) -> serde_json::Value {
+        super::verdict::validate_checklist(args, prompt)
+    }
+}

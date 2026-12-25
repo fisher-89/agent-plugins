@@ -41,31 +41,18 @@
 
 #![cfg_attr(test, allow(non_snake_case))]
 
+// 接线（S1）：协议文件落**实现入口同级**（本文件同目录的 `lib.i.rs`）——类型真身即协议
+// 声明（`pub struct` / `enum` 与本文件的 `impl` 块、`pub fn subscribe` 合起来构成实现面），
+// 本文件 MUST NOT 重复声明同名类型。`#[path]` 的值恒为文件名（零 `../`）。
+// 协议名逐个列出（MUST NOT 用 `pub use api_gen::*;` 的 glob——公共面名字必须可枚举）。
+#[path = "lib.i.rs"]
+mod api_gen;
+pub use api_gen::{FileWatchSignal, WatchError, Watcher};
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use notify::{
-    recommended_watcher, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _,
-};
-use serde::{Deserialize, Serialize};
-
-/// 失效信号：仅「目标文件被修改」事实，无任何内容字节（serde camelCase，
-/// 与壳层桥接后的 `FileWatchEvent` 同构）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileWatchSignal {
-    /// 被修改目标的订阅路径（订阅时原样回传，供消费侧区分订阅）
-    pub path: String,
-}
-
-/// 订阅失败面两分；目标**文件**缺失不算失败（见 crate 文档）。
-#[derive(Debug)]
-pub enum WatchError {
-    /// notify 初始化或挂载失败
-    Notify(notify::Error),
-    /// 目标父目录缺失：本次订阅不可能生效（不预建目录、不递归挂祖先、不重试）
-    ParentUnavailable(PathBuf),
-}
+use notify::{recommended_watcher, Event, EventKind, RecursiveMode, Watcher as _};
 
 impl std::fmt::Display for WatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -80,20 +67,11 @@ impl std::fmt::Display for WatchError {
 
 impl std::error::Error for WatchError {}
 
-/// 订阅句柄：持 notify watcher 与信号 Sender——句柄存活即信号流通；drop 即
-/// 停流退订（notify watcher 释放 + 通道发送端关闭）。
-pub struct Watcher {
-    /// notify 监听器（drop 即解除 OS 监听；存活价值即持有的释放语义，无读取方）
-    #[allow(dead_code)]
-    inner: RecommendedWatcher,
-    /// 信号 Sender 存根：保住通道发送端不因回调闭包独占而提前关闭
-    _sender: Sender<FileWatchSignal>,
-}
-
 /// 订阅单个文件的修改信号：事件经 `sender` 逐条投递（接收端消失时发送静默
 /// 失败，退订语义由 [`Watcher`] drop 承载）。目标**文件**缺失不报错（父目录存在
 /// 时事件在目标出现后生效）；**父目录亦缺失** → `Err(WatchError::ParentUnavailable)`
 /// ——MUST NOT 返回一个永不产信号的 `Ok` 订阅。
+/// 签名与协议 `pub trait Ops` 的 `subscribe` 逐字一致（见证转发 `super::subscribe`）。
 pub fn subscribe(path: PathBuf, sender: Sender<FileWatchSignal>) -> Result<Watcher, WatchError> {
     let signal_path = path.to_string_lossy().into_owned();
     let Some(watch_target) = watch_target_of(&path) else {

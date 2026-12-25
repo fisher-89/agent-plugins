@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Agent 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/agent/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -568,10 +573,21 @@ pub struct TurnRequest {
     pub prior_handle: Option<String>,
 }
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type NewSessionId = fn() -> String;
-pub type SumUsageTokens = fn(&[AgentEvent], &str) -> Option<i64>;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 铸造一个新会话 id（`ses-<进程内计数>-<毫秒时戳>`）：铸 id 是核心域的单点，MUST NOT 由调用方或引擎侧另铸——id 同时是寻址键与落库主键，两个铸造点就会撞键。进程内全局唯一（计数 + 毫秒双保险），故注册表可以用裸 id 作键、免复合键。
+    fn new_session_id() -> String;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: NewSessionId = super::session::new_session_id;
-const _: SumUsageTokens = super::usage::sum_usage_tokens;
+    /// 转录里 `TurnDone.usage` 按给定键求和（`input_tokens` / `output_tokens`）：全缺席返回空（缺席是合法缺省、不是 0），部分在场则饱和求和。会话统计与编排步级 token 消耗共用这一份实现，调用方 MUST NOT 另算。
+    fn sum_usage_tokens(events: &[AgentEvent], key: &str) -> Option<i64>;
+}
+
+impl Ops for () {
+    fn new_session_id() -> String {
+        super::session::new_session_id()
+    }
+
+    fn sum_usage_tokens(events: &[AgentEvent], key: &str) -> Option<i64> {
+        super::usage::sum_usage_tokens(events, key)
+    }
+}

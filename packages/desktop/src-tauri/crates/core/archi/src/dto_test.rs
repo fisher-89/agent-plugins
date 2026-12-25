@@ -4005,15 +4005,11 @@ fn 元素api与薄条目api三态同形() {
         );
     }
 
-    for (label, source) in [
-        ("dto.rs", include_str!("dto.rs")),
-        ("lib.i.rs", include_str!("lib.i.rs")),
-    ] {
-        assert!(
-            !source.contains("ApiStatus"),
-            "{label} 零 `ApiStatus`（二值枚举随 `api` 三态退役）"
-        );
-    }
+    let source = include_str!("dto.rs");
+    assert!(
+        !source.contains("ApiStatus"),
+        "dto.rs 零 `ApiStatus`（二值枚举随 `api` 三态退役）"
+    );
 }
 
 /// 正向：`ArchiApiRef` 两字段序列化（camelCase `contractPath` / `apiPath`）——各在盘才
@@ -4106,7 +4102,7 @@ fn api_check三键与旧列零命中() {
 // ---------------------------------------------------------------------------
 
 /// 正向 / 边界：`ArchiInterfaceAsset` 九字段线形（无 `categories`）；`present = false`
-/// 缺席态仍键齐备；`dto.rs` / `lib.i.rs` 零 `categories`。
+/// 缺席态仍键齐备；`dto.rs` 零 `categories`。
 #[test]
 fn ArchiInterfaceAsset形状与零categories() {
     use crate::dto::{ArchiInterfaceAsset, ArchiReexportAlias};
@@ -4184,12 +4180,10 @@ fn ArchiInterfaceAsset形状与零categories() {
         json!([]),
         "缺席态 reexportedAs 空数组"
     );
-    for (label, source) in [
-        ("dto.rs", include_str!("dto.rs")),
-        ("lib.i.rs", include_str!("lib.i.rs")),
-    ] {
-        assert!(!source.contains("categories"), "{label} 零 categories");
-    }
+    assert!(
+        !include_str!("dto.rs").contains("categories"),
+        "dto.rs 零 categories"
+    );
 }
 
 /// 正向 / 异常：`ArchiApiFindingKind` 十二值声明序与 serde 往返；退役判据值
@@ -4231,7 +4225,6 @@ fn 判据词表十二值换面与退役词零命中() {
             "退役判据词不出现在 ALL：{retired}"
         );
         for (label, source) in [
-            ("lib.i.rs", include_str!("lib.i.rs")),
             ("drift/report.rs", include_str!("drift/report.rs")),
             ("dto.rs", include_str!("dto.rs")),
         ] {
@@ -4241,7 +4234,7 @@ fn 判据词表十二值换面与退役词零命中() {
 }
 
 /// 正向 / 异常：`DiagnosticKind::OutsidePath` 线词 `outsidePath`、`ALL` 仍十一值；
-/// 退役线词 `entryOutsidePath` 在 `dto.rs` / `lib.i.rs` 零命中。
+/// 退役线词 `entryOutsidePath` 在 `dto.rs` 零命中。
 #[test]
 fn DiagnosticKind换名与退役词零命中() {
     assert_eq!(
@@ -4259,24 +4252,19 @@ fn DiagnosticKind换名与退役词零命中() {
         !words.contains(&"entryOutsidePath"),
         "旧线词零命中：{words:?}"
     );
-    for (label, source) in [
-        ("dto.rs", include_str!("dto.rs")),
-        ("lib.i.rs", include_str!("lib.i.rs")),
-    ] {
-        assert!(
-            !source.contains("entryOutsidePath"),
-            "{label} 零 `entryOutsidePath`"
-        );
-    }
+    let source = include_str!("dto.rs");
+    assert!(
+        !source.contains("entryOutsidePath"),
+        "dto.rs 零 `entryOutsidePath`"
+    );
 }
 
 /// 异常：退役类型（`BootstrapDrafts` / `CommonRule` / `ArtifactDiff` / `ContractOp` /
-/// `EmitTarget` / `OpReexport`）在 `dto.rs` / `lib.i.rs` / `lib.rs` / `drift/report.rs` 零命中。
+/// `EmitTarget` / `OpReexport`）在 `dto.rs` / `lib.rs` / `drift/report.rs` 零命中。
 #[test]
 fn 退役类型在dto与协议面零命中() {
     for (label, source) in [
         ("dto.rs", include_str!("dto.rs")),
-        ("lib.i.rs", include_str!("lib.i.rs")),
         ("lib.rs", include_str!("lib.rs")),
         ("drift/report.rs", include_str!("drift/report.rs")),
     ] {

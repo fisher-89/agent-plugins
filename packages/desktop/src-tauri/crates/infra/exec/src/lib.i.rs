@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Infra.Exec 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/infra/exec/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -133,40 +138,126 @@ pub struct AttemptTrace {
     pub stderr: Vec<i64>,
 }
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type ResolveShell = fn() -> ShellBase;
-pub type ProbeWindowsShell = fn(serde_json::Value) -> ShellBase;
-pub type ShellSearchDirs = fn() -> Vec<String>;
-pub type LockedPaths = fn(&str) -> Vec<String>;
-pub type LockHolders = fn(&[String]) -> Vec<LockHolder>;
-pub type AttributionText = fn(&str) -> Option<String>;
-pub type IsTransient = fn(RunReport) -> Option<String>;
-pub type CompilingCount = fn(&[i64], &[i64]) -> i64;
-pub type ProgressSeries = fn(RunReport) -> Vec<i64>;
-pub type IsProgressStalled = fn(&[i64]) -> bool;
-pub type RecordExecOutput = fn(&str, &str, &str, &[i64]) -> Result<String, String>;
-pub type ReadExecCommandIn = fn(&str, &str) -> Option<String>;
-pub type ExecOutputLogPathIn = fn(&str, &str) -> Option<String>;
-pub type ReadExecOutputDeltaIn = fn(&str, &str, u64) -> Option<ExecOutputDelta>;
-pub type ReadExecOutput = fn(&str, &str, &str) -> Option<Vec<i64>>;
-pub type ReadExecOutputIn = fn(&str, &str) -> Option<Vec<i64>>;
-pub type KillTree = fn(Option<i64>) -> serde_json::Value;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 平台默认壳底座探测：Windows 扫 PATH 命中 Git 安装内的 `bash.exe` 形态即 GitBash、未命中退 PowerShell（System32 的 WSL bash 同名不在 Git 形态段内，天然排除）；unix 恒 Sh。纯探测零 spawn。
+    fn resolve_shell() -> ShellBase;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: ResolveShell = super::resolve_shell;
-const _: ProbeWindowsShell = super::probe_windows_shell;
-const _: ShellSearchDirs = super::shell_search_dirs;
-const _: LockedPaths = super::locked_paths;
-const _: LockHolders = super::lock_holders;
-const _: AttributionText = super::attribution_text;
-const _: IsTransient = super::is_transient;
-const _: CompilingCount = super::compiling_count;
-const _: ProgressSeries = super::progress_series;
-const _: IsProgressStalled = super::is_progress_stalled;
-const _: RecordExecOutput = super::record_exec_output;
-const _: ReadExecCommandIn = super::read_exec_command_in;
-const _: ExecOutputLogPathIn = super::exec_output_log_path_in;
-const _: ReadExecOutputDeltaIn = super::read_exec_output_delta_in;
-const _: ReadExecOutput = super::read_exec_output;
-const _: ReadExecOutputIn = super::read_exec_output_in;
-const _: KillTree = super::kill_tree;
+    /// Windows shell 底座纯探测（`resolve_shell` 的可测缝）：按给定 PATH 原值扫描 git-bash 候选，未命中退 PowerShell。
+    fn probe_windows_shell(path_var: serde_json::Value) -> ShellBase;
+
+    /// 当前壳基座的追加可执行搜索目录（Windows GitBash 安装内的 `bin` / `usr/bin` / `mingw64/bin` 等——壳内可达但通常不在进程 PATH）；其余底座为空。供程序可达性前置检查复用壳的解析模型。
+    fn shell_search_dirs() -> Vec<String>;
+
+    /// 诊断文本 → 被锁文件路径清单（大小写不敏感的行内关键词匹配，源码摘录行先剔除；最多 8 条、去重）。
+    fn locked_paths(diagnostics: &str) -> Vec<String>;
+
+    /// 被锁路径的占用者清单（Windows 进程快照 / `lsof` 命令面；探测不可用或无可归因时为空）。
+    fn lock_holders(paths: &[String]) -> Vec<LockHolder>;
+
+    /// 锁占用归因文案（被锁文件 + 占用者）：诊断里读不到被锁路径时返回 null，调用方走各自兜底文案。
+    fn attribution_text(diagnostics: &str) -> Option<String>;
+
+    /// 瞬态签名判定（封闭签名表逐行包含匹配；`TimedOut` / `Cancelled` / 退出码 0 永不命中；rustc / clippy 诊断的源码摘录行先剔除）。返回命中的签名原文或 null。
+    fn is_transient(report: RunReport) -> Option<String>;
+
+    /// 一对输出字节里的「待编译」行计数（增量推进判据的单点口径）。
+    fn compiling_count(stdout: &[i64], stderr: &[i64]) -> i64;
+
+    /// 一次执行的待编译计数序列（按尝试序；与执行体卡死判定的计数口径同源）。
+    fn progress_series(report: RunReport) -> Vec<i64>;
+
+    /// 进度卡死判据（末两次计数非降且末值 > 0 = 同一批写不进去）：只用于提前放弃、MUST NOT 用于延长预算。
+    fn is_progress_stalled(series: &[i64]) -> bool;
+
+    /// 把一次执行的输出全量落盘到 change 报告目录树（与 `LiveExec` 同锚同口径：零截断零改写），返回可回查的 `exec_id`。
+    fn record_exec_output(root: &str, change: &str, slot: &str, output: &[i64]) -> Result<String, String>;
+
+    /// 命令 sidecar 回查（与输出日志同双锚探测：test 槽先 / baseline 槽后）；无 sidecar 的老记录返回 null（不是错误）。
+    fn read_exec_command_in(change_dir: &str, exec_id: &str) -> Option<String>;
+
+    /// 输出日志的绝对路径回查（双锚探测，返回首个命中槽位的路径）：供前端 watch 寻址——目录名知识 MUST NOT 下沉前端。
+    fn exec_output_log_path_in(change_dir: &str, exec_id: &str) -> Option<String>;
+
+    /// 增量读：自 `from_offset` 起的新增文本 + 下次游标（offset 唯一产出方在后端）。`from_offset = 0` 即全量；块末半字符留待下次（落 UTF-8 字符边界）；`from_offset` 超过文件长度夹 0 重读；空文件返回空文本（与文件缺失 → null 天然可分）。
+    fn read_exec_output_delta_in(change_dir: &str, exec_id: &str, from_offset: u64) -> Option<ExecOutputDelta>;
+
+    /// 按（workspace 根, change, exec_id）全量回查输出字节；双锚探测 test 槽先、baseline 槽后，miss 返回 null。
+    fn read_exec_output(root: &str, change: &str, exec_id: &str) -> Option<Vec<i64>>;
+
+    /// 同 change 目录双锚探测的全量回查（句柄与 `read_exec_output` 同一读法）。
+    fn read_exec_output_in(change_dir: &str, exec_id: &str) -> Option<Vec<i64>>;
+
+    /// 进程树击杀的幂等补刀面（Windows `taskkill /T /F`，unix `kill -9`；pid 为空即空操作）。Windows 的主回收手段是作业对象，本函数只作补刀与作业挂载失败的回落面。
+    fn kill_tree(pid: Option<i64>) -> serde_json::Value;
+}
+
+impl Ops for () {
+    fn resolve_shell() -> ShellBase {
+        super::resolve_shell()
+    }
+
+    fn probe_windows_shell(path_var: serde_json::Value) -> ShellBase {
+        super::probe_windows_shell(path_var)
+    }
+
+    fn shell_search_dirs() -> Vec<String> {
+        super::shell_search_dirs()
+    }
+
+    fn locked_paths(diagnostics: &str) -> Vec<String> {
+        super::locked_paths(diagnostics)
+    }
+
+    fn lock_holders(paths: &[String]) -> Vec<LockHolder> {
+        super::lock_holders(paths)
+    }
+
+    fn attribution_text(diagnostics: &str) -> Option<String> {
+        super::attribution_text(diagnostics)
+    }
+
+    fn is_transient(report: RunReport) -> Option<String> {
+        super::is_transient(report)
+    }
+
+    fn compiling_count(stdout: &[i64], stderr: &[i64]) -> i64 {
+        super::compiling_count(stdout, stderr)
+    }
+
+    fn progress_series(report: RunReport) -> Vec<i64> {
+        super::progress_series(report)
+    }
+
+    fn is_progress_stalled(series: &[i64]) -> bool {
+        super::is_progress_stalled(series)
+    }
+
+    fn record_exec_output(root: &str, change: &str, slot: &str, output: &[i64]) -> Result<String, String> {
+        super::record_exec_output(root, change, slot, output)
+    }
+
+    fn read_exec_command_in(change_dir: &str, exec_id: &str) -> Option<String> {
+        super::read_exec_command_in(change_dir, exec_id)
+    }
+
+    fn exec_output_log_path_in(change_dir: &str, exec_id: &str) -> Option<String> {
+        super::exec_output_log_path_in(change_dir, exec_id)
+    }
+
+    fn read_exec_output_delta_in(change_dir: &str, exec_id: &str, from_offset: u64) -> Option<ExecOutputDelta> {
+        super::read_exec_output_delta_in(change_dir, exec_id, from_offset)
+    }
+
+    fn read_exec_output(root: &str, change: &str, exec_id: &str) -> Option<Vec<i64>> {
+        super::read_exec_output(root, change, exec_id)
+    }
+
+    fn read_exec_output_in(change_dir: &str, exec_id: &str) -> Option<Vec<i64>> {
+        super::read_exec_output_in(change_dir, exec_id)
+    }
+
+    fn kill_tree(pid: Option<i64>) -> serde_json::Value {
+        super::kill_tree(pid)
+    }
+}

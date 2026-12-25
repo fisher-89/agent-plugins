@@ -1,4 +1,4 @@
-# 06 · 前端（33 元素 / 95 关系）
+# 06 · 前端（33 元素 / 96 关系）
 # 元素 = 页壳 1 + 视图 9 + 视图内子域 4 + 共享组件文件 13 + 原语层 1 + 目录模块 1 + 生成物中继 1，另有 3 个容器。
 # 关系只取 import 证据，目标按「最具体已声明元素」归属；未被叶元素认领的文件归属包根 Desktop。
 
@@ -6,6 +6,8 @@
 kind = "module"
 path = ["./packages/desktop/src/app.tsx", "./packages/desktop/src/routes.tsx", "./packages/desktop/src/main.tsx", "./packages/desktop/src/components/app-sidebar.tsx", "./packages/desktop/src/components/notification-bell.tsx"]
 summary = "页壳：入口、路由表与侧栏装配"
+api = "none"
+entry = "./packages/desktop/src/main.tsx"
 
 [element."Desktop.Views"]
 kind = "composite"
@@ -15,66 +17,92 @@ summary = "路由挂载的页面集合"
 kind = "module"
 path = ["./packages/desktop/src/views/agent/"]
 summary = "agent 调试页：运行表单、历史与实况流"
+api = "none"
+entry = "./packages/desktop/src/views/agent/index.ts"
 
 [element."Desktop.Views.Agents"]
 kind = "module"
 path = ["./packages/desktop/src/views/agents/"]
 summary = "agent 实例与供应商配置页"
+api = "none"
+entry = "./packages/desktop/src/views/agents/index.ts"
 
 [element."Desktop.Views.Architecture"]
 kind = "module"
 path = ["./packages/desktop/src/views/architecture/"]
 summary = "架构页：文件树 / 元素树 / 契约三视图、画布与元素信息面板"
+api = "none"
+entry = "./packages/desktop/src/views/architecture/index.ts"
 
 [element."Desktop.Views.Changes"]
 kind = "module"
 path = ["./packages/desktop/src/views/changes/"]
 summary = "变更页：列表、详情与编排容器"
+api = "none"
+entry = "./packages/desktop/src/views/changes/index.ts"
 
 [element."Desktop.Views.Changes.Flow"]
 kind = "module"
 path = ["./packages/desktop/src/views/changes/flow/"]
 summary = "变更详情流程图：节点、运行控制与产物抽屉"
+api = "none"
+entry = "./packages/desktop/src/views/changes/flow/index.ts"
 
 [element."Desktop.Views.Changes.Renderers"]
 kind = "module"
 path = ["./packages/desktop/src/views/changes/renderers/"]
 summary = "产物渲染器注册表与兜底呈现"
+api = "none"
+entry = "./packages/desktop/src/views/changes/renderers/index.ts"
 
 [element."Desktop.Views.Changes.Agent"]
 kind = "module"
 path = ["./packages/desktop/src/views/changes/agent/"]
 summary = "变更详情右栏的 agent 对话面板"
+api = "none"
+entry = "./packages/desktop/src/views/changes/agent/index.ts"
 
 [element."Desktop.Views.Changes.Report"]
 kind = "module"
 path = ["./packages/desktop/src/views/changes/report/"]
 summary = "变更详情「测试」页签：覆盖与突变报告的逐 suite / 逐文件呈现"
+api = "none"
+entry = "./packages/desktop/src/views/changes/report/change-test-report-panel.tsx"
 
 [element."Desktop.Views.Config"]
 kind = "module"
 path = ["./packages/desktop/src/views/config/"]
 summary = "工作区配置页（基本项、测试与写保护）"
+api = "none"
+entry = "./packages/desktop/src/views/config/index.ts"
 
 [element."Desktop.Views.DbInspector"]
 kind = "module"
 path = ["./packages/desktop/src/views/db/"]
 summary = "本地库检视页（表与记录浏览）"
+api = "none"
+entry = "./packages/desktop/src/views/db/index.ts"
 
 [element."Desktop.Views.Explores"]
 kind = "module"
 path = ["./packages/desktop/src/views/explores/"]
 summary = "探索页：列表、详情与对话编排"
+api = "none"
+entry = "./packages/desktop/src/views/explores/index.ts"
 
 [element."Desktop.Views.Info"]
 kind = "module"
 path = ["./packages/desktop/src/views/info/"]
 summary = "基础信息页：工作区概况与代码统计"
+api = "none"
+entry = "./packages/desktop/src/views/info/index.ts"
 
 [element."Desktop.Views.Welcome"]
 kind = "module"
 path = ["./packages/desktop/src/views/welcome-view.tsx"]
 summary = "空工作区引导页"
+api = "none"
+entry = "./packages/desktop/src/views/welcome-view.tsx"
 
 [element."Desktop.Components"]
 kind = "composite"
@@ -84,41 +112,57 @@ summary = "跨视图复用的组件集合"
 kind = "module"
 path = ["./packages/desktop/src/components/agent/"]
 summary = "agent 会话组件的统一出口"
+api = "none"
+entry = "./packages/desktop/src/components/agent/index.tsx"
 
 [element."Desktop.Components.Agent.AgentBlocks"]
 kind = "module"
 path = ["./packages/desktop/src/components/agent/message-cards/blocks.tsx"]
 summary = "消息块与工具块的呈现"
+api = "none"
+entry = "./packages/desktop/src/components/agent/message-cards/blocks.tsx"
 
 [element."Desktop.Components.Agent.AgentError"]
 kind = "module"
 path = ["./packages/desktop/src/components/agent/agent-error.ts"]
 summary = "会话错误行的呈现"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-error.ts"
 
 [element."Desktop.Components.Agent.AgentInput"]
 kind = "module"
 path = ["./packages/desktop/src/components/agent/agent-input.tsx"]
 summary = "会话输入框与提交交互"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-input.tsx"
 
 [element."Desktop.Components.Agent.AgentMessages"]
 kind = "module"
 path = ["./packages/desktop/src/components/agent/agent-messages.tsx"]
 summary = "消息列表组装与滚动"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-messages.tsx"
 
 [element."Desktop.Components.Agent.AgentSessionView"]
 kind = "module"
 path = ["./packages/desktop/src/components/agent/agent-session-view.tsx"]
 summary = "整段会话视图（含命令面类型驱动的状态）"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-session-view.tsx"
 
 [element."Desktop.Components.Agent.SessionPanel"]
 kind = "module"
 path = ["./packages/desktop/src/components/agent/session-panel.tsx"]
 summary = "会话面板骨架（头区动作 / 状态行 / 历史清单 / 折叠窄条，两处会话面共用）"
+api = "none"
+entry = "./packages/desktop/src/components/agent/session-panel.tsx"
 
 [element."Desktop.Components.Agent.ToolCards"]
 kind = "module"
 path = ["./packages/desktop/src/components/agent/message-cards/tool-cards.tsx"]
 summary = "工具调用卡片的专门呈现"
+api = "none"
+entry = "./packages/desktop/src/components/agent/message-cards/tool-cards.tsx"
 
 [element."Desktop.Components.Standard"]
 kind = "composite"
@@ -128,36 +172,50 @@ summary = "通用交互组件集合（对话框、抽屉、分页、选择、组
 kind = "module"
 path = ["./packages/desktop/src/components/standard/dailog.tsx"]
 summary = "模态对话框外壳"
+api = "none"
+entry = "./packages/desktop/src/components/standard/dailog.tsx"
 
 [element."Desktop.Components.Standard.Drawer"]
 kind = "module"
 path = ["./packages/desktop/src/components/standard/drawer.tsx"]
 summary = "抽屉面板外壳"
+api = "none"
+entry = "./packages/desktop/src/components/standard/drawer.tsx"
 
 [element."Desktop.Components.Standard.Pagination"]
 kind = "module"
 path = ["./packages/desktop/src/components/standard/pagination.tsx"]
 summary = "分页控件"
+api = "none"
+entry = "./packages/desktop/src/components/standard/pagination.tsx"
 
 [element."Desktop.Components.Standard.Select"]
 kind = "module"
 path = ["./packages/desktop/src/components/standard/select.tsx"]
 summary = "下拉选择控件"
+api = "none"
+entry = "./packages/desktop/src/components/standard/select.tsx"
 
 [element."Desktop.Components.Standard.Combobox"]
 kind = "module"
 path = ["./packages/desktop/src/components/standard/combobox.tsx"]
 summary = "可选可填组合框（自由输入 + 建议清单）"
+api = "none"
+entry = "./packages/desktop/src/components/standard/combobox.tsx"
 
 [element."Desktop.Components.Standard.Tooltip"]
 kind = "module"
 path = ["./packages/desktop/src/components/standard/tooltip.tsx"]
 summary = "文本气泡（原语层 Tooltip 的业务封装）"
+api = "none"
+entry = "./packages/desktop/src/components/standard/tooltip.tsx"
 
 [element."Desktop.Components.Ui"]
 kind = "module"
 path = ["./packages/desktop/src/components/ui/"]
 summary = "shadcn 原语层，恒为被依赖方"
+api = "none"
+entry = "./packages/desktop/src/components/ui/index.ts"
 
 [element."Desktop.GeneratedBindings"]
 kind = "module"
@@ -465,6 +523,11 @@ desc = "生成契约生成物以对话框二次确认"
 from = "Desktop.Views.Architecture"
 to = "Desktop.Components.Standard.Tooltip"
 desc = "文件树归属切换以气泡给出提示"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Standard.Drawer"
+desc = "元素详情抽屉复用标准抽屉组件"
 
 [[relation]]
 from = "Desktop.Views.Changes"

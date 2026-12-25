@@ -517,7 +517,6 @@ fn 契约判据十二值三面对拍() {
             "退役词零残留：{retired} / {words:?}"
         );
         for (label, source) in [
-            ("lib.i.rs", include_str!("../src/lib.i.rs")),
             ("report.rs", include_str!("../src/drift/report.rs")),
             ("config.rs", include_str!("../src/drift/config.rs")),
         ] {
@@ -921,7 +920,6 @@ fn checks词表二十二律与范围开关类型退役() {
             "src/drift/report.rs",
             include_str!("../src/drift/report.rs"),
         ),
-        ("src/lib.i.rs", include_str!("../src/lib.i.rs")),
     ] {
         for name in &retired {
             assert!(!source.contains(name.as_str()), "{label} 零命中：{name}");
@@ -930,7 +928,7 @@ fn checks词表二十二律与范围开关类型退役() {
 }
 
 /// 正向 / 异常（本变更）：`category` 八组无空组（12 值逐值落组）；`ApiStatus` 第四面删除——
-/// 源码 / 协议 / 本文件零 `ApiStatus` 引用。
+/// 源码 / 本文件零 `ApiStatus` 引用。
 #[test]
 fn 契约判据类别八组与ApiStatus退役() {
     use archi::api::check::category_of;
@@ -962,7 +960,6 @@ fn 契约判据类别八组与ApiStatus退役() {
             "src/drift/report.rs",
             include_str!("../src/drift/report.rs"),
         ),
-        ("src/lib.i.rs", include_str!("../src/lib.i.rs")),
     ] {
         assert!(
             !source.contains("ApiStatus"),

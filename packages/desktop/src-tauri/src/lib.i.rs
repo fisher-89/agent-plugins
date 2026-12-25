@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Shell 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -330,156 +335,532 @@ pub struct Summary {
     pub error: Option<String>,
 }
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type ExportBindings = fn() -> Result<(), String>;
-pub type ListAgentProviders = fn(serde_json::Value) -> Result<Vec<serde_json::Value>, String>;
-pub type SaveAgentProvider = fn(serde_json::Value, Option<i64>, &str, serde_json::Value, &str, &str, serde_json::Value, AgentProviderTuning) -> Result<serde_json::Value, String>;
-pub type DeleteAgentProvider = fn(serde_json::Value, i64) -> Result<bool, String>;
-pub type ListModelCatalog = fn() -> Result<serde_json::Value, String>;
-pub type ListAgentInstances = fn(serde_json::Value) -> Result<Vec<serde_json::Value>, String>;
-pub type SaveAgentInstance = fn(serde_json::Value, Option<i64>, &str, serde_json::Value, Option<i64>) -> Result<serde_json::Value, String>;
-pub type DeleteAgentInstance = fn(serde_json::Value, i64) -> Result<bool, String>;
-pub type GetDefaultAgentInstance = fn(serde_json::Value, &str) -> Result<Option<i64>, String>;
-pub type SetDefaultAgentInstance = fn(serde_json::Value, &str, i64) -> Result<(), String>;
-pub type ArchiGraph = fn(&str) -> Result<serde_json::Value, String>;
-pub type ArchiModule = fn(&str, &str) -> Result<serde_json::Value, String>;
-pub type ArchiChangeSummary = fn(serde_json::Value, &str, &str) -> Result<Option<serde_json::Value>, String>;
-pub type ArchiDrift = fn(&str) -> Result<serde_json::Value, String>;
-pub type ArchiFileTree = fn(&str) -> Result<serde_json::Value, String>;
-pub type ArchiApiCheck = fn(&str) -> Result<serde_json::Value, String>;
-pub type ArchiApiFormat = fn(&str) -> Result<serde_json::Value, String>;
-pub type ChangeFlowStart = fn(serde_json::Value, serde_json::Value, &str, &str, bool) -> Result<serde_json::Value, String>;
-pub type ChangeFlowStop = fn(serde_json::Value, &str, &str) -> Result<(), String>;
-pub type ChangeFlowAnswer = fn(serde_json::Value, &str, &str, &str) -> Result<(), String>;
-pub type ChangeFlowConfirm = fn(serde_json::Value, &str, &str, bool, bool) -> Result<(), String>;
-pub type ChangeFlowWatch = fn(serde_json::Value, serde_json::Value, &str, &str) -> Result<(), String>;
-pub type ListChanges = fn(serde_json::Value, &str) -> serde_json::Value;
-pub type GetChangeDetail = fn(serde_json::Value, serde_json::Value, &str, &str) -> Result<Option<ChangeDetailUnified>, String>;
-pub type ReadArtifact = fn(serde_json::Value, &str, &str, &str, &str) -> Option<serde_json::Value>;
-pub type ExecOutputPath = fn(serde_json::Value, &str, &str, &str) -> Option<String>;
-pub type ReadExecCommand = fn(serde_json::Value, &str, &str, &str) -> Option<String>;
-pub type ReadExecOutputDelta = fn(serde_json::Value, &str, &str, &str, i64) -> Option<ExecOutputChunk>;
-pub type GetChangeTestReport = fn(serde_json::Value, &str, &str) -> Result<Option<serde_json::Value>, String>;
-pub type CreateChange = fn(serde_json::Value, serde_json::Value, &str, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type ArchiveChange = fn(serde_json::Value, &str, &str) -> Result<serde_json::Value, String>;
-pub type DeleteChange = fn(serde_json::Value, &str, &str, bool) -> Result<serde_json::Value, String>;
-pub type WorkspaceConfig = fn(&str) -> Result<WorkspaceConfigReport, String>;
-pub type WorkspaceConfigApply = fn(&str, serde_json::Value) -> Result<WorkspaceConfigReport, String>;
-pub type DbModels = fn(serde_json::Value, serde_json::Value, &str) -> Result<Vec<serde_json::Value>, String>;
-pub type DbRecords = fn(serde_json::Value, serde_json::Value, &str, &str, i64, i64) -> Result<serde_json::Value, String>;
-pub type AgentStart = fn(serde_json::Value, serde_json::Value, &str, &str, serde_json::Value, Option<&str>, Option<&str>, Option<&str>, Option<i64>, Option<&str>) -> Result<serde_json::Value, String>;
-pub type AgentStop = fn(serde_json::Value, &str, &str) -> Result<(), String>;
-pub type AgentAnswer = fn(serde_json::Value, &str, &str, &str) -> Result<(), String>;
-pub type AgentSteer = fn(serde_json::Value, serde_json::Value, &str, &str, &str) -> Result<(), String>;
-pub type AgentInterrupt = fn(serde_json::Value, &str, &str) -> Result<(), String>;
-pub type AgentQueuePrompt = fn(serde_json::Value, serde_json::Value, &str, &str, &str) -> Result<(), String>;
-pub type AgentSessionWatch = fn(serde_json::Value, serde_json::Value, &str, &str, i64) -> Result<(), String>;
-pub type AgentSessions = fn(serde_json::Value, &str, Option<&str>, Option<&str>, i64, i64) -> Result<serde_json::Value, String>;
-pub type AgentSessionTranscript = fn(serde_json::Value, &str, &str) -> Result<Vec<serde_json::Value>, String>;
-pub type SessionDetail = fn(serde_json::Value, &str, &str) -> Result<Option<serde_json::Value>, String>;
-pub type SessionToolSurface = fn(serde_json::Value, &str, &str) -> Result<Vec<serde_json::Value>, String>;
-pub type ListChangeChatSessions = fn(serde_json::Value, &str, &str, i64, i64) -> Result<serde_json::Value, String>;
-pub type ListArchiChatSessions = fn(serde_json::Value, &str, i64, i64) -> Result<serde_json::Value, String>;
-pub type ListConfigChatSessions = fn(serde_json::Value, &str, i64, i64) -> Result<serde_json::Value, String>;
-pub type ScanExplores = fn(serde_json::Value, &str) -> Result<Vec<serde_json::Value>, String>;
-pub type ExploreDocPath = fn(&str, &str) -> Option<String>;
-pub type ListExploreRecords = fn(serde_json::Value, &str) -> Result<Vec<serde_json::Value>, String>;
-pub type CreateExploreRecord = fn(serde_json::Value, &str, Option<&str>) -> Result<serde_json::Value, String>;
-pub type RenameExploreRecord = fn(serde_json::Value, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type DeleteExploreRecord = fn(serde_json::Value, &str, &str) -> Result<bool, String>;
-pub type UpdateExploreTitle = fn(serde_json::Value, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type UpdateExploreWorkflowType = fn(serde_json::Value, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type EnsureExploreSession = fn(serde_json::Value, &str, &str) -> Result<serde_json::Value, String>;
-pub type PromoteExplore = fn(serde_json::Value, serde_json::Value, &str, &str, &str) -> Result<serde_json::Value, String>;
-pub type ReadFile = fn(&str, Option<i64>, Option<i64>) -> Result<Option<FileSlice>, String>;
-pub type NotificationSubscribe = fn(serde_json::Value, serde_json::Value) -> Result<i64, String>;
-pub type NotificationList = fn(serde_json::Value, i64, i64) -> Result<serde_json::Value, String>;
-pub type NotificationMarkRead = fn(serde_json::Value, &[String]) -> Result<i64, String>;
-pub type NotificationMarkAllRead = fn(serde_json::Value) -> Result<i64, String>;
-pub type NotificationRecord = fn(serde_json::Value, serde_json::Value) -> Result<(), String>;
-pub type CodeStats = fn(&str, i64) -> Result<CodeStatsReport, String>;
-pub type UpdateCheck = fn(serde_json::Value, serde_json::Value) -> Result<Option<UpdateInfo>, String>;
-pub type UpdateDownload = fn(serde_json::Value, serde_json::Value) -> Result<(), String>;
-pub type UpdateInstall = fn(serde_json::Value) -> Result<(), String>;
-pub type WatchSubscribe = fn(serde_json::Value, serde_json::Value, &str) -> Result<i64, String>;
-pub type WatchUnsubscribe = fn(serde_json::Value, i64) -> Result<bool, String>;
-pub type ListWorkspaces = fn(serde_json::Value) -> Result<Vec<serde_json::Value>, String>;
-pub type AddWorkspace = fn(serde_json::Value, &str) -> Result<serde_json::Value, String>;
-pub type RemoveWorkspace = fn(serde_json::Value, &str) -> Result<bool, String>;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 幂等导出两份产物到 `packages/desktop/src/types/generated/`：`bindings.ts`（唯一类型源）与 `bindings.zod.ts`（纯 zod schema，运行期校验用）。同一个 builder 连做两次 export（类型产物在前、schema 产物在后），输出确定性（无时间戳 / 无机器路径嵌入），同输入连续两次导出零 diff。失败面：目录创建 / 导出失败 → `Err(String)`。
+    fn export_bindings() -> Result<(), String>;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: ExportBindings = super::export_bindings;
-const _: ListAgentProviders = super::list_agent_providers;
-const _: SaveAgentProvider = super::save_agent_provider;
-const _: DeleteAgentProvider = super::delete_agent_provider;
-const _: ListModelCatalog = super::list_model_catalog;
-const _: ListAgentInstances = super::list_agent_instances;
-const _: SaveAgentInstance = super::save_agent_instance;
-const _: DeleteAgentInstance = super::delete_agent_instance;
-const _: GetDefaultAgentInstance = super::get_default_agent_instance;
-const _: SetDefaultAgentInstance = super::set_default_agent_instance;
-const _: ArchiGraph = super::archi_graph;
-const _: ArchiModule = super::archi_module;
-const _: ArchiChangeSummary = super::archi_change_summary;
-const _: ArchiDrift = super::archi_drift;
-const _: ArchiFileTree = super::archi_file_tree;
-const _: ArchiApiCheck = super::archi_api_check;
-const _: ArchiApiFormat = super::archi_api_format;
-const _: ChangeFlowStart = super::change_flow_start;
-const _: ChangeFlowStop = super::change_flow_stop;
-const _: ChangeFlowAnswer = super::change_flow_answer;
-const _: ChangeFlowConfirm = super::change_flow_confirm;
-const _: ChangeFlowWatch = super::change_flow_watch;
-const _: ListChanges = super::list_changes;
-const _: GetChangeDetail = super::get_change_detail;
-const _: ReadArtifact = super::read_artifact;
-const _: ExecOutputPath = super::exec_output_path;
-const _: ReadExecCommand = super::read_exec_command;
-const _: ReadExecOutputDelta = super::read_exec_output_delta;
-const _: GetChangeTestReport = super::get_change_test_report;
-const _: CreateChange = super::create_change;
-const _: ArchiveChange = super::archive_change;
-const _: DeleteChange = super::delete_change;
-const _: WorkspaceConfig = super::workspace_config;
-const _: WorkspaceConfigApply = super::workspace_config_apply;
-const _: DbModels = super::db_models;
-const _: DbRecords = super::db_records;
-const _: AgentStart = super::agent_start;
-const _: AgentStop = super::agent_stop;
-const _: AgentAnswer = super::agent_answer;
-const _: AgentSteer = super::agent_steer;
-const _: AgentInterrupt = super::agent_interrupt;
-const _: AgentQueuePrompt = super::agent_queue_prompt;
-const _: AgentSessionWatch = super::agent_session_watch;
-const _: AgentSessions = super::agent_sessions;
-const _: AgentSessionTranscript = super::agent_session_transcript;
-const _: SessionDetail = super::session_detail;
-const _: SessionToolSurface = super::session_tool_surface;
-const _: ListChangeChatSessions = super::list_change_chat_sessions;
-const _: ListArchiChatSessions = super::list_archi_chat_sessions;
-const _: ListConfigChatSessions = super::list_config_chat_sessions;
-const _: ScanExplores = super::scan_explores;
-const _: ExploreDocPath = super::explore_doc_path;
-const _: ListExploreRecords = super::list_explore_records;
-const _: CreateExploreRecord = super::create_explore_record;
-const _: RenameExploreRecord = super::rename_explore_record;
-const _: DeleteExploreRecord = super::delete_explore_record;
-const _: UpdateExploreTitle = super::update_explore_title;
-const _: UpdateExploreWorkflowType = super::update_explore_workflow_type;
-const _: EnsureExploreSession = super::ensure_explore_session;
-const _: PromoteExplore = super::promote_explore;
-const _: ReadFile = super::read_file;
-const _: NotificationSubscribe = super::notification_subscribe;
-const _: NotificationList = super::notification_list;
-const _: NotificationMarkRead = super::notification_mark_read;
-const _: NotificationMarkAllRead = super::notification_mark_all_read;
-const _: NotificationRecord = super::notification_record;
-const _: CodeStats = super::code_stats;
-const _: UpdateCheck = super::update_check;
-const _: UpdateDownload = super::update_download;
-const _: UpdateInstall = super::update_install;
-const _: WatchSubscribe = super::watch_subscribe;
-const _: WatchUnsubscribe = super::watch_unsubscribe;
-const _: ListWorkspaces = super::list_workspaces;
-const _: AddWorkspace = super::add_workspace;
-const _: RemoveWorkspace = super::remove_workspace;
+    /// provider 清单（主键 id 升序）；全局库读面（user 维度）。
+    fn list_agent_providers(stores: serde_json::Value) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 保存 provider（新建 / 更新合一：`id` 缺省新建、有值整行更新）。保存期校验单点（避免「保存成功但跑不起来」）：三档模型名经引擎侧同一 `parse_model_spec`（首档非法即拒）、`maxTokens` 非空须 >= 4096；`apiKey` 留空回填原值。`webSearch` / `efforts` 不因协议拒收或清零（生效门在运行发起解析期）；`efforts` 只 trim。错误串只含档位名 / 模型名原文 / 下限——结构上不含 api_key。
+    fn save_agent_provider(stores: serde_json::Value, id: Option<i64>, name: &str, protocol: serde_json::Value, base_url: &str, api_key: &str, models: serde_json::Value, tuning: AgentProviderTuning) -> Result<serde_json::Value, String>;
+
+    /// 删除 provider：被 agent 引用 reject（含引用方提示，不级联）。
+    fn delete_agent_provider(stores: serde_json::Value, id: i64) -> Result<bool, String>;
+
+    /// 模型目录（静态建议表）：零参数、零 IO、零状态薄包装（`Result` 仅为与同轨模板一致，恒 `Ok`）。目录不参与保存期校验、不参与运行期解析——只为「这家协议有哪些常用模型 / 可填哪些 effort 建议值」提供参考面。
+    fn list_model_catalog() -> Result<serde_json::Value, String>;
+
+    /// agent 实例清单（主键 id 升序）。
+    fn list_agent_instances(stores: serde_json::Value) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 保存 agent 实例（新建 / 更新合一：`id` 缺省新建、有值更新）。sdk 缺 provider / 悬空引用的校验在 store 单点；携 `engine: Cli` 拒绝（存量行可读可删不可改）——拒面经 store 校验 `Err(String)` 透传，命令体零校验逻辑。
+    fn save_agent_instance(stores: serde_json::Value, id: Option<i64>, name: &str, engine: serde_json::Value, provider_id: Option<i64>) -> Result<serde_json::Value, String>;
+
+    /// 删除 agent 实例：先清所有 workspace 库中指向该实例的默认选择，再删全局记录（两维编排在 `WorkspaceStores` 单点）；miss 幂等 `false`。
+    fn delete_agent_instance(stores: serde_json::Value, id: i64) -> Result<bool, String>;
+
+    /// 读当前 workspace 的默认 agent id：blank root / 未设置 / 库文件尚未创建均 `Ok(null)`（不建库文件）。
+    fn get_default_agent_instance(stores: serde_json::Value, root: &str) -> Result<Option<i64>, String>;
+
+    /// 设置当前 workspace 的默认 agent（标记即切换，单行覆盖）：全局实例存在且非 Cli 校验先行，再写 workspace 库；blank root 为写语义非法入参 → `Err`。
+    fn set_default_agent_instance(stores: serde_json::Value, root: &str, id: i64) -> Result<(), String>;
+
+    /// 画布数据（模型停摆 / 正常两态）。空白 / 不可读 root 一律 `Err`（静默空图会与「模型为空」的冷启动合法态不可辨）。成本随仓库规模增长，落阻塞池。
+    fn archi_graph(root: &str) -> Result<serde_json::Value, String>;
+
+    /// 单元素关系图页：`detail`（与 agent 工具 `archi_detail` 同一投影）+ `slice` + `rollup`。
+    fn archi_module(root: &str, element: &str) -> Result<serde_json::Value, String>;
+
+    /// 归档确认面的模型结构 diff 摘要（`null` = 无改动 / 无可比基线）。记录解析需冷开 workspace 库（可能含修复扫描），整段落阻塞池。
+    fn archi_change_summary(app: serde_json::Value, root: &str, change_id: &str) -> Result<Option<serde_json::Value>, String>;
+
+    /// 架构漂移检查（命令层零判定、零 vcs 取数）：恒全仓、幂等快照。模型结构错不 `Err`（进报告 `structuralErrors` 并令 `status = errors`）；配置非法 / 扫描硬失败 → `Err`。
+    fn archi_drift(root: &str) -> Result<serde_json::Value, String>;
+
+    /// 左栏文件树数据（仓库源文件与模块根的扁平条目投影）。只读、零写盘；结构诊断非空 → `Err`、空模型 → `Ok`。
+    fn archi_file_tree(root: &str) -> Result<serde_json::Value, String>;
+
+    /// 协议格式与孤儿的检查（零写盘；两列差异 — unformatted / orphaned — 见出参）。结构错 / 协议非法 → `Err`。
+    fn archi_api_check(root: &str) -> Result<serde_json::Value, String>;
+
+    /// 协议格式整理（只增只改、从不删；孤儿只报告不删）。结构错即零写盘；写盘非原子——单份失败即 `Err` 且已写部分不回滚。
+    fn archi_api_format(root: &str) -> Result<serde_json::Value, String>;
+
+    /// 发起 change 流程 run（按 change id 寻址）：前置校验四步——change 已建档、workflow_type 命中相位表（requirement / test-only）、exec root 存在、同 workspace 同 change 无并行 run；任一不过显式 `Err`。订阅先行于 walker 启动，`onEvent` 流出 kind-only 通知（失效信号，查询结果权威）；返回 run_id + Running 摘要。
+    fn change_flow_start(app: serde_json::Value, on_event: serde_json::Value, root: &str, id: &str, auto_next_phase: bool) -> Result<serde_json::Value, String>;
+
+    /// 请求停止在跑 run（按 `(root, id)` 寻址）：置停标记并向当前 WorkerAgent 会话经 `StopRegistry` 请求终止；blank root / id 无副作用直接成功（miss 幂等）。
+    fn change_flow_stop(app: serde_json::Value, root: &str, id: &str) -> Result<(), String>;
+
+    /// 应答流程 ask 停等：把回答投给该 run 的会话 ask 槽（`(root, id)` → 会话 id 翻译在 `ChangeFlowControl`）；blank root / id 显式 `Err`，无 ask 条目由注册表显式拒绝。
+    fn change_flow_answer(app: serde_json::Value, root: &str, id: &str, answer: &str) -> Result<(), String>;
+
+    /// 确认流程停等（`proceed` 决定继续 / 中止；`syncSpecs` 是归档前停等点「是否执行 delta specs 同步」的选择回流，相位间停等点不参与）；blank root / id 显式 `Err`。
+    fn change_flow_confirm(app: serde_json::Value, root: &str, id: &str, proceed: bool, sync_specs: bool) -> Result<(), String>;
+
+    /// 补订在跑 run 的实时通知（`onEvent` 通道；运行中视图重挂 = 统一查询 `get_change_detail` 先行 + 本命令补订）；无运行 run 不算错误（`Ok` 零事件，重挂时 run 可能已收口）。
+    fn change_flow_watch(app: serde_json::Value, on_event: serde_json::Value, root: &str, id: &str) -> Result<(), String>;
+
+    /// change 列表（db 单源全量；active + archive 按月分组）。读命令空结果语义：blank root 与开库失败均给空列表（不 panic）；无错误面；零磁盘扫描触点。
+    fn list_changes(app: serde_json::Value, root: &str) -> serde_json::Value;
+
+    /// 单 change 详情聚合（统一视图，按 change id 寻址）：一次返回库读史 `detail` ∪ 在飞 run 活面 `activeRun`（前端零双命令拼接）。`Ok(null)` = 未知 id / blank root / 开库失败；`Err` = 读失败。
+    fn get_change_detail(app: serde_json::Value, control: serde_json::Value, root: &str, id: &str) -> Result<Option<ChangeDetailUnified>, String>;
+
+    /// 按信封读取单个产物（按 change id 寻址）：kind 未注册、source 非法、未建档或解析失败返回 `null`（blank root / 开库失败同样 `null`）。
+    fn read_artifact(app: serde_json::Value, root: &str, id: &str, kind: &str, source: &str) -> Option<serde_json::Value>;
+
+    /// 布局派生的 `.log` 绝对路径（供前端 watch 寻址；目录名知识不下沉前端）：blank root / 开库失败 / 非法或未知 `execId` → `null`。
+    fn exec_output_path(app: serde_json::Value, root: &str, change_name: &str, exec_id: &str) -> Option<String>;
+
+    /// 读回某 exec 的执行命令（sidecar `<execId>.cmd`）；老记录无 sidecar ⇒ `null`（面板降级「命令未记录」，非错误）。
+    fn read_exec_command(app: serde_json::Value, root: &str, change_name: &str, exec_id: &str) -> Option<String>;
+
+    /// 增量读输出记录：`fromOffset = 0` 即全量；游标唯一产出方在后端（前端零字节计数）。运行中零字节 → `Some { text: "", nextOffset: 0 }`（与 miss 的 `null` 可分辨：「运行中，等待输出…」vs「（无输出记录）」）。
+    fn read_exec_output_delta(app: serde_json::Value, root: &str, change_name: &str, exec_id: &str, from_offset: i64) -> Option<ExecOutputChunk>;
+
+    /// change 最近一次 test-execution 报告（覆盖 + 突变）的读面（按 change id 寻址）：无报告 → `null`（「还没跑过」是正常空态）；`summary.json` 非法 / 读失败 → `Err`；单 suite 子报告损坏由载荷内 `error` 字段行内承载，不拖垮其余 suite。
+    fn get_change_test_report(app: serde_json::Value, root: &str, id: &str) -> Result<Option<serde_json::Value>, String>;
+
+    /// 新建 change（`onEvent` 通道流式呈现创建进度 `CreateProgressEvent`）：`name` / `goal` / `workflowType` 的校验与建档归 core；blank root 等写语义非法入参显式 `Err`。
+    fn create_change(app: serde_json::Value, on_event: serde_json::Value, root: &str, name: &str, goal: &str, workflow_type: &str) -> Result<serde_json::Value, String>;
+
+    /// 归档 change（双写：目录改名 + db status 翻转，归档单点在 workflow 写面；按 change id 寻址）；blank root / id 显式 `Err`。
+    fn archive_change(app: serde_json::Value, root: &str, id: &str) -> Result<serde_json::Value, String>;
+
+    /// 用户删除 change（按 id 寻址）：`cleanWorktree` 可选清空 worktree（目录 + 分支）→ 删主仓产物目录 → 级联删库记录。运行中拒绝（`ChangeFlowControl` 注册表是「此刻是否有 run 在跑」的唯一权威，有条目即拒且零副作用——删除面 MUST NOT 自行停止 run）；blank root / id 显式 `Err`。
+    fn delete_change(app: serde_json::Value, root: &str, id: &str, clean_worktree: bool) -> Result<serde_json::Value, String>;
+
+    /// 读取并校验工作区配置：root 有效性检查 → config crate 单次读取解析 → 报告信封（`config` 恒合法 + 逐条 `diagnostics`）。缺失 / 不可读 / 非目录 root → `Err`；配置文件缺失不是错误（`fileMissing` 诊断在案）。
+    fn workspace_config(root: &str) -> Result<WorkspaceConfigReport, String>;
+
+    /// 配置写回（唯一写命令）：root 检查 → `config::plan_apply_config`（纯函数）→ 命令层原子写 → 重读报告。入参是 file face `serde_json::Value`（不收 typed 配置——两面不同名）；apply 侧 MUST NOT 信任调用方（propose 侧的校验可能过时 / 来自历史会话重放）。
+    fn workspace_config_apply(root: &str, candidate: serde_json::Value) -> Result<WorkspaceConfigReport, String>;
+
+    /// 模型清单与记录计数（只读；计数 0 也列出；`scope` 寻址两库——全局库仅 user 维度模型、workspace 库仅 workspace 维度模型，互不混列；`User` 忽略 root，`Workspace` blank root → 空结果不触发库解析）。
+    fn db_models(app: serde_json::Value, scope: serde_json::Value, root: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 按模型主键自然序分页扫描记录信封（只读；`scope` 寻址两库，分页语义不变；未知模型名 reject——含跨维度模型名，维度由实例锁定；`User` 忽略 root，`Workspace` blank root → 空信封不触发库解析）。
+    fn db_records(app: serde_json::Value, scope: serde_json::Value, root: &str, model: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String>;
+
+    /// 发起 agent 轮（一次 turn）：`root` 为主仓根，`cwd` 非空白即会话执行根（目录缺失显式 `Err`，store 半边恒 workspace root）；`onEvent` 通道流出 `AgentRunMessage`（实时事件 + 终态轮行）。`sessionId` 缺省新会话、有值续轮；`source` / `sourceRef` 为会话归属词。
+    fn agent_start(app: serde_json::Value, on_event: serde_json::Value, root: &str, prompt: &str, permission_mode: serde_json::Value, session_id: Option<&str>, source: Option<&str>, source_ref: Option<&str>, agent: Option<i64>, cwd: Option<&str>) -> Result<serde_json::Value, String>;
+
+    /// 停止会话的在跑轮（按 `(root, sessionId)` 寻址 `StopRegistry`）；miss 幂等。
+    fn agent_stop(registry: serde_json::Value, root: &str, session_id: &str) -> Result<(), String>;
+
+    /// ask 应答（薄包装：寻址参数校验 → AskRegistry 投递 → 错误原样透出）。`text` 原样透传（后端不替用户裁量应答内容）；miss 显式 `Err` 而非幂等 `Ok`（重复 / 迟到应答是用户可感知的「卡已不在」事实）。
+    fn agent_answer(registry: serde_json::Value, root: &str, session_id: &str, text: &str) -> Result<(), String>;
+
+    /// 补充说明注入（ask 槽判据 → SteerRegistry 投递 → ack 等待）：`text` 必须非空白（会落成用户消息进史）；三条不可送达文案各自独立（成因可辨）。
+    fn agent_steer(steer: serde_json::Value, ask: serde_json::Value, root: &str, session_id: &str, text: &str) -> Result<(), String>;
+
+    /// 软停止（排队消息打断）：当前步（一次模型响应 + 其工具调用）收口后以 `stopped` 收敛，不打断在途请求、不开启下一步；miss 幂等。
+    fn agent_interrupt(registry: serde_json::Value, root: &str, session_id: &str) -> Result<(), String>;
+
+    /// 排队 prompt 入队 + 软停止当前步（运行中发送）：入队一次登记 + 置位软停止。blank root / blank session_id / blank text 显式 Err（文案携字段名）；会话未在运行（排队表无该会话）→ Err「会话未在运行，无法排队」。
+    fn agent_queue_prompt(queue: serde_json::Value, registry: serde_json::Value, root: &str, session_id: &str, text: &str) -> Result<(), String>;
+
+    /// 会话级实时流订阅：按轮收流，轮终态以 `Record` 收尾后命令返回（订阅流按轮划分，不长连接跨轮）；blank root / 无运行轮（会话未运行 / 已终态 / 未知 id）幂等立即 `Ok(())`；广播溢出与条目除名均以断流收尾，MUST NOT 投递伪终态。
+    fn agent_session_watch(app: serde_json::Value, on_event: serde_json::Value, root: &str, session_id: &str, since_seq: i64) -> Result<(), String>;
+
+    /// 会话清单分页 + 聚合统计（`source` / `sourceRef` 过滤，分页 offset / limit）。
+    fn agent_sessions(app: serde_json::Value, root: &str, source: Option<&str>, source_ref: Option<&str>, offset: i64, limit: i64) -> Result<serde_json::Value, String>;
+
+    /// 会话全史转录重放（密封事件按 seq 序，不要求运行进程存活）；blank root → 空结果。
+    fn agent_session_transcript(app: serde_json::Value, root: &str, session_id: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 按 id 单查会话（行 + 聚合统计 + 轮行）：root 寻址所属 workspace 库直查 DTO；blank root → `null`；查无此 id 显式 `Err`（单查语义与清单空态区分）。
+    fn session_detail(app: serde_json::Value, root: &str, session_id: &str) -> Result<Option<serde_json::Value>, String>;
+
+    /// 某会话的现算工具面（只读单查面）：按其 provenance 现算 tool surface（prompt 恒空串）；只读无副作用、同一入参重复调用逐字节相同、跨 root 隔离；blank root → 空结果；查无该 session id 显式 `Err`。
+    fn session_tool_surface(app: serde_json::Value, root: &str, session_id: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 某 change 的 chat 会话清单（`source` 词常量收在本层，`sourceRef` 即 change id 原样——URL id 即身份键）；blank root → 空页信封。
+    fn list_change_chat_sessions(app: serde_json::Value, root: &str, id: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String>;
+
+    /// 架构页通用会话清单（`source` 词常量收在本层，`sourceRef` 不过滤——一个 workspace 一份历史）；blank root → 空页信封。
+    fn list_archi_chat_sessions(app: serde_json::Value, root: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String>;
+
+    /// 配置页常驻会话清单（同 archi 会话口径：`sourceRef` 不过滤，一个 workspace 一份历史）；blank root → 空页信封（不触库）。
+    fn list_config_chat_sessions(app: serde_json::Value, root: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String>;
+
+    /// 导入扫描：列出笔记目录顶层 `*.md` 中未被绑定且 stem 为 kebab-case 的 stem（绑定过滤以 store 清单求差，kebab 过滤对齐 store 建档口径）；blank root → 空结果。
+    fn scan_explores(app: serde_json::Value, root: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 布局派生当前笔记的完整磁盘路径（无 IO；stem 校验同读取口径）：供前端 watch 订阅取路径，目录名知识不下沉前端。
+    fn explore_doc_path(root: &str, name: &str) -> Option<String>;
+
+    /// explore 记录清单。
+    fn list_explore_records(app: serde_json::Value, root: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 新建 explore 记录：`name` 缺省 = 占位建档（新话题需求直入——后端同事务生成 `draft-*` 占位名与临时标题）；`Some` = 导入绑定显式名（建档行为零变化）。只写 DB、不触磁盘文件；blank root → `Err`（写无空结果语义）。
+    fn create_explore_record(app: serde_json::Value, root: &str, name: Option<&str>) -> Result<serde_json::Value, String>;
+
+    /// in-place 改名（保主键 → 保会话链绑定）：文件改名后的记录重关联入口；blank root → `Err`。
+    fn rename_explore_record(app: serde_json::Value, root: &str, name: &str, new_name: &str) -> Result<serde_json::Value, String>;
+
+    /// 删除 explore 记录（不动磁盘文件；名下会话 runs + events 随记录同事务级联删）；miss 幂等 `false`；blank root → `Err`。
+    fn delete_explore_record(app: serde_json::Value, root: &str, name: &str) -> Result<bool, String>;
+
+    /// 回填 explore 标题（title 回填唯一写入口——读路径纯读零写入）：blank root / 空白 title 显式 `Err`；in-place 写并刷新 updated_at，返回更新后的记录。
+    fn update_explore_title(app: serde_json::Value, root: &str, name: &str, title: &str) -> Result<serde_json::Value, String>;
+
+    /// 回填 explore 工作流类型（唯一写入口）：blank root / 非法 workflowType（`phase_table` 不命中）显式 `Err`；in-place 写并刷新 updated_at，返回更新后的记录。
+    fn update_explore_workflow_type(app: serde_json::Value, root: &str, name: &str, workflow_type: &str) -> Result<serde_json::Value, String>;
+
+    /// explore 会话归位（幂等）：保证记录 `sessionId` 指向一条名下会话并返回更新后的记录（存量记录由此补齐归属会话）；blank root / 记录不存在 → 显式 `Err`。
+    fn ensure_explore_session(app: serde_json::Value, root: &str, name: &str) -> Result<serde_json::Value, String>;
+
+    /// 启动变更（promote，move 语义）：blank root / 非 kebab name / 非法 workflowType 显式 `Err`；`onEvent` 通道流式推送创建进度；命令层 MUST NOT 直接磁盘删除。
+    fn promote_explore(app: serde_json::Value, on_event: serde_json::Value, root: &str, name: &str, workflow_type: &str) -> Result<serde_json::Value, String>;
+
+    /// 通用文件读取（唯一内容出口）：字节分页 + 同批 stat。`Ok(null)` 只表示路径不存在；目录与二进制返回带 `stat` 的空内容切片（空态与缺失可分辨）；其余 I/O 故障（权限、设备错误）显式 `Err`。
+    fn read_file(path: &str, offset: Option<i64>, limit: Option<i64>) -> Result<Option<FileSlice>, String>;
+
+    /// 订阅后端事件通知（`Channel<Notification>`，只承载 `kind = Event` 的实时增量；反馈永不进 Hub）：返回当前未读数作为前端徽标初值。四步顺序是不动点（先取 receiver → 再读未读计数 → 起转发任务 → 返回计数）；失败即整体 `Err`，MUST NOT 返回半成品订阅。
+    fn notification_subscribe(app: serde_json::Value, on_event: serde_json::Value) -> Result<i64, String>;
+
+    /// 收件箱分页读（倒序 + 页界信封；只 `kind = Event`）——前端抽屉打开时的权威补拉面。
+    fn notification_list(app: serde_json::Value, offset: i64, limit: i64) -> Result<serde_json::Value, String>;
+
+    /// 逐条置已读；返回剩余未读数（前端据此回写徽标，MUST NOT 自行推算）。
+    fn notification_mark_read(app: serde_json::Value, ids: &[String]) -> Result<i64, String>;
+
+    /// 全部已读（含未加载页）；返回剩余未读数（恒 0）。
+    fn notification_mark_all_read(app: serde_json::Value) -> Result<i64, String>;
+
+    /// 前端动作反馈落库：`kind = Feedback` 由服务端补、不广播（本窗口的交互反馈不是跨窗口事件）。
+    fn notification_record(app: serde_json::Value, record: serde_json::Value) -> Result<(), String>;
+
+    /// 工作区代码统计：root 有效性检查 → tokei 单次解析 → 汇总 / 语言 / 树三面组装。缺失 / 不可读 / 非目录 root → `Err`；目录存在但无被识别文件返回空 report（空态由前端呈现）；`depth` 是树面聚合截断参数（不影响汇总面与语言面）。
+    fn code_stats(root: &str, depth: i64) -> Result<CodeStatsReport, String>;
+
+    /// 检查更新：构建带关库钩子的 updater → 拉取远端版本。无更新返回 `null`；有新版本则把会话留在托管态供 download / install 使用。
+    fn update_check(app: serde_json::Value, session: serde_json::Value) -> Result<Option<UpdateInfo>, String>;
+
+    /// 下载更新：进度经 `onEvent` 通道逐块出线（`UpdateDownloadEvent`）；`finished` 只在 download 成功返回（= 验签通过）后发送——插件自身的 on_finish 早于验签，不能据此进安装态。
+    fn update_download(session: serde_json::Value, on_event: serde_json::Value) -> Result<(), String>;
+
+    /// 安装更新：落阻塞池（验签是 CPU 工作；Windows 上进程就在本任务内退出）。install 失败若发生在关库钩子之后，补一句「库已关闭需重启」的显式提示。
+    fn update_install(session: serde_json::Value) -> Result<(), String>;
+
+    /// 订阅单个文件：建 infra 订阅 + 桥接线程（信号 → `onEvent` 通道），返回 subscriptionId。同一路径重复订阅幂等（命中既有订阅原样返回 id，不新建、不产生重复信号）；目标缺失不报错（信号流就绪，目标出现后生效）。
+    fn watch_subscribe(registry: serde_json::Value, on_event: serde_json::Value, path: &str) -> Result<i64, String>;
+
+    /// 解除订阅：移除并 drop `Watcher`（停流 + 桥接线程随通道关闭退出）；miss 幂等返回 `false`。
+    fn watch_unsubscribe(registry: serde_json::Value, subscription_id: i64) -> Result<bool, String>;
+
+    /// workspace 清单（表主键 canonical root 自然序，顺序与使用时间无关）。
+    fn list_workspaces(stores: serde_json::Value) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 文件夹选择器选定后入库：canonicalize + upsert，返回 canonical 记录；注册成功后预开对应 workspace 库（坏文件注册时 `Err`，注册记录保留——重加同 root 时 upsert 幂等并再次校验）。
+    fn add_workspace(app: serde_json::Value, root: &str) -> Result<serde_json::Value, String>;
+
+    /// 移除清单项；返回是否命中（miss 幂等，不算错误）。仅删注册记录——workspace db 文件与缓存实例保留（移除注册 ≠ 销毁历史，重加同 root 历史完整恢复）。
+    fn remove_workspace(stores: serde_json::Value, root: &str) -> Result<bool, String>;
+}
+
+impl Ops for () {
+    fn export_bindings() -> Result<(), String> {
+        super::export_bindings()
+    }
+
+    fn list_agent_providers(stores: serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+        super::list_agent_providers(stores)
+    }
+
+    fn save_agent_provider(stores: serde_json::Value, id: Option<i64>, name: &str, protocol: serde_json::Value, base_url: &str, api_key: &str, models: serde_json::Value, tuning: AgentProviderTuning) -> Result<serde_json::Value, String> {
+        super::save_agent_provider(stores, id, name, protocol, base_url, api_key, models, tuning)
+    }
+
+    fn delete_agent_provider(stores: serde_json::Value, id: i64) -> Result<bool, String> {
+        super::delete_agent_provider(stores, id)
+    }
+
+    fn list_model_catalog() -> Result<serde_json::Value, String> {
+        super::list_model_catalog()
+    }
+
+    fn list_agent_instances(stores: serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+        super::list_agent_instances(stores)
+    }
+
+    fn save_agent_instance(stores: serde_json::Value, id: Option<i64>, name: &str, engine: serde_json::Value, provider_id: Option<i64>) -> Result<serde_json::Value, String> {
+        super::save_agent_instance(stores, id, name, engine, provider_id)
+    }
+
+    fn delete_agent_instance(stores: serde_json::Value, id: i64) -> Result<bool, String> {
+        super::delete_agent_instance(stores, id)
+    }
+
+    fn get_default_agent_instance(stores: serde_json::Value, root: &str) -> Result<Option<i64>, String> {
+        super::get_default_agent_instance(stores, root)
+    }
+
+    fn set_default_agent_instance(stores: serde_json::Value, root: &str, id: i64) -> Result<(), String> {
+        super::set_default_agent_instance(stores, root, id)
+    }
+
+    fn archi_graph(root: &str) -> Result<serde_json::Value, String> {
+        super::archi_graph(root)
+    }
+
+    fn archi_module(root: &str, element: &str) -> Result<serde_json::Value, String> {
+        super::archi_module(root, element)
+    }
+
+    fn archi_change_summary(app: serde_json::Value, root: &str, change_id: &str) -> Result<Option<serde_json::Value>, String> {
+        super::archi_change_summary(app, root, change_id)
+    }
+
+    fn archi_drift(root: &str) -> Result<serde_json::Value, String> {
+        super::archi_drift(root)
+    }
+
+    fn archi_file_tree(root: &str) -> Result<serde_json::Value, String> {
+        super::archi_file_tree(root)
+    }
+
+    fn archi_api_check(root: &str) -> Result<serde_json::Value, String> {
+        super::archi_api_check(root)
+    }
+
+    fn archi_api_format(root: &str) -> Result<serde_json::Value, String> {
+        super::archi_api_format(root)
+    }
+
+    fn change_flow_start(app: serde_json::Value, on_event: serde_json::Value, root: &str, id: &str, auto_next_phase: bool) -> Result<serde_json::Value, String> {
+        super::change_flow_start(app, on_event, root, id, auto_next_phase)
+    }
+
+    fn change_flow_stop(app: serde_json::Value, root: &str, id: &str) -> Result<(), String> {
+        super::change_flow_stop(app, root, id)
+    }
+
+    fn change_flow_answer(app: serde_json::Value, root: &str, id: &str, answer: &str) -> Result<(), String> {
+        super::change_flow_answer(app, root, id, answer)
+    }
+
+    fn change_flow_confirm(app: serde_json::Value, root: &str, id: &str, proceed: bool, sync_specs: bool) -> Result<(), String> {
+        super::change_flow_confirm(app, root, id, proceed, sync_specs)
+    }
+
+    fn change_flow_watch(app: serde_json::Value, on_event: serde_json::Value, root: &str, id: &str) -> Result<(), String> {
+        super::change_flow_watch(app, on_event, root, id)
+    }
+
+    fn list_changes(app: serde_json::Value, root: &str) -> serde_json::Value {
+        super::list_changes(app, root)
+    }
+
+    fn get_change_detail(app: serde_json::Value, control: serde_json::Value, root: &str, id: &str) -> Result<Option<ChangeDetailUnified>, String> {
+        super::get_change_detail(app, control, root, id)
+    }
+
+    fn read_artifact(app: serde_json::Value, root: &str, id: &str, kind: &str, source: &str) -> Option<serde_json::Value> {
+        super::read_artifact(app, root, id, kind, source)
+    }
+
+    fn exec_output_path(app: serde_json::Value, root: &str, change_name: &str, exec_id: &str) -> Option<String> {
+        super::exec_output_path(app, root, change_name, exec_id)
+    }
+
+    fn read_exec_command(app: serde_json::Value, root: &str, change_name: &str, exec_id: &str) -> Option<String> {
+        super::read_exec_command(app, root, change_name, exec_id)
+    }
+
+    fn read_exec_output_delta(app: serde_json::Value, root: &str, change_name: &str, exec_id: &str, from_offset: i64) -> Option<ExecOutputChunk> {
+        super::read_exec_output_delta(app, root, change_name, exec_id, from_offset)
+    }
+
+    fn get_change_test_report(app: serde_json::Value, root: &str, id: &str) -> Result<Option<serde_json::Value>, String> {
+        super::get_change_test_report(app, root, id)
+    }
+
+    fn create_change(app: serde_json::Value, on_event: serde_json::Value, root: &str, name: &str, goal: &str, workflow_type: &str) -> Result<serde_json::Value, String> {
+        super::create_change(app, on_event, root, name, goal, workflow_type)
+    }
+
+    fn archive_change(app: serde_json::Value, root: &str, id: &str) -> Result<serde_json::Value, String> {
+        super::archive_change(app, root, id)
+    }
+
+    fn delete_change(app: serde_json::Value, root: &str, id: &str, clean_worktree: bool) -> Result<serde_json::Value, String> {
+        super::delete_change(app, root, id, clean_worktree)
+    }
+
+    fn workspace_config(root: &str) -> Result<WorkspaceConfigReport, String> {
+        super::workspace_config(root)
+    }
+
+    fn workspace_config_apply(root: &str, candidate: serde_json::Value) -> Result<WorkspaceConfigReport, String> {
+        super::workspace_config_apply(root, candidate)
+    }
+
+    fn db_models(app: serde_json::Value, scope: serde_json::Value, root: &str) -> Result<Vec<serde_json::Value>, String> {
+        super::db_models(app, scope, root)
+    }
+
+    fn db_records(app: serde_json::Value, scope: serde_json::Value, root: &str, model: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String> {
+        super::db_records(app, scope, root, model, offset, limit)
+    }
+
+    fn agent_start(app: serde_json::Value, on_event: serde_json::Value, root: &str, prompt: &str, permission_mode: serde_json::Value, session_id: Option<&str>, source: Option<&str>, source_ref: Option<&str>, agent: Option<i64>, cwd: Option<&str>) -> Result<serde_json::Value, String> {
+        super::agent_start(app, on_event, root, prompt, permission_mode, session_id, source, source_ref, agent, cwd)
+    }
+
+    fn agent_stop(registry: serde_json::Value, root: &str, session_id: &str) -> Result<(), String> {
+        super::agent_stop(registry, root, session_id)
+    }
+
+    fn agent_answer(registry: serde_json::Value, root: &str, session_id: &str, text: &str) -> Result<(), String> {
+        super::agent_answer(registry, root, session_id, text)
+    }
+
+    fn agent_steer(steer: serde_json::Value, ask: serde_json::Value, root: &str, session_id: &str, text: &str) -> Result<(), String> {
+        super::agent_steer(steer, ask, root, session_id, text)
+    }
+
+    fn agent_interrupt(registry: serde_json::Value, root: &str, session_id: &str) -> Result<(), String> {
+        super::agent_interrupt(registry, root, session_id)
+    }
+
+    fn agent_queue_prompt(queue: serde_json::Value, registry: serde_json::Value, root: &str, session_id: &str, text: &str) -> Result<(), String> {
+        super::agent_queue_prompt(queue, registry, root, session_id, text)
+    }
+
+    fn agent_session_watch(app: serde_json::Value, on_event: serde_json::Value, root: &str, session_id: &str, since_seq: i64) -> Result<(), String> {
+        super::agent_session_watch(app, on_event, root, session_id, since_seq)
+    }
+
+    fn agent_sessions(app: serde_json::Value, root: &str, source: Option<&str>, source_ref: Option<&str>, offset: i64, limit: i64) -> Result<serde_json::Value, String> {
+        super::agent_sessions(app, root, source, source_ref, offset, limit)
+    }
+
+    fn agent_session_transcript(app: serde_json::Value, root: &str, session_id: &str) -> Result<Vec<serde_json::Value>, String> {
+        super::agent_session_transcript(app, root, session_id)
+    }
+
+    fn session_detail(app: serde_json::Value, root: &str, session_id: &str) -> Result<Option<serde_json::Value>, String> {
+        super::session_detail(app, root, session_id)
+    }
+
+    fn session_tool_surface(app: serde_json::Value, root: &str, session_id: &str) -> Result<Vec<serde_json::Value>, String> {
+        super::session_tool_surface(app, root, session_id)
+    }
+
+    fn list_change_chat_sessions(app: serde_json::Value, root: &str, id: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String> {
+        super::list_change_chat_sessions(app, root, id, offset, limit)
+    }
+
+    fn list_archi_chat_sessions(app: serde_json::Value, root: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String> {
+        super::list_archi_chat_sessions(app, root, offset, limit)
+    }
+
+    fn list_config_chat_sessions(app: serde_json::Value, root: &str, offset: i64, limit: i64) -> Result<serde_json::Value, String> {
+        super::list_config_chat_sessions(app, root, offset, limit)
+    }
+
+    fn scan_explores(app: serde_json::Value, root: &str) -> Result<Vec<serde_json::Value>, String> {
+        super::scan_explores(app, root)
+    }
+
+    fn explore_doc_path(root: &str, name: &str) -> Option<String> {
+        super::explore_doc_path(root, name)
+    }
+
+    fn list_explore_records(app: serde_json::Value, root: &str) -> Result<Vec<serde_json::Value>, String> {
+        super::list_explore_records(app, root)
+    }
+
+    fn create_explore_record(app: serde_json::Value, root: &str, name: Option<&str>) -> Result<serde_json::Value, String> {
+        super::create_explore_record(app, root, name)
+    }
+
+    fn rename_explore_record(app: serde_json::Value, root: &str, name: &str, new_name: &str) -> Result<serde_json::Value, String> {
+        super::rename_explore_record(app, root, name, new_name)
+    }
+
+    fn delete_explore_record(app: serde_json::Value, root: &str, name: &str) -> Result<bool, String> {
+        super::delete_explore_record(app, root, name)
+    }
+
+    fn update_explore_title(app: serde_json::Value, root: &str, name: &str, title: &str) -> Result<serde_json::Value, String> {
+        super::update_explore_title(app, root, name, title)
+    }
+
+    fn update_explore_workflow_type(app: serde_json::Value, root: &str, name: &str, workflow_type: &str) -> Result<serde_json::Value, String> {
+        super::update_explore_workflow_type(app, root, name, workflow_type)
+    }
+
+    fn ensure_explore_session(app: serde_json::Value, root: &str, name: &str) -> Result<serde_json::Value, String> {
+        super::ensure_explore_session(app, root, name)
+    }
+
+    fn promote_explore(app: serde_json::Value, on_event: serde_json::Value, root: &str, name: &str, workflow_type: &str) -> Result<serde_json::Value, String> {
+        super::promote_explore(app, on_event, root, name, workflow_type)
+    }
+
+    fn read_file(path: &str, offset: Option<i64>, limit: Option<i64>) -> Result<Option<FileSlice>, String> {
+        super::read_file(path, offset, limit)
+    }
+
+    fn notification_subscribe(app: serde_json::Value, on_event: serde_json::Value) -> Result<i64, String> {
+        super::notification_subscribe(app, on_event)
+    }
+
+    fn notification_list(app: serde_json::Value, offset: i64, limit: i64) -> Result<serde_json::Value, String> {
+        super::notification_list(app, offset, limit)
+    }
+
+    fn notification_mark_read(app: serde_json::Value, ids: &[String]) -> Result<i64, String> {
+        super::notification_mark_read(app, ids)
+    }
+
+    fn notification_mark_all_read(app: serde_json::Value) -> Result<i64, String> {
+        super::notification_mark_all_read(app)
+    }
+
+    fn notification_record(app: serde_json::Value, record: serde_json::Value) -> Result<(), String> {
+        super::notification_record(app, record)
+    }
+
+    fn code_stats(root: &str, depth: i64) -> Result<CodeStatsReport, String> {
+        super::code_stats(root, depth)
+    }
+
+    fn update_check(app: serde_json::Value, session: serde_json::Value) -> Result<Option<UpdateInfo>, String> {
+        super::update_check(app, session)
+    }
+
+    fn update_download(session: serde_json::Value, on_event: serde_json::Value) -> Result<(), String> {
+        super::update_download(session, on_event)
+    }
+
+    fn update_install(session: serde_json::Value) -> Result<(), String> {
+        super::update_install(session)
+    }
+
+    fn watch_subscribe(registry: serde_json::Value, on_event: serde_json::Value, path: &str) -> Result<i64, String> {
+        super::watch_subscribe(registry, on_event, path)
+    }
+
+    fn watch_unsubscribe(registry: serde_json::Value, subscription_id: i64) -> Result<bool, String> {
+        super::watch_unsubscribe(registry, subscription_id)
+    }
+
+    fn list_workspaces(stores: serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
+        super::list_workspaces(stores)
+    }
+
+    fn add_workspace(app: serde_json::Value, root: &str) -> Result<serde_json::Value, String> {
+        super::add_workspace(app, root)
+    }
+
+    fn remove_workspace(stores: serde_json::Value, root: &str) -> Result<bool, String> {
+        super::remove_workspace(stores, root)
+    }
+}

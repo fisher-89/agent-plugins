@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Infra.AgentRuntime 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/infra/agent/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -101,24 +106,74 @@ pub struct KernelWorkerPort;
 #[serde(rename_all = "camelCase")]
 pub struct EngineFacade;
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type Catalog = fn() -> ModelCatalog;
-pub type ParseModelSpec = fn(&str) -> Result<ModelSpec, ModelSpecError>;
-pub type ComposeTurn = fn(serde_json::Value, serde_json::Value, serde_json::Value, serde_json::Value, serde_json::Value, serde_json::Value, Option<i64>, &str, serde_json::Value, serde_json::Value) -> Result<ComposedTurn, String>;
-pub type ToolSurface = fn(serde_json::Value, &str) -> Result<Vec<serde_json::Value>, String>;
-pub type WriteAtomic = fn(&str, &str) -> Result<(), String>;
-pub type InitEngineLog = fn(&str) -> ();
-pub type AppendEngineLog = fn(&str) -> ();
-pub type InstallEnginePanicHook = fn() -> ();
-pub type SessionQuery = fn(serde_json::Value) -> serde_json::Value;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 模型目录读数：纯静态表、零 IO、零参数、零凭据；每次返回新构造的对象（不引共享缓存单例）。只作建议面，运行期取值链与保存期校验都不查目录成员。
+    fn catalog() -> ModelCatalog;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: Catalog = super::catalog;
-const _: ParseModelSpec = super::parse_model_spec;
-const _: ComposeTurn = super::compose_turn;
-const _: ToolSurface = super::tool_surface;
-const _: WriteAtomic = super::write_atomic;
-const _: InitEngineLog = super::init_engine_log;
-const _: AppendEngineLog = super::append_engine_log;
-const _: InstallEnginePanicHook = super::install_engine_panic_hook;
-const _: SessionQuery = super::session_query;
+    /// 模型名解析纯函数单点（保存期与启动期共用）：末尾 `[1m]`（ASCII 大小写不敏感、两端空白裁剪）→ 裸名 + 1M 窗长候选；其余方括号形态（非末尾 / 非 1m / 内空白）一律显式失败；无后缀 → 裸名 + null。空串 / 全空白是合法空模型名（齐备性由启动期兜底），但 `[1m]` 后缀缺裸名显式失败。
+    fn parse_model_spec(raw: &str) -> Result<ModelSpec, ModelSpecError>;
+
+    /// 运行发起解析 + 装配（解析单点）：按 workspace 默认 / 显式实例 / sdk provider 解析引擎与参数，组装会话内核、runner 与 store 查询面，产出可发起一轮的 `ComposedTurn`。解析缺省或 provider 缺件显式失败（引导管理页）；`Cli` 实例拒收。
+    fn compose_turn(stores: serde_json::Value, registry: serde_json::Value, streams: serde_json::Value, ask_registry: serde_json::Value, steer_registry: serde_json::Value, store: serde_json::Value, agent: Option<i64>, workspace_root: &str, ask_port: serde_json::Value, artifact_writer: serde_json::Value) -> Result<ComposedTurn, String>;
+
+    /// 会话可用工具清单（只读投影）：按 provenance 装配注入面后投影成挂载定义的名字 / 描述 / 参数原文三项（序 = 挂载清单序）。不读写库与文件；装配失败原样直透。
+    fn tool_surface(provenance: serde_json::Value, prompt: &str) -> Result<Vec<serde_json::Value>, String>;
+
+    /// 原子写回单点（全仓唯一落盘实现）：同目录临时文件 + rename 覆盖，失败清临时文件。父目录缺失即失败且不代建目录——写面只在既有目录内替换文件。
+    fn write_atomic(path: &str, content: &str) -> Result<(), String>;
+
+    /// 初始化引擎日志目录（进程一次，重复调用幂等保留首值；目录不预建，首次写入时随文件创建失败而静默）。
+    fn init_engine_log(dir: &str);
+
+    /// 追加一行引擎日志（未初始化或 IO 失败静默；unix 毫秒前缀）。
+    fn append_engine_log(line: &str);
+
+    /// panic 钩子：panic 信息追加进引擎日志后链式调用既有默认 hook（GUI 进程无控制台，日志补观测半边）。
+    fn install_engine_panic_hook();
+
+    /// 会话域查询面构造（core 查询契约的 store 实现单点）：查询命令直查与内核组合根装配共用底座。
+    fn session_query(store: serde_json::Value) -> serde_json::Value;
+}
+
+impl Ops for () {
+    fn catalog() -> ModelCatalog {
+        super::catalog()
+    }
+
+    fn parse_model_spec(raw: &str) -> Result<ModelSpec, ModelSpecError> {
+        super::parse_model_spec(raw)
+    }
+
+    fn compose_turn(stores: serde_json::Value, registry: serde_json::Value, streams: serde_json::Value, ask_registry: serde_json::Value, steer_registry: serde_json::Value, store: serde_json::Value, agent: Option<i64>, workspace_root: &str, ask_port: serde_json::Value, artifact_writer: serde_json::Value) -> Result<ComposedTurn, String> {
+        super::compose_turn(stores, registry, streams, ask_registry, steer_registry, store, agent, workspace_root, ask_port, artifact_writer)
+    }
+
+    fn tool_surface(provenance: serde_json::Value, prompt: &str) -> Result<Vec<serde_json::Value>, String> {
+        super::tool_surface(provenance, prompt)
+    }
+
+    fn write_atomic(path: &str, content: &str) -> Result<(), String> {
+        super::write_atomic(path, content)
+    }
+
+    fn init_engine_log(dir: &str) {
+        super::init_engine_log(dir)
+    }
+
+    fn append_engine_log(line: &str) {
+        super::append_engine_log(line)
+    }
+
+    fn install_engine_panic_hook() {
+        super::install_engine_panic_hook()
+    }
+
+    fn session_query(store: serde_json::Value) -> serde_json::Value {
+        super::session_query(store)
+    }
+}
+
+/// 续会话转录装载缝（引擎中立数据）：session_id → 事件转录。`None` = 会话不存在或非 sdk 产出；`Err` = 库读取失败。
+pub type ResumeTranscript =
+    std::sync::Arc<dyn Fn(&str) -> Result<Option<Vec<agent::AgentEvent>>, String> + Send + Sync>;

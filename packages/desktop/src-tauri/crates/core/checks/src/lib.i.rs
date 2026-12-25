@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Checks 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/checks/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -375,42 +380,133 @@ pub enum MutationTool {
     Stryker,
 }
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type DerivePlanId = fn(&str, &str) -> String;
-pub type MatchGlob = fn(&str, &str) -> bool;
-pub type TryExpandBraces = fn(&str) -> Result<Vec<String>, String>;
-pub type MutationScore = fn(MutationMeasured) -> Option<f64>;
-pub type ParseStrykerSegFiles = fn(&str) -> Result<Vec<FileMutationEntry>, String>;
-pub type ParseCargoMutantsSegFiles = fn(&str) -> Result<Vec<FileMutationEntry>, String>;
-pub type BuildMutationBlock = fn(MutationMeasured, f64) -> MutationBlock;
-pub type BuildSummaryReport = fn(&[SubReport], &str, &str) -> SummaryReport;
-pub type CoverageMeetsThresholds = fn(CoverageMeasured, CoverageThresholds) -> bool;
-pub type MergeMutationBlocks = fn(&[MutationBlock]) -> Option<MutationBlock>;
-pub type CheckIntegrity = fn(SummaryReport, &[SubReport]) -> Vec<String>;
-pub type DiagnoseFindings = fn(SummaryReport) -> Vec<String>;
-pub type IsReusable = fn(SummaryReport, Option<i64>) -> bool;
-pub type ParseCoverage = fn(CoverageFormat, &str) -> Result<Vec<SourceFileEntry>, String>;
-pub type ParseCoverageMeasured = fn(CoverageFormat, &str) -> Option<CoverageMeasured>;
-pub type ParseIstanbulResults = fn(&str) -> Result<IstanbulResults, String>;
-pub type ParseJunit = fn(&str) -> Result<Vec<TestCaseResult>, String>;
-pub type ParseSpecReport = fn(&str) -> Result<Vec<TestCaseResult>, String>;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 由 suite 根与框架导出 plan 目录 id：分隔符归一为下划线、根为 `.` 时退化为空、再接框架名。它是**唯一实现**——产出侧（写目录）、对账侧（索引与子报告一一对应）、诊断侧三处共用，MUST NOT 各算一份：两处算法分叉会让「报告缺失」变成恒真的误报。
+    fn derive_plan_id(root: &str, framework: &str) -> String;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: DerivePlanId = super::derive_plan_id;
-const _: MatchGlob = super::globmatch::match_glob;
-const _: TryExpandBraces = super::globmatch::try_expand_braces;
-const _: MutationScore = super::aggregate::mutation_score;
-const _: ParseStrykerSegFiles = super::parse_stryker_seg_files;
-const _: ParseCargoMutantsSegFiles = super::parse_cargo_mutants_seg_files;
-const _: BuildMutationBlock = super::aggregate::build_mutation_block;
-const _: BuildSummaryReport = super::aggregate::build_summary_report;
-const _: CoverageMeetsThresholds = super::aggregate::coverage_meets_thresholds;
-const _: MergeMutationBlocks = super::aggregate::merge_mutation_blocks;
-const _: CheckIntegrity = super::diagnose::check_integrity;
-const _: DiagnoseFindings = super::diagnose::diagnose_findings;
-const _: IsReusable = super::reuse::is_reusable;
-const _: ParseCoverage = super::parser::parse_coverage;
-const _: ParseCoverageMeasured = super::parser::parse_coverage_measured;
-const _: ParseIstanbulResults = super::parser::parse_istanbul_results;
-const _: ParseJunit = super::parser::parse_junit;
-const _: ParseSpecReport = super::parser::parse_spec_report;
+    /// 路径是否命中 glob（判据面，按不命中收敛）：无通配符的模式按**目录前缀**语义（相等或以 `模式/` 起手），带通配符的模式按通配符全匹配；`{}` 交替与 `*` 不跨分隔符、dot 文件可匹配沿同一份方言。展开超限或模式非法一律判不命中——抛错会让一个坏 pattern 连累整批判定。
+    fn match_glob(path: &str, pattern: &str) -> bool;
+
+    /// 把带 `{}` 交替的模式展开成无括号变体（嵌套组随之生效；无逗号的组与未闭合花括号按字面保留）。枚举面（列出某 suite 的文件）用它、匹配面则内部调用并**吞掉超限错误**：同一方言两个面，一个要报错一个要收敛。
+    fn try_expand_braces(pattern: &str) -> Result<Vec<String>, String>;
+
+    /// 逐文件 / 单块突变得分：与归并块同一公式与分母口径，分母为 0 时回空——逐文件面用空表达「无可判突变体」，MUST NOT 把「一件都没判」显示成满分（归并块仍保留满分承诺）。
+    fn mutation_score(measured: MutationMeasured) -> Option<f64>;
+
+    /// Stryker 原始报告 → 逐文件突变计数：读 `files{}` 的逐 mutant status，未知值计运行错误不丢数据；无突变体的文件不出行（零计数行无意义）。无 `files` 对象即结构非法。
+    fn parse_stryker_seg_files(raw: &str) -> Result<Vec<FileMutationEntry>, String>;
+
+    /// cargo-mutants `outcomes.json` → 逐文件突变计数：只读真实 `outcomes[]`（既有段解析认的是计数面，给不出逐文件面）；场景为基线 / 失败的条目不是突变体，跳过；无 `outcomes` 数组（中断回读的合成计数面）回空列表而不报错。
+    fn parse_cargo_mutants_seg_files(raw: &str) -> Result<Vec<FileMutationEntry>, String>;
+
+    /// 突变块的 score 公式单点：`score = (killed + timeout) / (total - ignored - compileError - runtimeError)`（分母为 0 记 100，两位舍入），`pass = score >= threshold`。调用方 MUST NOT 另立百分比平均等新口径。
+    fn build_mutation_block(measured: MutationMeasured, threshold: f64) -> MutationBlock;
+
+    /// 汇总报告组装（CLI `generateSummaryReport` 同语义）：计数求和、problems 归并（含逐 suite 覆盖归因）、plans 路径索引、conclusion 布尔归并；`command` 是命令描述固定串、`started_at` 是链路起点（耗时取墙钟差整秒）。MUST NOT 产 `coverage` / `mutation` 块——覆盖率数值的唯一权威面是逐 suite 子报告。
+    fn build_summary_report(sub_reports: &[SubReport], command: &str, started_at: &str) -> SummaryReport;
+
+    /// 覆盖实测块是否达阈：null 维度（缺测）不参与判定。
+    fn coverage_meets_thresholds(measured: CoverageMeasured, thresholds: CoverageThresholds) -> bool;
+
+    /// 段计数求和归并（段当子报告）：计数求和后交 `build_mutation_block` 重算 score、阈值取首块；空 slice 返回空（不产块）。MUST NOT 新增归并公式。
+    fn merge_mutation_blocks(blocks: &[MutationBlock]) -> Option<MutationBlock>;
+
+    /// 完整性 checklist：三项全过 → 空集（无违例）。① 聚合计数与子报告计数之和恒等；② `plans[]` 与子报告按 planId 双向一一对应；③ 聚合结论与「计数 + 逐 suite 覆盖判定 + execution_error 问题面」的重算结果恒等（与门禁同一个 `determine_conclusion`，MUST NOT 就地另写一套）。
+    fn check_integrity(summary: SummaryReport, sub_reports: &[SubReport]) -> Vec<String>;
+
+    /// 诊断树确定性分支：按 4a → 4b → 4c → 4e 顺序产出 findings；全绿时产单条正向 finding（零误报）。
+    fn diagnose_findings(summary: SummaryReport) -> Vec<String>;
+
+    /// 复用门判定：① 结论为 `Pass`（失败 / Error 结论不缓存）② 时间戳可解析 ③ 时间戳不早于最新输入 mtime（无输入可比较视为新鲜）——三条件全过才复用上次 summary（零 spawn 零重跑）。
+    fn is_reusable(summary: SummaryReport, newest_input_mtime_ms: Option<i64>) -> bool;
+
+    /// 按覆盖格式路由到子解析器，产出逐文件覆盖原始计数条目：istanbul 走 `parse_istanbul_summary`、llvm-cov 走 `parse_llvm_cov`、node-test 无逐文件计数恒空集。路由层不吞错不换语义——结构残缺样本的 `Err` 原样上抛。
+    fn parse_coverage(format: CoverageFormat, text: &str) -> Result<Vec<SourceFileEntry>, String>;
+
+    /// 按覆盖格式提取全局实测块（子报告 coverage 块的 measured 半边）：istanbul 取三维度 pct，llvm-cov 取 totals 三维度 percent（缺维度为空），node-test 自文本表格汇总行提取。提取不出（结构残缺 / 无汇总行）→ 空（覆盖采集失败语义，判定按 null 感知跳过）。
+    fn parse_coverage_measured(format: CoverageFormat, text: &str) -> Option<CoverageMeasured>;
+
+    /// 解析 istanbul 族结果报告：语法 / 必需键错误 → `Err`；语义面见 `IstanbulResults`。
+    fn parse_istanbul_results(text: &str) -> Result<IstanbulResults, String>;
+
+    /// 解析 cargo-nextest `profile.<name>.junit` 产出的 JUnit XML 为用例行。
+    fn parse_junit(text: &str) -> Result<Vec<TestCaseResult>, String>;
+
+    /// 解析 node-test `--test-reporter=spec` 文本输出为用例行。
+    fn parse_spec_report(text: &str) -> Result<Vec<TestCaseResult>, String>;
+}
+
+impl Ops for () {
+    fn derive_plan_id(root: &str, framework: &str) -> String {
+        super::derive_plan_id(root, framework)
+    }
+
+    fn match_glob(path: &str, pattern: &str) -> bool {
+        super::globmatch::match_glob(path, pattern)
+    }
+
+    fn try_expand_braces(pattern: &str) -> Result<Vec<String>, String> {
+        super::globmatch::try_expand_braces(pattern)
+    }
+
+    fn mutation_score(measured: MutationMeasured) -> Option<f64> {
+        super::aggregate::mutation_score(measured)
+    }
+
+    fn parse_stryker_seg_files(raw: &str) -> Result<Vec<FileMutationEntry>, String> {
+        super::parse_stryker_seg_files(raw)
+    }
+
+    fn parse_cargo_mutants_seg_files(raw: &str) -> Result<Vec<FileMutationEntry>, String> {
+        super::parse_cargo_mutants_seg_files(raw)
+    }
+
+    fn build_mutation_block(measured: MutationMeasured, threshold: f64) -> MutationBlock {
+        super::aggregate::build_mutation_block(measured, threshold)
+    }
+
+    fn build_summary_report(sub_reports: &[SubReport], command: &str, started_at: &str) -> SummaryReport {
+        super::aggregate::build_summary_report(sub_reports, command, started_at)
+    }
+
+    fn coverage_meets_thresholds(measured: CoverageMeasured, thresholds: CoverageThresholds) -> bool {
+        super::aggregate::coverage_meets_thresholds(measured, thresholds)
+    }
+
+    fn merge_mutation_blocks(blocks: &[MutationBlock]) -> Option<MutationBlock> {
+        super::aggregate::merge_mutation_blocks(blocks)
+    }
+
+    fn check_integrity(summary: SummaryReport, sub_reports: &[SubReport]) -> Vec<String> {
+        super::diagnose::check_integrity(summary, sub_reports)
+    }
+
+    fn diagnose_findings(summary: SummaryReport) -> Vec<String> {
+        super::diagnose::diagnose_findings(summary)
+    }
+
+    fn is_reusable(summary: SummaryReport, newest_input_mtime_ms: Option<i64>) -> bool {
+        super::reuse::is_reusable(summary, newest_input_mtime_ms)
+    }
+
+    fn parse_coverage(format: CoverageFormat, text: &str) -> Result<Vec<SourceFileEntry>, String> {
+        super::parser::parse_coverage(format, text)
+    }
+
+    fn parse_coverage_measured(format: CoverageFormat, text: &str) -> Option<CoverageMeasured> {
+        super::parser::parse_coverage_measured(format, text)
+    }
+
+    fn parse_istanbul_results(text: &str) -> Result<IstanbulResults, String> {
+        super::parser::parse_istanbul_results(text)
+    }
+
+    fn parse_junit(text: &str) -> Result<Vec<TestCaseResult>, String> {
+        super::parser::parse_junit(text)
+    }
+
+    fn parse_spec_report(text: &str) -> Result<Vec<TestCaseResult>, String> {
+        super::parser::parse_spec_report(text)
+    }
+}

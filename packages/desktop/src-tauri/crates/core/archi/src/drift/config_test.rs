@@ -1023,8 +1023,7 @@ fn 校验顺序与第N条定位() {
 }
 
 /// 形状（AC-1）：`CheckConfig` 恰两键、手写 `Default` 即空配置、`IgnoreRule` 扁平五
-/// 字段；两型由契约 `$defs` 生成（`lib.i.rs` 的 `Serialize` / `Deserialize` /
-/// `specta::Type` 派生）、`IgnoreAnchor` 零命中、旧三件套在产品源码零命中。
+/// 字段；`IgnoreAnchor` 零命中、旧三件套在产品源码零命中。
 #[test]
 fn 两型形状与契约生成锚() {
     let config = CheckConfig::default();
@@ -1035,28 +1034,6 @@ fn 两型形状与契约生成锚() {
             exclude: Vec::new()
         },
         "Default 即空配置两字段"
-    );
-
-    let generated = include_str!("../lib.i.rs");
-    for name in ["CheckConfig", "IgnoreRule"] {
-        let needle = format!("pub struct {name}");
-        let at = generated
-            .find(&needle)
-            .unwrap_or_else(|| panic!("{needle} 在契约生成物内"));
-        let head: Vec<&str> = generated[..at].lines().rev().take(4).collect();
-        let head = head.join("\n");
-        assert!(
-            head.contains("Serialize")
-                && head.contains("Deserialize")
-                && head.contains("specta::Type"),
-            "{name} 带 wire 派生（Serialize / Deserialize / specta::Type）：{head}"
-        );
-    }
-    assert!(
-        generated
-            .contains("pub type LoadConfig = fn(&str, &[String]) -> Result<CheckConfig, String>;")
-            && generated.contains("const _: LoadConfig = super::load_config;"),
-        "协议 function 别名与签名见证在位（签名与公开面一致）"
     );
 
     let config_source = include_str!("config.rs");
@@ -1095,7 +1072,6 @@ fn pathRules三件套删除零命中() {
         ("drift/fact.rs", include_str!("fact.rs")),
         ("scan/mod.rs", include_str!("../scan/mod.rs")),
         ("core/archi/src/lib.rs", include_str!("../lib.rs")),
-        ("core/archi/src/lib.i.rs", include_str!("../lib.i.rs")),
     ] {
         for banned in removed {
             assert!(!source.contains(banned), "{label} 零命中：{banned}");

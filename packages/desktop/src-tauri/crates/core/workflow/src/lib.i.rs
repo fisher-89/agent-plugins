@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Workflow 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/workflow/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -1048,40 +1053,70 @@ pub struct WorktreePlacement {
 #[serde(rename_all = "camelCase")]
 pub struct WorktreePort;
 
-impl MarkdownDocPlugin {
-    /// 构造器（自动产出；契约 MUST NOT 声明构造器）
-    pub fn new() -> Self {
-        Self
-    }
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 回溯重做窗口段的文案与渲染单点（经 `write` 再导出供编排复用，零第二份副本）：空集返回空串；非空时以说明段起首 + 逐条定界的原因原文，前导换行归段内、尾随零换行。只取 `reason` 一个字段：标签行零属性、零相位 id，原因原文不截断、不压平、不 trim。
+    fn backtrack_window_section(windows: &[BacktrackWindowEntry]) -> String;
+
+    /// 从 prompt 文本解析静态清单 `(id, 检查项)` 二元组（出现序去重）。
+    fn checklist_entries(prompt: &str) -> Vec<ChecklistEntry>;
+
+    /// verdict 推导全局单点：checklist 全 pass → pass，否则 fail（空 checklist → pass，与插件 `resolveVerdict` 的 every 语义一致）。落账路径与编排侧校验器共用本实现——MUST NOT 出现第二份。
+    fn derive_verdict(checklist: &[ChecklistItem]) -> Verdict;
+
+    /// 时间戳出线转换单点：UTC unix 毫秒 → ISO 8601 串（Rfc3339；格式失败降级空串）。命令层统一视图投影复用本函数，格式单点始终收于此。
+    fn iso_from_millis(millis: i64) -> String;
+
+    /// 按名称定位 change 目录（消费语义：`worktree` / `name` 恒自 change 记录直供——磁盘面零 name 查询）：先探 worktree 树、再探进行中树，命中即返回目录与来源；名字不是合法单分量名即空。
+    fn locate_change(layout: serde_json::Value, worktree: Option<&str>, name: &str) -> Option<ChangeLocation>;
+
+    /// 按工作流类型取相位表：`requirement` 与 `test-only` 两张表各 10 / 7 个相位（initialize 表头）；其余（含空白 / 未知类型）→ 空（不退化——写面 / 发起前置校验依据，显式拒绝优于相位机半途报错）。
+    fn phase_table(workflow_type: &str) -> Option<Vec<PhaseDefinition>>;
+
+    /// 按 kind 定位插件、按 source 重建候选后解析出单个信封。`kind` / `source` 均先过显式格式与包含性校验（不信任入参）：source 的相对路径分量限制在 change 目录内，再以 canonical 路径兜底确认包含（防符号链接逃逸）；任一校验不过 → 空。无清单上下文（spec 缺位）：插件 parse 只读文件本体，标题名退回文件名主干。
+    fn read_artifact(change_dir: &str, kind: &str, source: &str) -> Option<ArtifactEnvelope>;
+
+    /// run 收口落库（按 change id 寻址）：校验（change 建档在案 + 命令 status 为终态三值且非 interrupted）后经状态缝单事务落（终态 + 节点整包 + 边整包 + active phase 清位）。`interrupted` 显式拒绝——该值仅启动标定产生，运行期写路径不产生。
+    fn run_finish(store: ChangeStateStore, command: RunFinishCommand) -> Result<(), String>;
+
+    /// run 发起落库（按 change id 寻址）：校验（run_id 非空 + change 建档在案）后经状态缝落 running 行。run_id 空白显式拒绝（身份段缺失无从串链步史）；change 未建档显式拒绝——run 编排不可达，运行史更无从落。
+    fn run_start(store: ChangeStateStore, command: RunStartCommand) -> Result<(), String>;
 }
 
-impl TasksProgressPlugin {
-    /// 构造器（自动产出；契约 MUST NOT 声明构造器）
-    pub fn new() -> Self {
-        Self
+impl Ops for () {
+    fn backtrack_window_section(windows: &[BacktrackWindowEntry]) -> String {
+        super::write::backtrack_window_section(windows)
+    }
+
+    fn checklist_entries(prompt: &str) -> Vec<ChecklistEntry> {
+        super::model::checklist_entries(prompt)
+    }
+
+    fn derive_verdict(checklist: &[ChecklistItem]) -> Verdict {
+        super::model::derive_verdict(checklist)
+    }
+
+    fn iso_from_millis(millis: i64) -> String {
+        super::queries::iso_from_millis(millis)
+    }
+
+    fn locate_change(layout: serde_json::Value, worktree: Option<&str>, name: &str) -> Option<ChangeLocation> {
+        super::queries::locate_change(layout, worktree, name)
+    }
+
+    fn phase_table(workflow_type: &str) -> Option<Vec<PhaseDefinition>> {
+        super::write::phase_table(workflow_type)
+    }
+
+    fn read_artifact(change_dir: &str, kind: &str, source: &str) -> Option<ArtifactEnvelope> {
+        super::artifacts::read_artifact(change_dir, kind, source)
+    }
+
+    fn run_finish(store: ChangeStateStore, command: RunFinishCommand) -> Result<(), String> {
+        super::write::run_finish(store, command)
+    }
+
+    fn run_start(store: ChangeStateStore, command: RunStartCommand) -> Result<(), String> {
+        super::write::run_start(store, command)
     }
 }
-
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type BacktrackWindowSection = fn(&[BacktrackWindowEntry]) -> String;
-pub type ChecklistEntries = fn(&str) -> Vec<ChecklistEntry>;
-pub type DeriveVerdict = fn(&[ChecklistItem]) -> Verdict;
-pub type IsoFromMillis = fn(i64) -> String;
-pub type LocateChange = fn(serde_json::Value, Option<&str>, &str) -> Option<ChangeLocation>;
-pub type PhaseTable = fn(&str) -> Option<Vec<PhaseDefinition>>;
-pub type ReadArtifact = fn(&str, &str, &str) -> Option<ArtifactEnvelope>;
-pub type RunFinish = fn(ChangeStateStore, RunFinishCommand) -> Result<(), String>;
-pub type RunStart = fn(ChangeStateStore, RunStartCommand) -> Result<(), String>;
-
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: BacktrackWindowSection = super::write::backtrack_window_section;
-const _: ChecklistEntries = super::model::checklist_entries;
-const _: DeriveVerdict = super::model::derive_verdict;
-const _: IsoFromMillis = super::queries::iso_from_millis;
-const _: LocateChange = super::queries::locate_change;
-const _: PhaseTable = super::write::phase_table;
-const _: ReadArtifact = super::artifacts::read_artifact;
-const _: RunFinish = super::write::run_finish;
-const _: RunStart = super::write::run_start;
-const _: fn() -> super::MarkdownDocPlugin = super::MarkdownDocPlugin::new;
-const _: fn() -> super::TasksProgressPlugin = super::TasksProgressPlugin::new;

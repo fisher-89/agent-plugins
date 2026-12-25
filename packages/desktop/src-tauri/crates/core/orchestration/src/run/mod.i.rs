@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Orchestration.Run 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/orchestration/src/run/mod.rs 写 `#[path = "mod.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -17,10 +22,21 @@ pub struct StoreSnapshot {
     pub root: String,
 }
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type WalkRun = fn(WorkerAgentPort, ToolStepPort, ArchiveVcsPort, WorkflowSnapshotPort, RunHistoryPort, ChangeFlowControl, RunGuard, RunRequest, Option<RunNotifier>) -> ChangeRunStatus;
-pub type NewRunId = fn() -> String;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 相位循环主入口：起点第一写（running 行，失败 fail-fast 收口）→ 计划步循环（emit 节点 + 边经 control 累积、Notice 广播）→ 终态出口单点第二写（节点整包 + 边整包 → 运行史组装 → best-effort 落包）→ 终态收口。返回值与广播终态同值；四个执行缝与快照 / 运行史 / 注册表 / 控制柄由组合根注入。
+    fn walk_run(worker: WorkerAgentPort, tools: ToolStepPort, vcs: ArchiveVcsPort, snapshot: WorkflowSnapshotPort, history: RunHistoryPort, control: ChangeFlowControl, guard: RunGuard, request: RunRequest, notifier: Option<RunNotifier>) -> ChangeRunStatus;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: WalkRun = super::walker::walk_run;
-const _: NewRunId = super::walker::new_run_id;
+    /// 铸造一次运行的串链标识（`run-<毫秒时戳>`）：每发起一次取一个，运行史的节点行与边行按它归组。它只用于串链与展示，不是身份锚——一切寻址恒用 change id；同一毫秒内的两次发起会得到同一串，故任何消费方 MUST NOT 假设它全局唯一，也不得用它去查别的 change。
+    fn new_run_id() -> String;
+}
+
+impl Ops for () {
+    fn walk_run(worker: WorkerAgentPort, tools: ToolStepPort, vcs: ArchiveVcsPort, snapshot: WorkflowSnapshotPort, history: RunHistoryPort, control: ChangeFlowControl, guard: RunGuard, request: RunRequest, notifier: Option<RunNotifier>) -> ChangeRunStatus {
+        super::walker::walk_run(worker, tools, vcs, snapshot, history, control, guard, request, notifier)
+    }
+
+    fn new_run_id() -> String {
+        super::walker::new_run_id()
+    }
+}

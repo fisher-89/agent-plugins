@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Archi 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/archi/src/lib.rs 写 `#[path = "lib.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -2226,26 +2231,190 @@ pub struct WriteOutcome {
     pub reordered: Reorder,
 }
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type IsFqn = fn(&str) -> bool;
-pub type Resolve = fn(&str, ResolveInput) -> Result<ResolveReport, String>;
-pub type EdgeFacts = fn(&str, &str, &str) -> Result<PairFacts, String>;
-pub type TraceExpand = fn(&str, ExpandRequest) -> Result<ExpandReport, String>;
-pub type TracePath = fn(&str, PathRequest) -> Result<PathReport, String>;
-pub type TraceSubtree = fn(&str, SubtreeRequest) -> Result<SubtreeReport, String>;
-pub type TraceEdge = fn(&str, EdgeRequest) -> Result<EdgeReport, String>;
-pub type LoadConfig = fn(&str, &[String]) -> Result<CheckConfig, String>;
-pub type DriftFixScope = fn(ArchiDriftKind) -> FixScope;
-pub type ApiFixScope = fn(ArchiApiFindingKind) -> FixScope;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 元素 FQN 的形态判据：非空、不含路径分隔符与盘符前缀、无空段。FQN 同时充当契约资产的文件名（叶段）与分层目录段，故它是「这串能不能拿去派生成落盘路径」的唯一前置——放行一个含路径分隔符或空段的串，下层探测与写盘就会越出契约目录。调用方 MUST NOT 用「看起来像 FQN」代替本判据。
+    fn is_fqn(fqn: &str) -> bool;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: IsFqn = super::is_fqn;
-const _: Resolve = super::resolve;
-const _: EdgeFacts = super::edge_facts;
-const _: TraceExpand = super::trace_expand;
-const _: TracePath = super::trace_path;
-const _: TraceSubtree = super::trace_subtree;
-const _: TraceEdge = super::trace_edge;
-const _: LoadConfig = super::load_config;
-const _: DriftFixScope = super::drift_fix_scope;
-const _: ApiFixScope = super::api_fix_scope;
+    /// 坐标切片：把文件 / 目录 / 元素 FQN 翻成「归谁管、这块目录里有哪些模块、三份资产在不在盘、缺什么、资产落在哪、邻居汇总组是谁」。零解析零扫代码：不读 schema 内容、不读文档正文、不遍历目录树（`includeFiles` 才读元素 `path` 下的源文件清单）。空模型合法（全部归属为 `null` 并进 `gaps.unowned`），只有模型结构错与三组坐标全空才拒绝。超上限一律截断并以 `coverage.truncated` 留痕，MUST NOT 以半截结果静默收敛。
+    fn resolve(root: &str, input: ResolveInput) -> Result<ResolveReport, String>;
+
+    /// 元素对的边事实：模型声明（可空）+ 代码实际用到的名字 + 两桶求差 + 命中点 + 取样面大小。未声明的元素对同样是有效查询对象——「代码有依赖、模型未声明」正是要靠它看出来的；起点元素不存在才拒绝。两桶与命中点的判定是本元素唯一一份，调用方 MUST NOT 另算。
+    fn edge_facts(root: &str, r#from: &str, to: &str) -> Result<PairFacts, String>;
+
+    /// 多跳邻域：给起点、方向与 1..3 跳，一次给出子图与收敛点，替代「逐个邻居调详情」与调用方自己 BFS。节点序是 BFS 层序、同层按 FQN 序，边按端点序——同输入逐字节相同（零跨调用缓存）。超节点 / 边上限即截断并以 `truncated` 留痕，计数位仍是真值。
+    fn trace_expand(root: &str, request: ExpandRequest) -> Result<ExpandReport, String>;
+
+    /// 最短依赖链：回答「A 与 B 怎么连」。找不到链回一条 `found = false` 的报告而不是错误——缺席是事实；多解只取一条确定性链，不承诺唯一。起点或终点不存在才拒绝。
+    fn trace_path(root: &str, request: PathRequest) -> Result<PathReport, String>;
+
+    /// 子树聚合：把「这一层整体依赖谁、谁依赖它」按内部 / 入向 / 出向三类边一次算清。层级容器的直接出入边常为零，本操作是唯一能回答它影响面的形态——`counts` 是三类边真值，清单受上限约束。根元素不存在即拒绝。
+    fn trace_subtree(root: &str, request: SubtreeRequest) -> Result<SubtreeReport, String>;
+
+    /// 元素对边事实的拓扑投影：与 `edge_facts` 同一份对账，只是以元素对为入口、供「这条边真的存在吗」的问答使用。声明缺席回 `declared = null`（不是错误），起点元素不存在才拒绝。
+    fn trace_edge(root: &str, request: EdgeRequest) -> Result<EdgeReport, String>;
+
+    /// 看护配置唯一读面：读 `<archi_dir>/config.json` 并校验——文件缺失即空配置（零豁免、零报错，冷启动合法起点）；`ignore` 条目按两级锚点二选一（`element` 或 `from` + `to`，混写与残缺一律拒绝）、`checks` 必填非空（21 值封闭词表，形态 × 检查项 arity 必须匹配；未知值并列全部合法值）、`reason` 必填非空白、锚点须为模型内元素 FQN（`known` 给出全集）；旧第三键 `pathRules` 与一切未知键一律拒绝。任何一条非法即整份拒绝（文案点名第 N 条），调用方 MUST NOT 以空配置掩盖配置写坏。
+    fn load_config(root: &str, known: &[String]) -> Result<CheckConfig, String>;
+
+    /// 漂移判据 → 处置对象：把一条漂移条目的 `kind` 映射到「这条判据该改哪个对象」（`FixScope` 九值）。处置层（拓扑 / 登记）由 `FixScope::layer` 派生，调用方 MUST NOT 按报告的桶推断落点；映射按字段归属定档——`unfulfilledDeclaration` 与 `unusedDeclaration` 是 P3 对偶却分属两层。纯函数，零失败面。
+    fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope;
+
+    /// 契约判据 → 处置对象：把一条契约判据的 `kind` 映射到「这条判据该改哪个对象」（`FixScope` 九值）。按字段归属定档而非按事实位置：`apiUnfulfilled` 的事实虽在代码里，处置却可能只是补协议，故归 `Api`；`apiRelationMismatch` 与 `protocolUndeclaredDep` 的事实是模型关系的 `apis` / `types` 名字集，归 `RelationApis`。纯函数，零失败面。
+    fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope;
+}
+
+impl Ops for () {
+    fn is_fqn(fqn: &str) -> bool {
+        super::is_fqn(fqn)
+    }
+
+    fn resolve(root: &str, input: ResolveInput) -> Result<ResolveReport, String> {
+        super::resolve(root, input)
+    }
+
+    fn edge_facts(root: &str, r#from: &str, to: &str) -> Result<PairFacts, String> {
+        super::edge_facts(root, r#from, to)
+    }
+
+    fn trace_expand(root: &str, request: ExpandRequest) -> Result<ExpandReport, String> {
+        super::trace_expand(root, request)
+    }
+
+    fn trace_path(root: &str, request: PathRequest) -> Result<PathReport, String> {
+        super::trace_path(root, request)
+    }
+
+    fn trace_subtree(root: &str, request: SubtreeRequest) -> Result<SubtreeReport, String> {
+        super::trace_subtree(root, request)
+    }
+
+    fn trace_edge(root: &str, request: EdgeRequest) -> Result<EdgeReport, String> {
+        super::trace_edge(root, request)
+    }
+
+    fn load_config(root: &str, known: &[String]) -> Result<CheckConfig, String> {
+        super::load_config(root, known)
+    }
+
+    fn drift_fix_scope(kind: ArchiDriftKind) -> FixScope {
+        super::drift_fix_scope(kind)
+    }
+
+    fn api_fix_scope(kind: ArchiApiFindingKind) -> FixScope {
+        super::api_fix_scope(kind)
+    }
+}
+
+/// 接口判据的生成载元（`archi_api_check` 的 `meta` 面）：工具版本 + 规则管道资产摘要。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiMeta {
+    /// 生成器版本（`CARGO_PKG_VERSION`）
+    pub tool_version: &'static str,
+    /// 规则管道资产摘要（`sha256:<hex>`；头注释常量 + 规则标识）
+    pub common_digest: String,
+}
+
+/// 一次装载的只读快照（协议声明集 / 代码符号集 / 文档存在性 / 接线事实）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiSnapshot {
+    /// FQN → 协议声明集（只读协议文件；在盘且可解析者）
+    pub protocols: BTreeMap<String, ProtocolSet>,
+    /// FQN → 协议地址（repo 相对；在盘者才入表）
+    pub protocol_rel: BTreeMap<String, String>,
+    /// FQN → 代码符号集（实现导出集，排除协议文件）
+    pub symbols: BTreeMap<String, Vec<ApiSymbol>>,
+    /// FQN → 派生 `<叶段>.md` 是否在盘（`docMissing` 的唯一来源）
+    pub doc_present: BTreeMap<String, bool>,
+    /// FQN → 是否接线（S1）
+    pub wired: BTreeMap<String, bool>,
+}
+
+/// 判据求值入参（全部借用；零 clone 大结构）。
+pub struct ApiCheckInput<'a> {
+    /// 观察根
+    pub root: &'a std::path::Path,
+    /// 模型元素表（`path` 非空者参与判据）
+    pub elements: &'a [ArchiElement],
+    /// 模型关系表（关系名字 / 类别判据的输入；空表 ⇒ 零条）
+    pub relations: &'a [ArchiRelation],
+    /// FQN → 协议声明集
+    pub protocols: &'a BTreeMap<String, ProtocolSet>,
+    /// FQN → 协议地址（repo 相对）
+    pub protocol_rel: &'a BTreeMap<String, String>,
+    /// FQN → 代码符号集
+    pub symbols: &'a BTreeMap<String, Vec<ApiSymbol>>,
+    /// FQN → 派生 `<叶段>.md` 是否在盘（check 侧唯一读取面：零读盘）
+    pub doc_present: &'a BTreeMap<String, bool>,
+    /// FQN → 是否接线（S1）
+    pub wired: &'a BTreeMap<String, bool>,
+    /// 元素事实（档位的第二入参）
+    pub facts: &'a super::ElementFacts,
+}
+
+/// 头注释槽位（`{fqn}` / `{entry}` / `{stem}`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderSlots {
+    /// 元素 FQN
+    pub fqn: String,
+    /// 元素实现入口（repo 相对）
+    pub entry: String,
+    /// 协议文件主干（`<入口主干>`）
+    pub stem: String,
+    /// 语言（决定用哪段头文本）
+    pub language: super::api::paths::Language,
+}
+
+/// 一条协议地址（收录集条目）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolAddress {
+    /// 元素 FQN
+    pub fqn: String,
+    /// 协议文件绝对路径
+    pub path: std::path::PathBuf,
+    /// 协议文件 repo 相对 POSIX 串
+    pub rel: String,
+    /// 头注释槽位（收录集同一趟求出的唯一来源）
+    pub slots: HeaderSlots,
+}
+
+/// 协议里的一条 `use` / `import` 事实（红线两闸的输入）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolImport {
+    /// 原始模块路径 / specifier
+    pub path: String,
+    /// 引用的名字
+    pub names: Vec<String>,
+    /// 是否指向别的元素的协议文件
+    pub protocol: bool,
+    /// 声明行（1 起始）
+    pub line: u32,
+}
+
+/// 协议里的一条 reexport。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtocolReexport {
+    /// 被再导出的名字
+    pub name: String,
+    /// 别名（`as <alias>`）
+    pub alias: Option<String>,
+    /// 目标（Rust 模块路径 / TS specifier）
+    pub target: String,
+    /// 声明行（1 起始）
+    pub line: u32,
+}
+
+/// 协议声明集（只读协议文件）：名字清单的唯一持有者。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProtocolSet {
+    /// 声明面符号（`Function` = op、`Type` / `Enum` = class / type）
+    pub symbols: Vec<ApiSymbol>,
+    /// 协议 reexport（祖先元素的别名来源）
+    pub reexports: Vec<ProtocolReexport>,
+    /// 依赖事实（红线两闸的输入）
+    pub imports: Vec<ProtocolImport>,
+    /// S2 见证（Rust `impl Ops for ()` / TS `satisfies typeof apiGen.x`）
+    pub witnessed: bool,
+    /// S3 构造面认领（TS 类值侧）
+    pub constructor_claimed: bool,
+}

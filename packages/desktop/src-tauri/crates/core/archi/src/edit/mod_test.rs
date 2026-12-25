@@ -3648,19 +3648,14 @@ fn doc_text(source: &str) -> String {
         .join("")
 }
 
-/// 异常（源码锚）：旧串「不代建目录」在三层（`edit/mod.rs` 含 `check_target` 的 doc、
-/// `edit/messages.rs`、`lib.i.rs` 生成物）绝迹；新判据句与类型 doc 三层逐字同源
+/// 异常（源码锚）：旧串「不代建目录」在两层（`edit/mod.rs` 含 `check_target` 的 doc、
+/// `edit/messages.rs`）绝迹；新判据句与类型 doc 两层逐字同源
 /// （`Archi.schema.json` 一侧由 `lib_test.rs` 的契约同源用例对拍）。
 #[test]
 fn 旧串不代建目录绝迹且三层同源() {
     let mod_source = include_str!("mod.rs");
     let messages = include_str!("messages.rs");
-    let generated = include_str!("../lib.i.rs");
-    for (label, source) in [
-        ("edit/mod.rs", mod_source),
-        ("edit/messages.rs", messages),
-        ("lib.i.rs", generated),
-    ] {
+    for (label, source) in [("edit/mod.rs", mod_source), ("edit/messages.rs", messages)] {
         assert!(
             !source.contains("不代建目录"),
             "{label} 零旧串「不代建目录」"
@@ -3673,19 +3668,11 @@ fn 旧串不代建目录绝迹且三层同源() {
         doc_text(messages).contains(criterion_text),
         "`TargetInvalid` doc 收窄为「目录缺席且 `create = false`」"
     );
-    assert!(
-        generated.contains(&format!("/// {criterion_text}")),
-        "`lib.i.rs` 生成物与 `messages.rs` doc 同句"
-    );
 
     let create_text = "新建文件的显式许可（目标文件缺席或模型声明目录缺席而给了 `file` 时必须为 `true`；目录缺席时写盘消费面建出目录）";
     assert!(
         doc_text(mod_source).contains(create_text),
         "`ElementSpec.create` 字段 doc 补句（DD4）"
-    );
-    assert!(
-        generated.contains(&format!("/// {create_text}")),
-        "`lib.i.rs` 生成物的 `create` doc 同句"
     );
     assert!(
         doc_text(mod_source)

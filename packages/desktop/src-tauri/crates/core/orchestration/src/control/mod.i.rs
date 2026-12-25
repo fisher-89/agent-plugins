@@ -1,6 +1,11 @@
-// 生成于 archi-api 0.1.0 · common.json@sha256:ca3d163bab05 —— 勿手改
-// 实现文件用 `#[path = "<入口主干>.i.rs"] mod api_gen; pub(crate) use api_gen::{...};` 引入类型
-// class 手写 `impl <C>Protocol for <C>`，function 手写 `pub fn <f>`（成员与签名由编译器检查）
+// >>> archi-protocol-header
+// 协议（手写真相，只声明不实现）：Backend.Core.Orchestration.Control 的公共面。公共面判据：`pub trait Ops` 的方法 = op、
+// `pub struct` / `enum` / `type` = type、非 `pub` = 内部；async 声明写 `-> impl Future<Output = T> + Send`。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/orchestration/src/control/mod.rs 写 `#[path = "mod.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
+// 见证：`impl Ops for ()` 转发到 `super::…`（签名不符由编译器报 E0053 / E0308）。
+// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
+// <<<
 
 use serde::{Deserialize, Serialize};
 
@@ -40,10 +45,21 @@ pub struct RunNotifier;
 #[serde(rename_all = "camelCase")]
 pub struct StepEmitter;
 
-// 函数类型别名：消费方需要函数的类型面时 import 本别名（值仍手写 `pub fn`）
-pub type EmitNode = fn(RunGuard, &str, i64, ChangeStepKind, i64, serde_json::Value) -> serde_json::Value;
-pub type NowMillis = fn() -> i64;
+/// 本元素的公共操作面（只声明不实现）。
+pub trait Ops {
+    /// 步状态行 emit：节点累积 + Notice 广播（同稳定身份键的后续 emit 就地合并）；步级时间铸造收本单点——running emit 铸 `(now, None)`、终态 emit 铸 `(now, Some(now))`，started 同刻值是否被采信由合并侧裁定。
+    fn emit_node(guard: RunGuard, phase: &str, attempt: i64, step: ChangeStepKind, instance_no: i64, settle: serde_json::Value) -> serde_json::Value;
 
-// 签名见证：契约与实现的编译期绑定（参数数或类型不符即 E0308）
-const _: EmitNode = super::control::emit_node;
-const _: NowMillis = super::control::now_millis;
+    /// 当前 UTC unix 毫秒（时钟早于 epoch 取 0，不 panic）——run 收口时刻铸造点；corpus 确定性由测试注入定值承载，本时钟只在生产路径消费。
+    fn now_millis() -> i64;
+}
+
+impl Ops for () {
+    fn emit_node(guard: RunGuard, phase: &str, attempt: i64, step: ChangeStepKind, instance_no: i64, settle: serde_json::Value) -> serde_json::Value {
+        super::control::emit_node(guard, phase, attempt, step, instance_no, settle)
+    }
+
+    fn now_millis() -> i64 {
+        super::control::now_millis()
+    }
+}
