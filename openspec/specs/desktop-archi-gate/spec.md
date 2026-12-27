@@ -157,7 +157,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 - **root**：SHALL 为 run 的 exec root（有 worktree 时 `detail.worktree`，legacy change 为主仓根）——模型与源码同根读盘，MUST NOT 混根。initialize 表头同守本条（其 `Clean` 步已把 worktree 恢复为基线态，故观察根即基线快照）。
 - **变更集（本变更撤线）**：检查 MUST NOT 取变更集——`steps.rs` 的 `ArchiCheck` 臂零 `change_edit_set` 调用、零 `ArchiveVcsPort` 触碰。「变更集取数失败即步失败」这一失败面随之消失（它是由模式轴引入的，不是判定语义的一部分）。
 - **扫描面**：全仓扫描（遍历 + 排除约定见 desktop-archi-drift「扫描范围与测试文件排除正交」），归属面覆盖全部 `path` 非空元素（元素 `gate` 字段已退役，不参与匹配，见 desktop-archi-drift「三类漂移与定级只看引入方」）。
-- **模型**：SHALL 读同一 root 下的架构模型（`<archi_dir>/graph/model/*.toml`）；模型不存在即 `skipped`（不阻断），模型结构错即不通过（阻断）——三处挂载同一口径。
+- **模型**：SHALL 读同一 root 下的架构模型（`<archi_dir>/models/**/*.toml`——与契约文档同目录伴生，递归收面；`graph/model` 不再被读）；模型不存在即 `skipped`（不阻断），模型结构错即不通过（阻断）——三处挂载同一口径。
 - **不读工作区配置**：本步 MUST NOT 读 `.dev-team/config.json`（不含 `tests[]` 扩展名矩阵、不含 `static_analysis`）；扫描排除与豁免只来自架构域配置（见 desktop-archi-drift「架构域看护配置」）。
 - **成本锚**：单次全仓检查 release 构建 p95 ≤ 3 s（本仓 432 可扫文件）；该步在三处挂载上各跑一次，总开销由相位粒度决定（每相位至多一次，无重试以外的重复——重试属 `FeedbackLoop` 的既有语义）。
 
@@ -178,7 +178,7 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 
 #### Scenario: 模型缺席与结构错的两臂
 
-- **WHEN** 观察根下无 `graph/model/*.toml`；另一根有模型但含一条结构错
+- **WHEN** 观察根下无 `models/**/*.toml`；另一根有模型但含一条结构错
 - **THEN** 前者 `status = skipped`、步 `passed` 且 detail 为「未检查（无模型）」；后者步 `failed`（`error` 档 / 结构错），`Terminal` 臂停 run、`FeedbackLoop` 臂进反馈边
 
 ## Module Contract
@@ -310,3 +310,17 @@ ArchiCheck 步 SHALL 按报告派生结论并按所在表项的 `on_fail` 分派
 | `crates/infra/archi/src/report.rs` | 报告落盘 | 文件名 / 目录派生 / 槽位不变 |
 | `crates/core/orchestration/src/port.rs` + `steps.rs` + `run/walker.rs` | port 与反馈边 | `ArchiCheckRunner` / `ToolCommand::ArchiCheck` / `ArchiCheckOutcome` 形状不变；`step_archi_check_feedback` 只透传 `outcome.diagnostics`；反馈计数 `ARCHI_FEEDBACK_LIMIT` 不变 |
 | `desktop-archi-api-check` / `desktop-archi-drift` | 上游面（同批引） | 十二判据词表、`error` 档成员、`FixScope::Api`、`severity` 单点 |
+
+### 模块增量：每元素 TOML 模型与契约同目录伴生（archi-model-per-element-toml）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/drift/mod.rs` | 输入模型收面 | `check` 的模型读面换 `models/**/*.toml`（见 desktop-archi-drift）；门禁 runner 代码零改动（「门禁零改动」裁决） |
+
+### CLI / Component: 零改动面
+
+| 项 | 描述 |
+|---|---|
+| 三处挂载点与 `ArchiCheck` 步 | 签名 / 结论语义 / 反馈边逐字不变（「门禁零改动」裁决） |

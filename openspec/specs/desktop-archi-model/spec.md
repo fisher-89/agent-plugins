@@ -8,7 +8,7 @@
 
 ### Requirement: 架构模型文件格式与字段封闭
 
-架构模型 SHALL 落位 `<archi_dir>/graph/model/*.toml`（模型声明目录经 `foundation::layout::archi_graph_model_dir` 派生，MUST NOT 行内字面量），格式 SHALL 为 TOML「一元素一表头」：
+架构模型 SHALL 落位 `<archi_dir>/models/<FQN 段链去叶段>/<叶段>.toml`（**每元素一份**、与 `<叶段>.md` 同目录伴生；元素文件路径经 `api::paths::element_path` 派生、模型目录经 `foundation::layout::archi_models_dir` 派生，MUST NOT 行内字面量），格式 SHALL 为 TOML「一元素一表头」：
 
 ```toml
 [element."Backend"]
@@ -45,6 +45,8 @@ desc  = "复用错误类型"
 apis  = ["ErrorCode"]       # 选填：值依赖名（消费侧值使用：TS 无 `type` 标记 / Rust 值引用）
 types = ["AuthError"]       # 选填：类型依赖名（消费侧类型使用：TS `import type` / Rust 无值引用）
 ```
+
+（以上示例为语法示例：实际每个 `.toml` 文件恰携带一个 `[element."<FQN>"]` 表 + 若干以其为 `from` 的 `[[relation]]` 条目。）
 
 - **键形裁决**：`element` 表的键 SHALL 为**带引号的完整 FQN 单键**（`[element."Backend.Core.Auth"]`），MUST NOT 用未引号点分形式；层级 SHALL 由 **FQN 最长前缀**推导，MUST NOT 由 TOML 表嵌套推导。
 - **字段面封闭**：元素字段 SHALL 为标量 / 数组 / **表**三形态；`metadata` 内联表与子表语义等价。元素身份只由表头键决定。子表形态若成为该 FQN 的**唯一**声明（元素表只有 `metadata`、缺必填的 `kind`）即 `missingField`，整份源全或无。
@@ -159,24 +161,25 @@ types = ["AuthError"]       # 选填：类型依赖名（消费侧类型使用�
 
 ### Requirement: 多文件聚合与声明定位
 
-解析层 SHALL 聚合 `<archi_dir>/graph/model/` 下的**一级** `*.toml`（不递归），按文件名**字典序**读取并合并为一个 `Model`。每个元素与每条关系 SHALL 携带声明位置：
+解析层 SHALL 聚合 `<archi_dir>/models/` 下的**递归** `*.toml`（`**/*.toml`，与 `<叶段>.md` 同目录伴生），按 **repo 相对路径字典序**（`/` 归一）读取并合并为一个 `Model`。每个元素与每条关系 SHALL 携带声明位置：
 
 - `modelFile` = 声明所在文件的 **repo 相对路径**（`/` 分隔）；
 - `modelLine` = 元素表头键所在行（1 起始）或关系条目 `from` 键所在行。
 
 位置 SHALL 取自 `toml` + serde 反序列化同时产出的 span（`span` → 行列换算），MUST NOT 以再扫文本、模糊匹配或二次 grep 反推。关系级 span SHALL 保留可选位（`Option<SourceSpan>`），当前只消费行号、不消费列区间。
 
-- **收面判据 SHALL 恰为「一级文件 + `.toml` 后缀」两条**（`read_dir` 逐条 `is_file()` + 后缀匹配，MUST NOT 递归、MUST NOT 按目录名或文件名前缀（`NN-`）白名单筛）：模型声明目录 `graph/model/` 只住模型文件，契约资产在另一目录 `models/<分层目录…>/`（`*.md` / `*.schema.json`），两者按目录分家，互不进对方收面。收面 MUST NOT 因同目录多出住户而扩张或收窄；`models/` 一级出现 `.toml` MUST NOT 被当模型解析（反向判据在案）。
-- **`graph/` 目录里只剩 `model/` 一份解**：`graph/model/` 的 `.toml` 收面与 `graph/` 一级的任何文件无关；`graph/` 一级出现非 `model/` 的文件（例如历史残留的 `INDEX.toml`）MUST NOT 影响模型聚合、MUST NOT 被本节赋予语义——模型面不读它。**本变更 MUST NOT 为任何「`graph/` 一级文件」开字段白名单或兼容分支**。
+- **收面判据 SHALL 恰为「递归 + `.toml` 后缀」**（`<archi_models_dir>` 下递归收集、按后缀筛，MUST NOT 按目录名或文件名前缀（`NN-`）白名单筛）：模型声明面与契约资产面**同目录伴生**——`models/<FQN 段链去叶段>/<叶段>.toml` 与 `<叶段>.md` 并排；同目录的 `.md` 与残存 `.schema.json` 按后缀不进收面。`<archi_dir>/graph/` 整族退役：`graph/model/` 下的 `.toml` MUST NOT 再被读取，**不双扫、无兼容分支**。
+- **每文件恰 1 元素**：单文件元素表 > 1 SHALL 由 parser 层自实现检出，诊断 `kind = multipleElementsInFile`（取第 2 个元素表头位置，`message` 列出该文件全部 FQN）——「文件即身份」的机械判据，模型停摆。
+- **出边归属 = `from` 元素所在文件**：某条关系的 `file` ≠ `from` 元素声明文件的，由装载期诊断 `relationNotOwned`（见「结构诊断十四类分工」）拦下；写面恒写 `element_path(from)`（见「模型写回原语族」），该诊断只可能由手改触发。
 
 **跨文件重复 FQN**：同一 FQN 在一个文件内重复声明由 TOML map 语义天然拒绝；**跨文件**重复 SHALL 由聚合层自实现检出，诊断 `kind = duplicateElement`，`file` / `line` SHALL 指向**后出现**的那条声明（字典序靠后的文件内位置）。聚合层 MUST NOT 静默取其一。
 
-`graph/model/` 目录缺席或为空 SHALL 解析为**空模型**（零元素零关系零诊断），MUST NOT 报错——空模型是冷启动的合法起点。目录存在而其一级零 `*.toml` SHALL 按同一口径解析为空模型：零诊断、零元素，MUST NOT 因「目录非空」判为异常；`models/`（契约资产目录）下的 `.toml` MUST NOT 进入收面。
+`<archi_dir>/models/` 目录缺席或其中零 `*.toml` SHALL 解析为**空模型**（零元素零关系零诊断），MUST NOT 报错——空模型是冷启动的合法起点。目录存在而其中零 `*.toml` SHALL 按同一口径解析为空模型：零诊断、零元素，MUST NOT 因「目录非空」判为异常。
 
-#### Scenario: 多文件字典序聚合
+#### Scenario: 多文件递归聚合且字典序定序
 
-- **WHEN** `graph/model/` 内含 `02-auth.toml` 与 `01-core.toml`（各声明不同元素，`02` 引用 `01` 的元素）
-- **THEN** 聚合结果含两文件的全部元素与关系，字典序决定聚合次序（`01` 先于 `02`），跨文件 `unknownReference` 不误报；每条元素 / 关系的 `modelFile` 指向各自文件
+- **WHEN** `<archi_dir>/models/` 内含 `Backend/Core/Zeta.toml` 与 `Backend/Core/Alpha.toml`（各声明不同元素，`Zeta` 引用 `Alpha` 的元素）
+- **THEN** 聚合结果含两文件的全部元素与关系，repo 相对路径字典序决定聚合次序（`Alpha` 先于 `Zeta`），跨文件 `unknownReference` 不误报；每条元素 / 关系的 `modelFile` 指向各自文件
 
 #### Scenario: 声明行号可点击
 
@@ -185,7 +188,7 @@ types = ["AuthError"]       # 选填：类型依赖名（消费侧类型使用�
 
 #### Scenario: 跨文件重复 FQN 被拒
 
-- **WHEN** `01-core.toml` 与 `03-billing.toml` 都声明 `[element."Backend.Core.Auth"]`
+- **WHEN** `Backend/Core/Auth.toml` 与 `Backend/Core/Auth2.toml` 都声明 `[element."Backend.Core.Auth"]`
 - **THEN** 聚合返回 `duplicateElement` 诊断，`file` 为字典序靠后的那个文件、`line` 为其中的声明行；模型判定为停摆态，MUST NOT 静默保留任一份
 
 #### Scenario: 同文件重复 key 由 parser 拒绝
@@ -193,24 +196,29 @@ types = ["AuthError"]       # 选填：类型依赖名（消费侧类型使用�
 - **WHEN** 单文件内重复声明 `[element."Backend.Core.Auth"]`
 - **THEN** TOML 层直接拒绝（`duplicate key` + 位置 + 指向冲突 key 的 `^^^`），诊断映射为 `duplicateElement`，无需聚合层介入
 
+#### Scenario: 单文件两元素被拒
+
+- **WHEN** 单文件内声明两个不同 FQN 的 `[element."…"]` 表
+- **THEN** 返回 `multipleElementsInFile` 诊断，位置指向**第 2 个**元素表头，`message` 列出该文件全部 FQN；模型判定为停摆态
+
 #### Scenario: 空模型合法
 
-- **WHEN** `<archi_dir>/graph/model/` 不存在或为空目录
+- **WHEN** `<archi_dir>/models/` 不存在或其中零 `*.toml`
 - **THEN** 返回空模型（零元素 / 零关系 / 零诊断），画布呈现空态而非停摆态，冷启动可继续
 
-#### Scenario: 模型声明目录与契约资产目录分家零干扰
+#### Scenario: 同目录 md 与残留 schema 不进收面
 
-- **WHEN** `<archi_dir>/graph/model/` 一级为六个 `NN-<域>.toml`，`<archi_dir>/models/` 另有分层目录 `Backend/Core/<叶段>.md`、`Backend/Core/<叶段>.schema.json` 与 `Frontend/Components/Agent/<叶段>.md` 三级子目录，跑一次解析
-- **THEN** 元素 / 关系计数与只放六个 toml 时逐字相同、`diagnostics` 空、`modelFile` 仍指向 `graph/model/` 的六个文件；删掉全部六个 toml 后（契约目录保留）解析为空模型且零诊断；反向在 `models/` 一级放一份合法 `.toml` 亦 MUST NOT 进模型收面——两例 MUST NOT 出现「把契约目录里的文件当模型」或「因另一目录存在而报错」
+- **WHEN** `models/Backend/Core/Archi.toml` 与同目录 `Archi.md`、`Archi.schema.json` 并排，跑一次解析
+- **THEN** 收面只含 `.toml` 一份；`.md` / `.schema.json` 不进模型收面、不改变元素 / 关系计数与 `diagnostics`；`modelFile` 为该 `.toml`
 
-#### Scenario: graph 一级残留文件不进模型面
+#### Scenario: graph 目录不再入收面
 
-- **WHEN** `<archi_dir>/graph/` 一级除 `model/` 外还存在一个历史 `INDEX.toml`
-- **THEN** 模型聚合的元素 / 关系 / 诊断与「该文件不存在」时逐字相同；`modelFile` 不指向它；MUST NOT 因它存在而报错或停摆
+- **WHEN** `<archi_dir>/graph/model/` 仍有历史 `NN-<域>.toml`，而 `<archi_dir>/models/` 为空或不存在
+- **THEN** 解析为空模型（零元素 / 零关系 / 零诊断）——`graph/model/` 的 `.toml` MUST NOT 进收面，MUST NOT 双扫
 
-### Requirement: 结构诊断十一类分工与不 panic 纪律
+### Requirement: 结构诊断十四类分工与不 panic 纪律
 
-模型诊断 SHALL 为结构化值（`kind` + `message` + `file` + `line` + 可选 `column`），按来源分两组：
+模型诊断 SHALL 为结构化值（`kind` + `message` + `file` + `line` + 可选 `column`），按来源分三组：
 
 ```
 parser / serde 免费（文案与 caret 不由本项目撰写）
@@ -220,20 +228,29 @@ parser / serde 免费（文案与 caret 不由本项目撰写）
 ├── unknownField      gatte 之类拼错的键
 └── duplicateElement  同文件内重复 key（+ 跨文件重复由聚合层补上）
 
-archi 自实现（图规则）
-├── cycle             成环（SCC 输出环路径）
-├── dependsOnAncestor 元素依赖自己的祖先
-├── unknownReference  关系引用不存在的元素
-├── orphanHierarchy   子元素声明了而祖先未声明（层级取自 FQN 前缀的必然后果）
-├── outsidePath       path / entry / api 声明的地址不在该元素 path 覆盖范围内（I4）
-└── duplicatePath     同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9）
+parse 自实现（文件即身份 · 反序列化期）
+└── multipleElementsInFile  单文件元素表 > 1（取第 2 个表头位置，message 列全部 FQN）
+
+archi 自实现（图规则 · 固定输出序八类）
+├── misfiledElement     element.file ≠ 派生路径（<archi_models_rel_dir>/<dir_segments>/<leaf_name>.toml）
+├── relationNotOwned    relation.file ≠ from 元素声明文件（from 缺席归 unknownReference，跳过）
+├── orphanHierarchy     子元素声明了而祖先未声明（层级取自 FQN 前缀的必然后果）
+├── cycle               成环（SCC 输出环路径）
+├── dependsOnAncestor   元素依赖自己的祖先
+├── unknownReference    关系引用不存在的元素
+├── outsidePath         path / entry / api 声明的地址不在该元素 path 覆盖范围内（I4）
+└── duplicatePath       同一归一路径 / 同一入口 / 同一协议地址被两个元素声明（I7 + I8 + I9）
 ```
 
-- **`EntryOutsidePath` → `OutsidePath`（本变更，D23）**：变体名与线词换为 **`outsidePath`**（旧线词 `entryOutsidePath` 零命中）；**`DiagnosticKind` 仍 11 值**（`ALL` 长度断言不动，只是改名）。
+- **分组口径**：`parser 免费五 + parse 自实现一（multipleElementsInFile）+ graph 自实现八（原六 + misfiledElement + relationNotOwned）` = **十四值**；`DiagnosticKind::ALL` 长度 14、与线词 `as_str` 逐值对拍。
+- **三条新诊断全 halt 级**：`multipleElementsInFile` / `misfiledElement` / `relationNotOwned` 与其他结构诊断同档——有诊断即停摆（`graph_view` 的 `elements` / `relations` 清空），`MUST NOT` 为它们降档为 warn。
+- **`graph.rs::diagnostics()` 固定输出序八类**：`misfiledElement` → `relationNotOwned` → `orphanHierarchy` → `cycle` → `dependsOnAncestor` → `unknownReference` → `outsidePath` → `duplicatePath`。前两条是 O(n) 单趟的「声明位置」不变量（不依赖图构建），先报——图判据（成环 / 祖先）不在身份不可信的模型上判；`multipleElementsInFile` 仍归 `parse/toml.rs`，不在这八类里。
+- **`misfiledElement` 的派生**：`graph.rs` 经 `foundation::layout::archi_models_rel_dir` 派生期望路径比对 `element.file`（单段 FQN 目录段为空 ⇒ 期望 `models/<FQN>.toml`）；`message` 点名实际声明文件与期望路径。
+- **`relationNotOwned` 的判据**：`relation.file != model.element(relation.from).file`（`from` 须在案；缺席归 `unknownReference`，不另报）——它是「删文件 = 删该元素及其出边」这一删除语义成立的前提：若别处文件的边能住在 `A.toml`，删 `A.toml` 就静默删掉了别人的出边。
 - **三字段同一判据**：`outsidePath` 判「`path` 自身越界（落在观察根外 / 非 repo 相对）/ `entry` 越界 / `api` 越界」三字段；**`message` 必点名字段**（形如「元素 `{fqn}` 的 `{字段}` `{值}` 不在其 path 覆盖范围内…」；字段 ∈ {`path`, `entry`, `api`}）。三字段共用模板，**MUST NOT** 靠 `kind` 区分字段（同词分指，沿 `duplicatePath` 先例）。
 - **`duplicatePath` 承载三类对象、message MUST 分指**：重复的 `path`（归一后同根）/ 重复的 `entry`（同值入口）/ 重复的 `api` 协议地址（同值，含显式 `api` 与 `entry` 派生撞车）共用同一 `kind`；`message` 以「重复的根」/「重复的入口」/「重复的协议地址」分指对象，MUST NOT 只写通用「重复」。归一复用 `api::paths::normalize_root` / `checked_root` 同一实现。
 - **免费组 MUST NOT 自研**：五类诊断的文案、`line` / `column`、源码片段与 caret 指示 SHALL 原样沿用 parser 输出。`invalidValue` 的射程在 `api` 值面再扩用一次，**零新变体**。
-- **自实现组 MUST 带可定位信息**：六类 SHALL 各给出 `file` + `line`（`cycle` 另列环上 FQN 路径；`unknownReference` 另指明引用方与缺失 FQN；`outsidePath` 另点名越界目标与字段；`duplicatePath` 另点名双方 FQN 与重复值）。
+- **自实现组 MUST 带可定位信息**：九类（parse 一 + graph 八）SHALL 各给出 `file` + `line`（`cycle` 另列环上 FQN 路径；`unknownReference` 另指明引用方与缺失 FQN；`outsidePath` 另点名越界目标与字段；`duplicatePath` 另点名双方 FQN 与重复值；`multipleElementsInFile` 另列全部 FQN；`misfiledElement` 另点名期望路径；`relationNotOwned` 另点名 `from` 元素文件）。
 - **判定完整覆盖**：`orphanHierarchy` SHALL 在祖先 FQN 无对应元素声明时触发（隐式祖先 MUST NOT 被自动创建）。
 - **绝不 panic**：解析 / 校验全过程 MUST NOT `panic` / `unwrap` 于输入数据；坏模型的表现恒为「返回诊断 + 停摆态」。
 - **单次加载单次诊断**：一次读取 SHALL 返回全部诊断（不做首个错误短路）。
@@ -257,6 +274,21 @@ archi 自实现（图规则）
 
 - **WHEN** 模型只声明 `[element."Backend.Core.Auth.Store"]` 而无祖先声明
 - **THEN** 返回 `orphanHierarchy` 诊断（`file` / `line` 指向该声明），MUST NOT 自动补建隐式祖先
+
+#### Scenario: 文件身份错位被检出（misfiledElement）
+
+- **WHEN** `models/Backend/Core/Archi.toml` 里写 `[element."Backend.Core.X"]`；另一处 `models/Backend.toml` 里写 `[element."Backend.Core.Y"]`
+- **THEN** 各返回 `misfiledElement`（`message` 点名实际文件与期望路径；单段 FQN 的期望为 `models/<FQN>.toml`）；模型停摆
+
+#### Scenario: 出边不在 from 元素文件被检出（relationNotOwned）
+
+- **WHEN** `B.toml` 里声明 `[[relation]] from = "A"` 而 `A` 元素在 `A.toml`；另一处 `[[relation]] from = "Ghost"` 指向不存在的元素
+- **THEN** 前者返回 `relationNotOwned`（点名 `from` 元素文件）；后者归 `unknownReference`，不另报 `relationNotOwned`
+
+#### Scenario: 图诊断输出序固定八类
+
+- **WHEN** 同一坏模型同时触发 `misfiledElement`、`relationNotOwned`、`orphanHierarchy`、`unknownReference` 与 `outsidePath`
+- **THEN** 诊断按固定序输出（`misfiledElement` → `relationNotOwned` → `orphanHierarchy` → `cycle` → `dependsOnAncestor` → `unknownReference` → `outsidePath` → `duplicatePath` 的相对顺序）
 
 #### Scenario: 三字段越界同词且 message 点名字段
 
@@ -348,16 +380,19 @@ RollupGroup = { target, description, apis: String[], types: String[], edges: { f
 element kind   package / module / composite
 api 状态       declared / none
 结构诊断       syntaxError / missingField / invalidValue / unknownField /
-               duplicateElement / cycle / dependsOnAncestor /
-               unknownReference / orphanHierarchy / entryOutsidePath / duplicatePath
+               duplicateElement / multipleElementsInFile / cycle / dependsOnAncestor /
+               unknownReference / orphanHierarchy / outsidePath / duplicatePath /
+               misfiledElement / relationNotOwned
 边标记         none / unfulfilled / crossKind / exempt
 节点标记       none / unfulfilled
 ```
 
+（结构诊断一行为**现行十四线词**：`outsidePath` 为改名后线词、`entryOutsidePath` 零命中；三条新增词为 `multipleElementsInFile` / `misfiledElement` / `relationNotOwned`。）
+
 对拍 SHALL 以一份**含全部词汇**的模型语料驱动三面投影，断言三面的词汇集相等；新增或删除任一词汇而语料 / 投影未同步时对拍 MUST 变红（防「新增一个诊断类型、UI 静默不显示」）。对拍 SHALL 为机械测试（形态沿用 `src/views/changes/flow/run-state.test.ts` 的全词汇出图先例）。
 
 - **词汇组数与历史删除**：「文档诊断 `docNotFound`」一行已随 `docs` 三源退役删除——词汇组数由七组减为六组。谓词不同源：契约判据面另有 `ArchiApiFindingKind`（**十一值**）与 `ArchiApiFinding.category`（开放值集），其词汇对拍归 `desktop-archi-api-check`，MUST NOT 与模型面五组混装进本对拍。
-- **`ALL` 全量常量为唯一派生源**：`element kind` / **`api` 状态** / 结构诊断三类封闭词汇 SHALL 各自提供全量常量（`ElementKind::ALL`（**三值**）/ **`ApiStatus::ALL`** / `DiagnosticKind::ALL`（**十一值**）），且 SHALL 与各自的线格式词函数（`as_str`）逐值对拍。上述常量是**对拍源**：架构会话知识文本（见 `desktop-archi-agent`「架构会话的系统知识注入」）的呈现源是 `archi-knowledge.md`——`kind` 由 `留给判断` 的 bullet 承载（**三值**），`api` 两态语义由散文句承载（`declared` / `none`）；结构诊断全量词表不进知识文本。产品源码 MUST NOT 另手抄词表。
+- **`ALL` 全量常量为唯一派生源**：`element kind` / **`api` 状态** / 结构诊断三类封闭词汇 SHALL 各自提供全量常量（`ElementKind::ALL`（**三值**）/ **`ApiStatus::ALL`** / `DiagnosticKind::ALL`（**十四值**）），且 SHALL 与各自的线格式词函数（`as_str`）逐值对拍。上述常量是**对拍源**：架构会话知识文本（见 `desktop-archi-agent`「架构会话的系统知识注入」）的呈现源是 `archi-knowledge.md`——`kind` 由 `留给判断` 的 bullet 承载（**三值**），`api` 两态语义由散文句承载（`declared` / `none`）；结构诊断全量词表不进知识文本。产品源码 MUST NOT 另手抄词表。
 - **知识文本的收窄射程**：架构会话知识文本只对 `kind` 与 `api` 承担语义呈现（`kind` 三值 / `api` 两态）；它**不是**结构诊断词的词汇消费面；新增 `kind` 值而 md 未同步、或 md 多出 `ALL` 之外的值 / 改序时，`kind` 的 md ↔ `ALL` 对拍 MUST 变红；`api` 两态句随知识语料同批维护，三面词汇对拍（`ApiStatus::ALL` ↔ DTO）不读 md。
 - **`doc` / `entry` 不进词汇对拍**：两者的值域是任意 repo 相对路径（开放集），不是封闭词汇；知识文本只给纪律句，不给词表。`entry` 的三态是**语义**（未声明 / `"none"` / 有值），不是三个封闭词——MUST NOT 把它做成第四个 `ALL` 常量。
 
@@ -366,7 +401,7 @@ api 状态       declared / none
 #### Scenario: 语料含全词汇
 
 - **WHEN** 检查对拍语料
-- **THEN** 上述每一词汇至少各一条在场（`kind` 三类元素、`api` 状态两值、**十一类**结构诊断各一坏点、边标记四值、节点标记两值）；语料 MUST NOT 再含「文档诊断」条目；`domain` 零命中
+- **THEN** 上述每一词汇至少各一条在场（`kind` 三类元素、`api` 状态两值、**十四类**结构诊断各一坏点、边标记四值、节点标记两值）；语料 MUST NOT 再含「文档诊断」条目；`domain` 零命中
 
 #### Scenario: 三面（诊断 / 工具 / IPC）词汇集相等
 
@@ -381,12 +416,12 @@ api 状态       declared / none
 #### Scenario: 知识文本只承载 kind 与 api 语义
 
 - **WHEN** 取架构会话知识文本（`source = "archi"` 的 `preamble` 内容）并检查其中的封闭词汇
-- **THEN** 含 `kind` **三值**语义（bullet 逐值）与 `api` 两态语义（`declared` / `none`）；结构诊断全量词表**不得出现**（`syntaxError` / `missingField` / `invalidValue` / `unknownField` / `duplicateElement` / `cycle` / `unknownReference` / `orphanHierarchy` / `dependsOnAncestor` / `entryOutsidePath` / `duplicatePath` 零命中）；`domain` / `INDEX.toml` 零命中
+- **THEN** 含 `kind` **三值**语义（bullet 逐值）与 `api` 两态语义（`declared` / `none`）；结构诊断全量词表**不得出现**（十四个结构诊断线词 `syntaxError` / `missingField` / `invalidValue` / `unknownField` / `duplicateElement` / `multipleElementsInFile` / `cycle` / `dependsOnAncestor` / `unknownReference` / `orphanHierarchy` / `outsidePath` / `duplicatePath` / `misfiledElement` / `relationNotOwned` 零命中）；`domain` / `INDEX.toml` 零命中
 
 #### Scenario: ALL 与线格式词逐值对拍
 
 - **WHEN** 遍历 `ElementKind::ALL` / `ApiStatus::ALL` / `DiagnosticKind::ALL`
-- **THEN** 每一项的 `as_str` 产出唯一且与语料词一致；`ElementKind::ALL` 恰 3、`DiagnosticKind::ALL` 恰 11；新增变体未补入对应 `ALL`（长度断言）时测试红
+- **THEN** 每一项的 `as_str` 产出唯一且与语料词一致；`ElementKind::ALL` 恰 3、`DiagnosticKind::ALL` 恰 14；新增变体未补入对应 `ALL`（长度断言）时测试红
 
 #### Scenario: api 状态词汇三面在场
 
@@ -402,26 +437,26 @@ api 状态       declared / none
 
 `archi` SHALL 提供**模型写回原语族**：纯函数层 `apply_*`（源文本进、改写后的完整源文本出），计划层 `plan_*`（读盘定位 + 纯函数 + 待落盘产物 + 反馈面）。`gate` 改档命令已随字段退役，写回统一经 `ElementSpec` 字段三态：
 
-- **八函数两面**：`apply_element_spec` / `apply_element_delete` / `apply_relation_upsert` / `apply_relation_delete` 为纯函数（零文件系统触碰）；`plan_element_upsert` / `plan_element_delete` / `plan_relation_upsert` / `plan_relation_delete` 为计划函数（`parse_dir` 结构诊断前置 → 存在性前置 → 读源 → `apply_*` → 填 `hash` → 装反馈面），**零写盘**。写盘单点仍是 `write_atomic`（同目录临时文件 + rename）：壳层命令面与 agent 写工具 SHALL 共用同一实现，MUST NOT 各自复制一份。**删除侧只有一个纯函数形态**：`apply_element_delete(source, &DeleteSet)`（`DeleteSet` = 待删元素 FQN 集 + 待删关系对集），单元素删除是「集合恰一个元素」的退化形态——MUST NOT 保留第二个「只删一个元素」的删除实现。四个 `apply_*` 的产出 SHALL 为「交付文本 + `Reorder`」对（`Reorder` 由规范化产出，见「写入序不变量（本变更新增）」条）——MUST NOT 让消费面自行比对前后文本重算搬迁块。
-- **产出形状**：`plan_*` SHALL 返回 `WriteOutcome`——`write: ModelWrite { file, content, hash }`（P3 三元组逐字不变）+ `warnings: Vec<EditWarning>` + `changed: Vec<String>` + `created: bool` + `relations: RelationTally { created, updated, deleted, unchanged }` + `counts: { elements, relations }`（本文件重解析）+ `model: { elements, relations }`（全模型）+ **`reordered: Reorder { moved, blocks }`（本变更新增）**。`changed` SHALL 为**参数面字段名的子集**（实际变化者；空 = 字段零变化——**幂等的可断言形态 = `changed` 为空 ∧ `reordered.moved = 0` ⇔ 产出与源逐字节相等**；`moved > 0` 时产出必与源不同而 `changed` 仍可为空，见「写入序不变量」条）；`relations` 四计数之和 SHALL 恒等于本次 `relations` 入参长度（未给则四项皆 0）；`counts` SHALL 等于写后该文件的重解析计数（表头回填的同一来源）；`model` SHALL 等于前值 ± 本次增量（元素 ±1 或 −子树规模、关系 ±added/−deleted），可对拍写后 `drift` 报告的 `model.elements` / `model.relations`。**`reordered` 恒在场**（`moved = 0` 时也写 `{"moved":0,"blocks":[]}`，MUST NOT 因零值省略该字段，与「投影不补默认值 / 显式字段不省略」同款）：`moved` SHALL 为本次搬迁的**块数真值**（`usize`，永不截断）；`blocks` SHALL 为各搬迁块的**首元素 FQN**（元素面）/ **`from` FQN**（关系面），按文件序、**至多 8 项**（超出即截断——`moved` 仍为真值，MUST NOT 附加「…等 N 项」一类省略文本）。
+- **七函数两面**：`apply_element_spec` / `apply_relation_upsert` / `apply_relation_delete` 为纯函数（零文件系统触碰）；`plan_element_upsert` / `plan_element_delete` / `plan_relation_upsert` / `plan_relation_delete` 为计划函数（`parse_dir` 结构诊断前置 → 存在性前置 → 读源 → `apply_*`（删除除外）→ 填 `hash` → 装反馈面），**零写盘**。写盘单点仍是 `write_atomic`（同目录临时文件 + rename）与**真删文件**（`fs::remove_file`）两形态：壳层命令面与 agent 写工具 SHALL 共用同一实现，MUST NOT 各自复制一份。**删除侧无纯函数**：真删文件后删除不再改写文本 ⇒ `apply_element_delete` / `DeleteSet` 整族退役、MUST NOT 保留第二形态；`plan_element_delete` 变薄 = 存在性 → 阻塞（子元素 / 入边）→ `read_source` → `check_expect` → 装 `WriteOutcome { removed: true, write: None, … }`（无渲染、无自证链）。三个 `apply_*` 的产出 SHALL 为**交付文本**（`Reorder` 随规范化报告退役）。
+- **产出形状**：`plan_*` SHALL 返回 `WriteOutcome`——`file: PathBuf`（目标文件，写与删共用）+ `removed: bool`（本次是否真删文件）+ `write: Option<ModelWrite>`（`ModelWrite { file, content, hash }` 三元组逐字不变；写回时 `Some`，删除时 `None`——没有待写文本 / 没有写后哈希）+ `warnings: Vec<EditWarning>` + `changed: Vec<String>` + `created: bool` + `relations: RelationTally { created, updated, deleted, unchanged }` + `counts: { elements, relations }`（本文件重解析）+ `model: { elements, relations }`（全模型）。`changed` SHALL 为**参数面字段名的子集**（实际变化者；空 = 字段零变化——**幂等的可断言形态 = `changed` 为空 ⇔ 产出与源逐字节相等**）；`relations` 四计数之和 SHALL 恒等于本次 `relations` 入参长度（未给则四项皆 0）；`counts` SHALL 等于写后该文件的重解析计数；`model` SHALL 等于前值 ± 本次增量（元素 ±1、关系 ±added/−deleted；删除时关系 −该文件 `[[relation]]` 条数），可对拍写后 `drift` 报告的 `model.elements` / `model.relations`。**`reordered` 已退役**：`Reorder` 结构、`moved` / `blocks` 及「至多 8 项」cap 条款一并删除，写面回执 MUST NOT 再出现搬迁报告字段。
 - **渲染纪律（基线三条逐字保留）**：渲染 SHALL 经 `toml_edit`（解析 → 改 AST → 渲染），MUST NOT 字符串正则替换；改写后**每个元素块 / 关系条目块内部的字节**（键序 / decor / 注释 / 空行）SHALL 原样保留，**块在文件内的相对位置**则由「写入序不变量」决定（那是渲染前对 AST 的位置重编号与成员重排的结果，不是重写块内容）；**既有键序 MUST NOT 重排**——新键追加到元素表尾，新建元素的表按 `kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 规范序整体写出（MUST NOT 为「重排既有元素的键」引入第二份字段序常量）。
-- **写入序不变量（本变更新增）**：每次写回的交付文本 SHALL 满足三条不变量——**E1 父先于子**（元素的表在其祖先之后）、**E2 子树连续**（一个元素的全部后代占据紧邻它的连续区间）、**R1 同一 `from` 组连续**（同一 `from` 的关系条目聚成一段）。**规范序**为：元素面 = **DFS + 同层保持首次出现序**（顶级元素按文件出现序；某元素的子元素 = 文件中所有 `<父FQN>.` 直接子，按首次出现序递归展开）；关系面 = **组连续 + 组间保持该 `from` 在文件内首次出现的位置 + 组内序原样**（新边落组尾）；元素区恒在关系区之前（混插形态被理顺）。规范化 MUST 取**最小移动**形式：只搬迁「不在其父子树连续区间内」的元素段与「组分裂」的关系段，同层相对序、组内相对序与块的内部字节逐字保留——**对已满足三条不变量的文件，规范化是 no-op（产出与源逐字节相等）**。实现口径两条：① 元素面的顺序靠**重编号 `position`**（元素区连续分配、关系区在其后连续分配），MUST NOT 靠重排条目；关系面 MUST 真移动 `ArrayOfTables` 成员**并同批重编号**（Vec 序与 `position` 序 MUST 同源，只改一处会让渲染序与读回序打架）；② 规范化发生在 `apply_*` 内、渲染之前，产出的 `Reorder` 随写回结果回传。**射程两条**：**单文件**（元素 MUST NOT 跨模型文件搬迁——一次 plan = 一个 `ModelWrite`）；**表形态**（只对 `[element."<FQN>"]` 形态的元素表动手，内联表形态的条目原样保留、不参与重排）。**零暴露面**：序违例 MUST NOT 变成诊断或 warning（`DiagnosticKind` 十一值 / `ArchiDriftKind` 九值 / `ArchiApiFindingKind` 值集与 `EditErrorKind` 的 23 值面逐字不变，规范化**无 `Err` 臂**），MUST NOT 进入 `finish` 的运行时自证链——序由测试守，一个美观缺陷 MUST NOT 升级为写入失败；MUST NOT 提供任何手动触发入口（无 `archi_sort` 一类工具，含只读预览形态）。
+- **写入序不变量（本变更改写为 section 序）**：每次写回的交付文本 SHALL 满足**section 序**——**元素区恒在关系区之前**（`[element."<FQN>"]` 一行 + 其后的若干 `[[relation]]`；手改把 `[[relation]]` 写在元素表之前会被归位）。原三条不变量（E1 父先于子 / E2 子树连续 / R1 同一 `from` 组连续）在「1 元素 + 1 个 `from` 组」的文件上恒成立，**规范化 MUST NOT 再产搬迁报告**（`Reorder` / 最小移动 LCS / 块归组退役）；多元素残留文件（手改）仍按既有元素面 DFS + 同层首次出现序归一，但**零暴露面**：序违例 MUST NOT 变成诊断或 warning（`DiagnosticKind` 十四值 / `ArchiDriftKind` 九值 / `ArchiApiFindingKind` 值集与 `EditErrorKind` 的 20 值面逐字不变，规范化**无 `Err` 臂**），MUST NOT 进入 `finish` 的运行时自证链，MUST NOT 提供任何手动触发入口（无 `archi_sort` 一类工具）。
 - **三态语义**：可清空位（`entry` / `doc` / `summary` / `path` / `metadata` / 关系 `desc` / 关系 `apis` / 关系 `types`）SHALL 以 `Option<Option<T>>`（或「`Some` 空集合」的同构形态）表达三种意图——`None` = 不动、`Some(None)` = 删键（`path` / `metadata` / `apis` / `types` 以 `Some(空集合)` 表达同一意图）、`Some(Some(v))` = 设值。封闭枚举位（`kind` / `api`）无清空臂：`Some(ApiStatus::Declared)` 是**显式化缺省**，不是清空。MUST NOT 用 `Option<T>` 混过三态，使「不动」与「清空」不可辨。
-- **内联出边（本变更新增）**：`ElementSpec.relations: Vec<RelationSpec>`（`{ to, desc, apis, types, action }`）SHALL 在一次元素写回里批量处理出边，四条约束逐条成立——① **同一 `to` 在一批里只出现一次**（重复即 `Err`，否则「先 upsert 后 delete」取决于数组序，语义不可判定；错误定位用 **1 基下标**且与 `action` / `to` 同时出现）；② `action = delete` 项 MUST NOT 带 `desc` / `apis` / `types`（带了即 `Err`——删除动作与字段赋值互斥，静默忽略会让调用方以为赋值生效）；③ **内联边只作用于目标文件**：某条内联边已声明在**别的**模型文件 ⇒ `Err` 点名该文件（一次 plan 只写一个文件，MUST NOT 静默只改同文件那份）；④ **未列出的既有边保持不动**（全量替换会一次漏列即静默删依赖）。内联 `delete` 与独立 `apply_relation_delete` SHALL 共用同一判据与同一文案族（MUST NOT 为内联路径另写「不存在就静默跳过」的宽松版）。
-- **自证对象 = 交付文本**：产出顺序 SHALL 固定为「改 AST → 规范化 → 渲染 → 表头计数回填 → 重解析自证零诊断 → 回读逐字段一致」；重解析出任何诊断、或回读值与规格不一致即 `Err` 且零文本产出——MUST NOT 把坏文本交给调用方落盘，MUST NOT 先验后改（被验的文本必须逐字等于交付的 `content`）。规范化的成败**不进**该链：它没有 `Err` 臂，MUST NOT 在自证里断言序。
-- **表头计数回填**：目标文件**首部注释块**内的第一处 `（<数字> 元素 / <数字> 关系）`，括号内两个数字 SHALL 按该文件的重解析结果回填；括号外（人工标题与散文）逐字保留；源中无该括号 MUST NOT 新增，首部注释块之外的同形文本 MUST NOT 改动。计数的唯一权威是重解析结果——MUST NOT 另行统计源码行数或表头条目数。规范化 MUST 复用这一函数（重排不改计数，MUST NOT 另写一份）。
-- **乐观锁 `expect`**：`plan_*` SHALL 接受可选的 `expect`（目标文件**当前**内容哈希，`sha256:…` 形态）并在读源之后、渲染之前校验：不匹配即 `Err` 且零文本产出（目标文件缺席而给了 `expect` 同判不匹配；`None` = 不校验，不存在「期望文件缺席」这一臂）。`ModelWrite.hash` SHALL 为**写后**内容哈希，与 `drift::file_hash` 同口径（`ModelWrite.hash` 逐字等于把 `content` 落盘后的 `file_hash(file)`），使调用方能把它直接作为下一次 `expect`。三条写面（画布改档 + 两个 agent 写工具）共用同一校验点，MUST NOT 出现绕过 `expect` 的写面分支；规范化落在 `expect` 校验之后、`hash` 计算之前，MUST NOT 改动这条链的顺序。
-- **落点（本变更改写）**：既有元素 SHALL 落其声明所在文件（`ElementSpec.file` 给了不同值即 `Err`——迁文件属独立语义）。新建元素的落点按序：① 给了 `file` ⇒ 落该文件（repo 相对、`archi_graph_model_dir` 一级 `*.toml`），且目标文件**不存在**时 MUST 同时给 `create = true`（否则 `Err` 并提示——防拼错名字造出幽灵文件）；② 省略 `file` ⇒ 落**父元素**声明所在文件（祖先须显式声明是既有前置，故「最近已声明祖先」即父元素）；③ 单段 FQN（无父）且省略 `file` ⇒ `Err` 点名需给 `file`（新分层的落点必是人的判断）。MUST NOT 引入「按 `kind` / 首段 FQN 推落点」的约定（文件名里的语义序号工具无法推导，且本仓同文件跨分层元素的反例无法用规则表达）。新建时 `kind` 必填；父元素缺席（会造出 `orphanHierarchy`）、目标 FQN 已在案、落点逃出模型声明目录 ⇒ 一律 `Err`；**模型声明目录缺席**时：`create = true` ⇒ 落点放行（目录与文件的建出归写盘消费面，见 `desktop-archi-agent`「冷启动建模型（无模型目录的首元素写面）」）、`create = false`（缺省）⇒ 仍 `Err`（判据句含「不存在」并指路 `create = true`）——写面不为无 `create` 的路径代建目录。删除与关系两侧另有「元素必须存在」前置：缺席即 `Err` 并附现有 FQN 清单或模型元素总数。**新建元素的 FQN 形态**另有一道写面卫生前置：MUST NOT 含空白 / `"` / `[` / `]` / `#` / 换行（写面要把该串渲染成键，含这些字符会产出一个转义后不可读的键）——该前置只作用于**新建**，既有元素的 FQN 形态仍只由 parser 判，写面 MUST NOT 借此对既有值重做形态校验。
-- **删除与级联（本变更改写）**：`plan_element_delete(root, fqn, cascade, expect)`——`cascade = false`（缺省）时「该元素仍有已声明子元素」或「仍被任一关系引用（出边或入边）」即 `Err` 并点名阻塞者（P3 行为逐字保留）；`cascade = true` 时 SHALL 先算**闭包**（子树 ∪ 出入边），再按文件分组：闭包全在目标文件 ⇒ 删净（子树按 FQN 前缀、关系按 `(from, to)` 对）；闭包**跨文件** ⇒ `Err` 点名跨向文件与阻塞项且零文本产出。**`cascade` 的承诺面就是「同一模型文件内」**——MUST NOT 被表述为跨模型文件的级联（一次 plan = 一个 `ModelWrite`、一次原子写；多文件事务无解，拒绝并点名优于半成功）。
-- **关系落点**：新关系 SHALL 落 `from` 元素声明所在文件；`from` / `to` 端点元素缺席即 `Err` 并点名缺失端；既有 `(from, to)` 走更新（改 `desc` / `apis` / `types`）而非重复追加；模型面同一 `(from, to)` 多处声明即 fail-closed（既有裁定逐字保留）。新建关系条目 SHALL 按 `from` / `to` / `desc` / `apis` / `types` 的键序渲染（缺省字段不写行；空集合 = 删键，MUST NOT 写成 `= []`），并在写入后落入其 `from` 组的组尾（不是条目数组尾部）——这是 R1 的直接后果，MUST NOT 被实现成「先追加后人工排序」。
+- **内联出边**：`ElementSpec.relations: Vec<RelationSpec>`（`{ to, desc, apis, types, action }`）SHALL 在一次元素写回里批量处理出边，四条约束逐条成立——① **同一 `to` 在一批里只出现一次**（重复即 `Err`，错误定位用 **1 基下标**且与 `action` / `to` 同时出现）；② `action = delete` 项 MUST NOT 带 `desc` / `apis` / `types`（带了即 `Err`）；③ **内联边只作用于目标文件**——即 `from` 元素的派生文件（`element_path(from)`）；`RelationOwnedElsewhere` 变体退役（内联边只可能落在 `from` 自己的文件，错位由装载期 `relationNotOwned` 诊断挡下，写面不再有该 `Err` 臂）；④ **未列出的既有边保持不动**。内联 `delete` 与独立 `apply_relation_delete` SHALL 共用同一判据与同一文案族（MUST NOT 为内联路径另写「不存在就静默跳过」的宽松版）。
+- **自证对象 = 交付文本**：产出顺序 SHALL 固定为「改 AST → 规范化 → 渲染 → 重解析自证零诊断 → 回读逐字段一致」；重解析出任何诊断、或回读值与规格不一致即 `Err` 且零文本产出——MUST NOT 把坏文本交给调用方落盘，MUST NOT 先验后改（被验的文本必须逐字等于交付的 `content`）。规范化的成败**不进**该链：它没有 `Err` 臂，MUST NOT 在自证里断言序。
+- **表头（本变更改写）**：新建文件首行 SHALL 为 `# <FQN>` 一行（无括号、无计数）；`backfill_header_counts` / `header_block_end` / `digit_end` 退役——写回 MUST NOT 回填或删除首部注释块内的任何 `（N 元素 / M 关系）` 文本（存量括号为惰性注释，不改不删）。`WriteOutcome.counts` 仍为写后该文件的重解析计数（不再与任何表头数字同源）。
+- **乐观锁 `expect`**：`plan_*` SHALL 接受可选的 `expect`（目标文件**当前**内容哈希，`sha256:…` 形态）并在读源之后、渲染之前校验：不匹配即 `Err` 且零文本产出（目标文件缺席而给了 `expect` 同判不匹配；`None` = 不校验）。`ModelWrite.hash` SHALL 为**写后**内容哈希，与 `drift::file_hash` 同口径，使调用方能把它直接作为下一次 `expect`。三条写面（画布改档 + 两个 agent 写工具）共用同一校验点；删除臂同样在读源之后校验 `expect`。规范化落在 `expect` 校验之后、`hash` 计算之前，MUST NOT 改动这条链的顺序。
+- **落点（本变更改写：自动寻址）**：落点 SHALL 由 FQN 派生——`api::paths::element_path(root, fqn)`（`<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`，与 `contract_path` 同款单点）。**既有元素** SHALL 落其 `element.file`（声明处是真相）；**新建元素** SHALL 落 `element_path(fqn)`（父目录由写盘消费面 `create_dir_all` 建出——冷启动无需开关）。`ElementSpec.file` / `create` 参数、`is_single_model_file_name` 判据与其四分支 `check_target` 一并退役，MUST NOT 保留「按 `file` 改落点」的第二形态；新建时 `kind` 必填；父元素缺席（`ParentMissing`——祖先须显式声明是既有前置）、目标 FQN 已在案 ⇒ 一律 `Err`。**新建元素的 FQN 形态**卫生前置：MUST NOT 含空白 / `"` / `[` / `]` / `#` / 换行，且 SHALL 过 `api::paths::is_fqn`（拦 `/`、`\`、空段——FQN 直接当路径拼，含这些字符会逃出 models 目录）。删除与关系两侧另有「元素必须存在」前置：缺席即 `Err` 并附现有 FQN 清单或模型元素总数。
+- **删除（本变更改写）**：`plan_element_delete(root, fqn, expect)`——**`cascade` 参数退役**（`CascadeCrossFile` 变体删，MUST NOT 保留级联语义）。阻塞判据 = 「该元素仍有已声明子元素」（`DeleteHasChildren`）或「仍被**入边**引用」（`DeleteHasRelations`，判据句改「被入边引用」——出边住 `from` 自己的文件、随文件同生共死，不再构成阻塞）。放行 ⇒ `WriteOutcome { removed: true, write: None, file: element_path(fqn), … }`；`commit` 对 `removed` 走 `evaluate_target` 照旧 → `fs::remove_file`（**不删空目录**——空目录清理归用户）。**过渡兼容**：写后重解析 `elements.len() == 0` 才走 remove 分支；被删元素与别的元素同文件（手改多元素残留）时回落为「重写文件删块」。
+- **关系落点**：新关系 SHALL 落 `element_path(from)`（= `from` 元素声明所在文件）；`from` / `to` 端点元素缺席即 `Err` 并点名缺失端；既有 `(from, to)` 走更新（改 `desc` / `apis` / `types`）而非重复追加；模型面同一 `(from, to)` 多处声明即 fail-closed（既有裁定逐字保留）。新建关系条目 SHALL 按 `from` / `to` / `desc` / `apis` / `types` 的键序渲染（缺省字段不写行；空集合 = 删键，MUST NOT 写成 `= []`），落在该文件关系区尾。
 - **值域与形态判据归既有单点**：`kind` / `api` 的非法值由封闭枚举 + IPC 反序列化拒绝（列全合法值的文案归 serde），写面 MUST NOT 重写一份值域表；`path` / `apis` / `types` / `entry` / `doc` 的形态仍由 parser 判（写面 MUST NOT 重写第二份形态判据，含跨清单同名），越界值经自证链以结构化诊断落地并令写回失败。
-- **错误面**：所有失败 SHALL 为封闭枚举 `EditErrorKind`（附 `ALL`，本变更由 19 值扩为 **23** 值：新增「内联 `delete` 项带字段」「同批重复 `to`」「级联闭包跨文件」「内联边声明在他处」四条）+ 事实段组成的 `EditError`，`message()` 形态恒为「判据句：当前事实 + 下一步」；壳层与工具面经 `EditError::message()` 映射进既有 `Result<T, String>` 错误面。MUST NOT 出现裸 `String` 错误的第二路径；`ALL` 与 `criterion()` 的 `match` 分支集合 SHALL 逐值相等（新增变体未同批补 `ALL` 即测试红）。**本 change 零新增变体**：23 值面不变；`RelationDeleteHasFields` 的判据句由「desc / apis」扩为「desc / apis / types」，其余判据句逐字不变。
+- **错误面**：所有失败 SHALL 为封闭枚举 `EditErrorKind`（附 `ALL`，本变更由 23 缩为 **20** 值：删「级联闭包跨文件」「内联边声明在他处」「落点非法」三条）+ 事实段组成的 `EditError`，`message()` 形态恒为「判据句：当前事实 + 下一步」；壳层与工具面经 `EditError::message()` 映射进既有 `Result<T, String>` 错误面。MUST NOT 出现裸 `String` 错误的第二路径；`ALL` 与 `criterion()` 的 `match` 分支集合 SHALL 逐值相等（新增变体未同批补 `ALL` 即测试红）。
 - 该族 MUST NOT 触碰文件系统的**写**动作（读盘归 `plan_*`，写盘归消费面）；`archi` 内 MUST NOT 出现写盘调用。判定域既有边界不变：零 spawn、零 Tauri、零 store、零 `workflow` 依赖。
 
 #### Scenario: 写回保留注释与其余内容
 
 - **WHEN** 对含注释、空行与多个元素的源文本把 `Backend.Core.Billing` 的 `summary` 由旧值改为新值
-- **THEN** 返回文本中该元素 `summary = "<新值>"`，其余元素、注释、空行与键序逐字保留（例外仅两处：首部注释块的 `（N 元素 / M 关系）` 计数括号按重解析结果回填；块的相对位置按「写入序不变量」归一）；再解析该文本得到新值且零诊断
+- **THEN** 返回文本中该元素 `summary = "<新值>"`，其余元素、注释、空行与键序逐字保留（例外仅一处：块的相对位置按「section 序」归一）；再解析该文本得到新值且零诊断
 
 #### Scenario: 元素缺席分两路
 
@@ -436,82 +471,67 @@ api 状态       declared / none
 #### Scenario: 三态逐位可辨
 
 - **WHEN** 对同一元素分三次调用 `plan_element_upsert`，依次传 `summary = None`、`summary = Some(None)`、`summary = Some(Some("一句话"))`
-- **THEN** 第一次该键字节不变；第二次该键从源中消失；第三次写入新值；`path` / `metadata` 以 `Some(空集合)` 表达清空（回读为空数组 / 空表、键不在源）；`api = Some(ApiStatus::Declared)` 写显式 `api = "declared"` 行而非删键
+- **THEN** 第一次该键字节不变；第二次该键从源中消失；第三次写入新值；`path` / `metadata` 以 `Some(空集合)` 表达清空（回读为空数组 / 空表、键不在源）
 
-#### Scenario: 新建元素按父元素落点与规范字段序
+#### Scenario: 新建元素自动寻址
 
-- **WHEN** 对一个缺席 FQN（父元素已在案）省略 `file` 调 `plan_element_upsert`；另给 `file`（模型声明目录一级、文件已存在）与 `file`（文件不存在 + `create = true`）各调一次；再对一个单段 FQN 省略 `file` 调一次
-- **THEN** 前者落父元素所在文件、新增一张 `[element."<FQN>"]` 表、字段按 `kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 规范序写出（该表按 E1 / E2 落在其父的子树区间内——父的子树区间已是文件尾时 `reordered.moved = 0`，其后再有兄弟元素时 `moved ≥ 1`）；第二个改既有文件；第三个在 `file` 不存在且无 `create` 时 `Err` 并提示 `create = true`，给了 `create` 则新建文件且表头为 `# <名>（1 元素 / 0 关系）`；第四个 `Err` 点名需给 `file`。缺 `kind`、父元素缺席、FQN 已在案、落点逃出模型声明目录、模型声明目录缺席且 `create = false`、FQN 含空白 / 引号 / 方括号 / `#` / 换行——各返回 `Err` 并点名成因
+- **WHEN** 对一个缺席 FQN（父元素已在案）调 `plan_element_upsert`；再对一个单段 FQN 调一次；再以含 `/` 或空段的 FQN 调一次
+- **THEN** 前者落 `element_path(fqn)`（`models/<段链去叶段>/<叶段>.toml`）、新增一张 `[element."<FQN>"]` 表（表头 `# <FQN>` 一行）、字段按 `kind` / `api` / `entry` / `path` / `doc` / `summary` / `metadata` 规范序写出；第二个 `Err` `ParentMissing`（祖先须显式声明，MUST NOT 自动补声明祖先）；第三个 `Err` `FqnInvalid`（`is_fqn` 形态闸）。缺 `kind`、FQN 已在案、FQN 含空白 / 引号 / 方括号 / `#` / 换行——各返回 `Err` 并点名成因
 
 #### Scenario: 内联出边四条约束
 
-- **WHEN** 一次 `plan_element_upsert` 传入 `relations = [{to: A, apis: Some(["open"]), types: Some(["Handle"])}, {to: B, desc: Some(None)}, {to: C, action: delete}]`；另构造同批重复 `to`、`delete` 项带 `desc` / `apis` / `types`、内联边已声明在另一文件的三种违例
-- **THEN** 前者建 A（两张清单各就位）、清 B 的 `desc`、删 C，未列出的既有边零改动，`relations` 四计数之和 = 3；三种违例分别 `Err`（重复项以 1 基下标 + `action` + `to` 定位；带字段项点名「desc / apis / types」互斥；跨文件项点名该文件），全部零文本产出
+- **WHEN** 一次 `plan_element_upsert` 传入 `relations = [{to: A, apis: Some(["open"]), types: Some(["Handle"])}, {to: B, desc: Some(None)}, {to: C, action: delete}]`；另构造同批重复 `to`、`delete` 项带 `desc` / `apis` / `types` 两种违例
+- **THEN** 前者建 A（两张清单各就位）、清 B 的 `desc`、删 C，未列出的既有边零改动，`relations` 四计数之和 = 3；两种违例分别 `Err`（重复项以 1 基下标 + `action` + `to` 定位；带字段项点名「desc / apis / types」互斥），全部零文本产出
 
-#### Scenario: 级联闭包只走同一文件
+#### Scenario: 删除真删文件且阻塞只看子元素与入边
 
-- **WHEN** 对「子树与出入边全在同一文件」与「某个子元素或某条边在另一文件」两种情形分别调 `cascade = true` 的删除
-- **THEN** 前者删净闭包（子树 + 出入边 + 表头计数随动），其余内容逐字保留；后者 `Err` 点名跨向文件与阻塞项且零文本产出；`cascade = false` 的两种拒绝臂（有子 / 被引用）逐字保留
+- **WHEN** 分别对「有子元素」「有入边（别文件 `B.toml` 里有 `B → A`）」「无子且无入边、只有出边」三种元素调 `plan_element_delete`
+- **THEN** 前两者 `Err`（`DeleteHasChildren` / `DeleteHasRelations`，后者判据句为「被入边引用」）；后者 `Ok`：`WriteOutcome.removed = true`、`write = None`、目标 toml 被删、出边随文件消失，其余文件逐字不变，空目录保留
 
 #### Scenario: 反馈面四组可对拍
 
-- **WHEN** 对同一元素以完全相同的参数连调两次 upsert（第二次之前文件已收敛到规范序），并在第一次之后取 `counts` / `model` / `changed` / `relations` / `reordered`
-- **THEN** 第一次 `created = true`、`changed` 覆盖给予的字段、`counts` 与该文件重解析计数及表头括号数字三者相等、`model` 与写后 `drift` 报告的 `model.elements` / `model.relations` 相等；第二次 `created = false`、`changed = []`、`reordered = { moved: 0, blocks: [] }`、`content` 与源逐字节相等
+- **WHEN** 对同一元素以完全相同的参数连调两次 upsert（第二次之前文件已收敛到 section 序），并在第一次之后取 `counts` / `model` / `changed` / `relations`
+- **THEN** 第一次 `created = true`、`changed` 覆盖给予的字段、`counts` 与该文件重解析计数相等、`model` 与写后 `drift` 报告的 `model.elements` / `model.relations` 相等；第二次 `created = false`、`changed = []`、`content` 与源逐字节相等；响应与回执内零 `reordered` 字段
 
 #### Scenario: 乐观锁不匹配零文本产出
 
 - **WHEN** 以过期的 `expect`（目标文件在取哈希之后已被改动）调用任一 `plan_*`，随后以 `file_hash` 取到的当前值重试
 - **THEN** 前者 `Err`（判据句点名期望与实际的摘要），零文本产出；后者 `Ok`，且 `ModelWrite.hash` 与 `content` 落盘后 `file_hash(file)` 的返回值逐字相等
 
-#### Scenario: 表头计数由重解析回填
+#### Scenario: 表头为 FQN 一行且不回填计数
 
-- **WHEN** 在表头写 `（9 元素 / 10 关系）` 而文件内实为 8 元素 10 关系的临时模型上做一次元素删除；另对计数准确的本仓模型做一次「把 `summary` 改成其当前值」的写回
-- **THEN** 前者产出文本的表头变为 `（8 元素 / 10 关系）`、括号外整行逐字不变；后者产出与源**逐字节相等**（计数准确 ⇒ 回填为零差异，且文件已合规 ⇒ 规范化为 no-op）；源无该括号时不新增，首部注释块之外的同形文本零改动
+- **WHEN** 新建一个元素文件；另对一份带存量 `（9 元素 / 10 关系）` 首部注释的旧文件做一次「把 `summary` 改成其当前值」的写回
+- **THEN** 前者首行为 `# <FQN>`（无括号、无计数）；后者产出与源逐字节相等（存量括号注释原样保留、MUST NOT 被回填或删除）
 
 #### Scenario: 删除 fail-closed
 
-- **WHEN** 分别对「仍有已声明子元素」「仍被关系引用（出边或入边）」「无从属叶元素」三种元素调 `plan_element_delete(cascade = false)`
-- **THEN** 前两者 `Err`：事实段点名阻塞的子元素 FQN / 关系对；后者成功删净该元素表，其余元素与注释逐字保留、该文件表头计数随动下降
+- **WHEN** 分别对「仍有已声明子元素」「仍被入边引用」「无子无入边」三种元素调 `plan_element_delete`
+- **THEN** 前两者 `Err`：事实段点名阻塞的子元素 FQN / 入边关系对；后者 `Ok`：该元素 toml 被真删（`removed = true`）、`counts = { elements: 0, relations: 0 }`
 
 #### Scenario: 关系 upsert 三态与落点
 
 - **WHEN** 对既有 `(from, to)` 调 `plan_relation_upsert` 改 `desc`；对缺席 `(from, to)` 调一次新增（同时给 `apis` 与 `types`）；再以 `apis = Some(&[])` 清空该项、以 `types = Some(&[])` 清空另一项
-- **THEN** 更新情形关系条数不变且 `desc` 为新值；新增情形落在 `from` 元素声明所在文件（回读 `modelFile` 命中）、条目键序为 `from` / `to` / `desc` / `apis` / `types` 且落在该 `from` 组的组尾；清空情形对应键从源中消失（MUST NOT 写成 `apis = []` / `types = []`）；端点元素缺席 ⇒ `Err` 点名缺失端
+- **THEN** 更新情形关系条数不变且 `desc` 为新值；新增情形落在 `element_path(from)`（回读 `modelFile` 命中该派生路径）、条目键序为 `from` / `to` / `desc` / `apis` / `types` 且位于文件关系区尾；清空情形对应键从源中消失（MUST NOT 写成 `apis = []` / `types = []`）；端点元素缺席 ⇒ `Err` 点名缺失端
 
 #### Scenario: 结构错模型拒绝全部写回
 
 - **WHEN** 模型含任一结构诊断（如 `cycle`）时依次调用四个 `plan_*`
 - **THEN** 四次全 `Err`，判据句为「模型存在结构诊断，拒绝写回」、事实段列出诊断种类，零文本产出
 
-#### Scenario: 三条不变量在写回后成立
+#### Scenario: section 序归一且无搬迁报告
 
-- **WHEN** 对含 1 处 E2 断裂（`Desktop.Views.Changes` 的三个子元素被追加到整个 `Views` 组之后）的 `06-frontend` 形态源做一次「`summary` 改成其当前值」的写回；另对六个合规文件各做一次同样的写回
-- **THEN** 前者产出满足 E1 / E2 / R1：三个子元素段移到 `Desktop.Views.Changes` 之后、`Config` … `Welcome` 逐字后移，`reordered = { moved: 3, blocks: ["Desktop.Views.Changes.Flow", "Desktop.Views.Changes.Renderers", "Desktop.Views.Changes.Agent"] }`、`changed = []`；后者六份产出与源**逐字节相等**、`reordered.moved = 0`（规范化对健康文件是 no-op）
-
-#### Scenario: 规范序序敏感且幂等
-
-- **WHEN** 对同一份含多级子元素与多组关系的源连续调两次规范化路径；另把同层两个兄弟元素的表在源中对调后再排一次
-- **THEN** 两次结果逐字节相等（幂等）；对调兄弟后输出保留对调后的同层序（同层序由输入决定、MUST NOT 按字典序重排）；每个块的内部字节（键序 / 注释 / 空行 / decor）与源块逐字相等
-
-#### Scenario: 关系面组连续且两处同源
-
-- **WHEN** 对一份「同一 `from` 分裂成两段」的源做一次关系 upsert（新增的 `to` 追加在条目数组尾部）；随后读回该文件的关系序列
-- **THEN** 产出中该 `from` 的两段并成一段、新条目落该段组尾、组内其余条目相对序不变、组间序按各 `from` 首次出现位置；读回的关系序列与文本中的关系序逐项相等（`ArrayOfTables` 的 Vec 序与 `position` 序同源，未出现「渲染序 ≠ 读回序」）
-
-#### Scenario: 搬迁块有界且真值不截断
-
-- **WHEN** 构造一个搬迁块数 > 8 的源（多个父元素各有后代被追加到文件尾）并做一次写回
-- **THEN** `reordered.moved` 为真实块数（不被截断），`reordered.blocks` 恰 8 项、按文件序取前 8 个、不含任何「…等 N 项」文本；成功响应序列化长度 < `MAX_RESULT_BYTES`（典型 FQN 下 < 3 KB）
+- **WHEN** 对一份把 `[[relation]]` 写在元素表之前的源做一次「`summary` 改成其当前值」的写回；另对合规文件做一次同样写回
+- **THEN** 前者产出中元素区在关系区之前、块内部字节逐字保留、`changed = []`；后者产出与源**逐字节相等**；两者均无任何搬迁报告字段
 
 #### Scenario: 序违例不产诊断也不失败
 
-- **WHEN** 以一份含 E2 违例的源调任一 `apply_*`；随后取该文件的结构诊断与写面 `warnings`
-- **THEN** 调用返回 `Ok`（序违例不是 `Err`——规范化没有失败臂）；结构诊断零新增（`DiagnosticKind` 无序类目）、`warnings` 不因搬迁新增条目；`finish` 的自证链里零序断言（美观缺陷不得升级为写入失败）
+- **WHEN** 以一份 section 序违例的源调任一 `apply_*`；随后取该文件的结构诊断与写面 `warnings`
+- **THEN** 调用返回 `Ok`（序违例不是 `Err`——规范化没有失败臂）；结构诊断零新增、`warnings` 不因归一新增条目；`finish` 的自证链里零序断言
 
-#### Scenario: 模型声明目录缺席按 create 分叉
+#### Scenario: 模型目录缺席时新建落派生路径
 
-- **WHEN** 在模型声明目录不存在的根上，分别以 `create = true` 与省略 `create`（`false`）对单段 FQN + 显式 `file` 调 `plan_element_upsert`
-- **THEN** 前者 `Ok`（`created = true`，`changed` 覆盖给予的字段；plan 层零文件系统写——目录与文件的建出归写盘消费面）；后者 `Err`（`TargetInvalid`，判据句含「不存在」并指路 `create = true`），零文本产出
+- **WHEN** 在模型目录不存在的根上对一个单段 FQN（`kind` 必填）调 `plan_element_upsert`
+- **THEN** `Ok`（`created = true`，落点 = `element_path(fqn)`；plan 层零文件系统写——目录与文件的建出归写盘消费面 `commit` 的 `create_dir_all`）
 
 ### Requirement: 模型结构 diff
 
@@ -691,7 +711,7 @@ diff 的消费面为归档确认面的「架构变更」区块（数据源经命
 #### Scenario: 判据面零变化
 
 - **WHEN** 对同一模型分别取写工具响应的 warnings 与 `archi_drift` 报告
-- **THEN** 报告的 `status` / `passed` / `apiFindings` / `warnings` 不因写面 warnings 变化；`ArchiApiFindingKind::ALL` 为**十二值**、`ArchiDriftKind::ALL` 为十值、`DiagnosticKind::ALL` 为十一值；源码中 `edit/` 目录零 `drift::check` 引用
+- **THEN** 报告的 `status` / `passed` / `apiFindings` / `warnings` 不因写面 warnings 变化；`ArchiApiFindingKind::ALL` 为**十二值**、`ArchiDriftKind::ALL` 为十值、`DiagnosticKind::ALL` 为**十四值**；源码中 `edit/` 目录零 `drift::check` 引用
 
 ### Requirement: `path` 与 `entry` 的范围不变式
 
@@ -1156,3 +1176,53 @@ is_dir_root(s)      非文件型
 | `src-tauri/src/commands/archi/mod.rs` + `bindings/mod_test.rs` | 命令面 | 七命令不变名（`archi_api_generate` → `archi_api_format` 接位）；`archi_api_check` 出参 `{ meta, unformatted, orphaned }`；清单守卫随动（命令名 / DTO 清单，见 `desktop-ipc-type-bindings`） |
 | `crates/core/archi/src/model_test.rs` + `parse/toml_test.rs` | 语料 | `api` 三态 / 旧二值被拒 / 值面四类拒收；`OutsidePath` 三字段 message 点名；`duplicatePath` 三对象；`ELEMENT_FIELD_NAMES` 七项断言不变 |
 | 本能力 `## Purpose` | 口径随面 | Purpose 的 `api` 语义描述按三态改写（`declared` 二值不再存在） |
+
+### 模块增量：每元素 TOML 模型与契约同目录伴生（archi-model-per-element-toml）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/core/archi/src/parse/mod.rs` | 多文件聚合（收面改写） | `parse_dir(root) -> ParseOutcome`：收面改「`archi_models_dir(root)` 下**递归** `*.toml`（按 repo 相对路径字典序）」，跨文件 `duplicateElement`、位置回填、空目录 → 空模型逐字保留；`graph/model` 不再入收面（不双扫） |
+| `crates/core/archi/src/parse/toml.rs` | TOML 实现（诊断补一） | `to_model()` 新增 `multipleElementsInFile`（第 2 个元素表头位置、message 列全部 FQN）；`RawElement` / `RawRelation` 字段面与 `deny_unknown_fields` 逐字不变 |
+| `crates/core/archi/src/graph.rs` | 图单点（诊断八类） | `diagnostics()` 固定输出序八类（`misfiledElement` / `relationNotOwned` 前置 + 原六类）；`misfiledElement` 经 `foundation::layout::archi_models_rel_dir` 派生期望路径；`relationNotOwned` 判 `relation.file != element(from).file`（`from` 缺席跳过） |
+| `crates/core/archi/src/dto.rs` | 线面词汇单点 | `ArchiDiagnosticKind` 11 → **14** 变体（`MultipleElementsInFile` / `MisfiledElement` / `RelationNotOwned` + `as_str` 分支 + `ALL: [Self; 14]`）；doc 措辞改「封闭十四值：parser 免费五 + parse 自实现一 + graph 自实现八」；`model_diff` 的模型目录源换 `archi_models_dir`；其余投影零改 |
+| `crates/core/archi/src/dto.i.rs` | 协议手写真相（同批两处） | `ArchiDiagnosticKind` 新变体与 doc 措辞同批（契约与实现两处一致） |
+| `crates/core/archi/src/edit/mod.rs` | 写回原语族（大改） | `check_target` 缩为自动寻址（新建落 `element_path(fqn)`、既有落 `element.file`）；`ElementSpec` 去 `file` / `create`；`plan_element_delete` 去 `cascade`、阻塞只看子元素 / 入边；删文件分支（`WriteOutcome { file, removed, write: Option<ModelWrite> }`）；`apply_element_delete` / `DeleteSet` / `cascade_set` / `collect_subtree` 删；`new_file_content` 表头 = `# <FQN>`；`backfill_header_counts` / `header_block_end` / `digit_end` 删；`FqnInvalid` 接 `api::paths::is_fqn` |
+| `crates/core/archi/src/edit/layout.rs` | 写入序规范化（瘦身） | 只留 section 序（元素区前、关系区后）；删 `Reorder` / `REORDER_BLOCKS_CAP` / `minimal_moved` / `blocks_of` / `moved_root`；`normalize` 去返回值 |
+| `crates/core/archi/src/edit/messages.rs` | 错误面 | `EditErrorKind` 23 → **20**（删 `CascadeCrossFile` / `RelationOwnedElsewhere` / `TargetInvalid`；`ALL` 与 `criterion()` 同批）；`DeleteHasRelations` 判据句改「被入边引用」 |
+| `crates/core/archi/src/api/paths.rs` | 路径派生单点（新增一函数） | 新增 `element_path(root, fqn) -> Option<PathBuf>`（`<archi_models_dir>/<段链>/<叶段>.toml`，与 `contract_path` 同款、共用 `dir_of` / `leaf_name`）；`contract_path` / `api_path` / `is_fqn` 等既有函数零改 |
+| `crates/core/archi/src/drift/mod.rs` | 漂移判定（覆盖面换面） | `model_files` / `model_hash` 扫 `models/**/*.toml`；`collect_assets` 的 keep 判据加 `.toml`；`assets_hash` / `file_hash` / `file_hash_of` 累加口径逐字不变 |
+| `crates/core/archi/src/lib.rs` | 包根出口 | 删 `apply_element_delete` / `DeleteSet` 两导出；`element_path` 经 `api` 面出口（或随 `api::paths` 既有出口形态）；其余出口零改 |
+| `crates/core/archi/src/lib.i.rs` | 包根协议（契约条目随动） | 诊断 doc「封闭十四值」；`WriteOutcome` 形态（去 `reordered`、+`removed`、`write: Option<ModelWrite>`）；`ElementSpec` 去 `file` / `create`；`DeleteSet` 条目删；`EditErrorKind` 20 值 |
+| `crates/core/foundation/src/layout/mod.rs` | 路径派生（退役一族人） | 删 `archi_graph_dir` / `archi_graph_model_dir` / `archi_graph_rel_dir` / `archi_graph_model_rel_dir` + `GRAPH_DIR_NAME` / `MODEL_DIR_NAME`；`archi_models_dir` / `archi_models_rel_dir` 返回值不变、语义扩容为「模型 + 契约同目录」 |
+| `crates/core/foundation/src/lib.i.rs` | 布局协议（契约条目删） | 4 条 `archi_graph_*` 契约条目删 |
+| `packages/desktop/src/types/generated/bindings.ts` + `bindings.zod.ts` | 生成物（重生成） | `ArchiDiagnosticKind` → 14 值（`bindings:export` 重导，MUST NOT 手改）；`bindings.zod.ts` 同一值域 |
+| `crates/core/archi/tests/` | 语料与 golden | `corpus/**` 每元素一文 + 目录镜像 FQN；`vocabulary_test` 14 值 + 3 条新坏点；golden `DESKTOP_GOLDEN_REWRITE=1` 重生；`perf` 300 文件阈值重测 |
+
+### Function: 写面 / 诊断单点
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `api::paths::element_path` | 新增 | `element_path(root, fqn)`：`is_fqn` 闸 → `dir_segments` → `dir_of(archi_models_dir)` → `leaf_name` + `.toml` |
+| `graph::diagnostics()` | 改 | 八类固定序；新增两条声明位置判据（O(n) 单趟） |
+| `parse_dir` | 改 | 递归收 `models/**/*.toml`、repo 相对路径字典序 |
+| `layout::normalize` | 改 | 只保 section 序、去返回值与 `Reorder` |
+| `plan_element_delete` | 改 | 去 `cascade`；真删文件；阻塞只看子元素 / 入边 |
+
+### API: 线面与协议条目
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `ArchiDiagnosticKind` | 11 → 14 | 新增 `MultipleElementsInFile` / `MisfiledElement` / `RelationNotOwned` |
+| `WriteOutcome` | 改形 | `+ file` / `+ removed` / `write: Option<ModelWrite>` / 去 `reordered` |
+| `ElementSpec` | 改形 | 去 `file` / `create` |
+| `EditErrorKind` | 23 → 20 | 删 `CascadeCrossFile` / `RelationOwnedElsewhere` / `TargetInvalid` |
+| `DeleteSet` | 删 | 契约条目退役 |
+
+### CLI / Component: 零改动面
+
+| 项 | 描述 |
+|---|---|
+| IPC 七命令签名与语义 | 逐字不变（数据形状除 `ArchiDiagnosticKind` 值域外零改） |
+| `api::diff` / `api::check` / `drift::check` 判定本体 | 逐字不变（仅哈希覆盖面随本表） |

@@ -395,7 +395,7 @@ SDK 引擎的系统提示词 SHALL 来自会话级注入位 `SessionInjections.p
 `SessionInjections` SHALL 以**名字清单为唯一单源**（`toolset` 位与 `SessionToolset` 枚举已退役，专用工具不再有第二套注入机制），并以 **`protect` 位**承载会话级写入禁区（第三规则来源；`ask` 位承载 ask 装配档位）：
 
 - **core 契约扩展**：`SessionInjections` 形态 SHALL 为 `{ preamble: Option<String>, tools: Option<Vec<String>>, finish: Option<FinishSpec>, ask: Option<AskMode>, protect: Option<Vec<SessionProtectRule>>, before_done: Option<BeforeDoneSpec> }`——`tools` 为**本轮下发的工具名字清单**（`None` = infra 内建七件：read / grep / glob / ls / write / edit / bash），专用工具（`create_explore_note` / `archi_detail` / `archi_search` / `archi_resolve` / `archi_trace` / `archi_check` / `archi_contract` / `archi_element` / `archi_relation` / `db_tables` / `db_query` / `propose_config`）以**名字进清单**而不经枚举追加；`finish`（`FinishSpec { EvaluatorChecklist, Decision }`，`Copy + Eq` 闭合枚举）为 `#[serde(default)]` 的收口档位词汇，`ask`（`AskMode { Generic, Flow }`，`Copy + Eq` 闭合枚举，见「ask 工具协议与阻塞应答通道」）为 `#[serde(default)]` 的 ask 装配档位——**`None` 是显式禁用**（该会话拿不到对应工具），非「未实现」，装配层 MUST 逐臂显式置位。**`preamble` 位按来源装配，生产者三处**——`source = "archi"` 的架构会话知识、`source = "change"` 在**写权放开**时的同一份架构会话知识（判据 = `model_write_lock(provenance) == None`，与两**模型**写工具下发同集，见 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」）、`source = "config"` 的配置协议知识；位的内容由 loop 与 `AGENT.md` 合并为单条 System 消息（见「SDK 引擎系统提示词（AGENT.md 注入）」）；前端与自由字符串 MUST NOT 直接供给该位。**`protect` 位**为 `#[serde(default)]` 的会话级写入禁区清单（`SessionProtectRule { glob: String, reason: String }`，`reason` 携 `%s` / `%t` 占位符），**`None` = 不追加**（语义与装配单点见 `desktop-write-protection`「会话级写入禁区（相位锁）」）；该位 SHALL NOT 派生 `specta::Type`（引擎侧会话词汇不出线 IPC，与 `FinishSpec` / `AskMode` 同款），为此**不进 TS bindings**。`before_done` 位见「自然收敛前的收口前钩子与收敛事件序」。**词汇封闭原则**：core 只承载**名字**、**档位词汇**与**纯数据规则串**，工具定义（description / parameters）与准入档位（tier）唯一真源在 infra 的挂载清单（定义与档位均由挂载清单给定，见本条「tier 档位归属」）；非法工具名 SHALL 在装配层（compose）显式 `Err`（携非法名），MUST NOT 流进执行面。`PartialEq` / `Eq` 派生链 SHALL 完好（`FinishSpec` / `AskMode` 均为闭合枚举、清单为字符串向量、`SessionProtectRule` 为两字符串纯数据——`ToolMount` 一类含 `serde_json::Value` 的结构 MUST NOT 进 core）。
-- **compose 装配（生产路径激活）**：`begin` SHALL 以 `provenance` 判别注入面，分四臂——① `source == "explore"`：`tools = Some([read, grep, glob, ls, edit, bash, create_explore_note, db_tables, db_query])`（`write` 移除）+ `ask = Some(Generic)`（两名只读 DB 工具见 desktop-agent-db-tools）；② `source == "archi"`：`tools = Some([read, grep, glob, ls, write, edit, bash, archi_detail, archi_search, archi_resolve, archi_trace, archi_check, archi_contract, archi_element, archi_relation])`（七内建全量 + **八个** archi 工具名，与 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」的 archi 来源臂单源一致）+ `preamble = Some(架构会话知识)` + `ask = Some(Generic)`，该臂以 `source` 判定、MUST NOT 进入 `source_ref` 相位解析（`source_ref` 取任意值不改变该臂）；③ `source == "change"` 分两支：**通用会话分支**（`source_ref` 为单段非空 change id）`tools = Some([read, grep, glob, ls, write, edit, bash, archi_detail, archi_search, archi_resolve, archi_trace, archi_check, archi_contract, archi_element, archi_relation, db_tables, db_query])` + `preamble = Some(架构会话知识)` + `ask = Some(Flow)` + `finish = None` + `protect = None`（不挂锁，读写落点由会话 cwd 约束）；**流程相位分支**按 `source_ref` 尾三段解析 `(phase, role)` 并查 `(phase, role)` → archi 工具子集矩阵（矩阵单源见 desktop-archi-agent「archi 工具面注入与 (phase, role) 矩阵」），命中行把矩阵勾选的 archi 工具名并入七工具名字清单，**`db_tables` / `db_query` 两名字在矩阵之后恒 push（不分 `phase` / 不分矩阵命中，与 `ask` 位恒 `Flow` 同构）**，`finish` 位按 `role` 置位（`evaluator` → `Some(EvaluatorChecklist)`、`decision` → `Some(Decision)`、其余 `None`），**`ask` 位恒 `Some(Flow)`（不分 role / 不分矩阵命中）**，未命中行与**解析失败（畸形 / 短段 / 未知 phase）**SHALL 恒零 archi 工具（fail-closed），**`preamble` 位 SHALL 为「`model_write_lock(provenance) == None` ⇒ `Some(架构会话知识)`，否则 `None`」**（单一判据、与写权同源，MUST NOT 另立一份矩阵命中判定；知识拼装失败降级 `None`、不影响工具面）；④ `source == "config"`：`tools = Some([read, grep, glob, ls, bash, propose_config])`（**无 `write` / `edit`、无 db 工具**）+ `preamble = Some(配置协议知识)`（生产者与内容见 `desktop-config-agent`「配置协议知识的静态 preamble」）+ `finish = None` + `ask = Some(Generic)`，该臂以 `source` 判定、MUST NOT 进入 `source_ref` 相位解析。其余来源（debug 等，即上述四臂之外者）SHALL 注入 `tools = None`（内建七件）+ `preamble = None` + `finish = None` + **`ask = Some(Generic)`**——MUST NOT 以 `SessionInjections::default()`（其 `ask` 为 `None`）为兜底装配，否则通用会话静默失去 ask。**四臂的 `protect` 位 SHALL 由装配层单点 `model_write_lock(provenance)` 逐臂置位**（archi 臂与 change 臂的 `(proposal|dev-design|code-analyze, executor)` → `None`；其余一律 `Some(两条)`——模型声明目录 + 契约资产目录，两串模板各自单源；规则 glob 由装配层经 `foundation::layout` 派生，`core` 不解释路径语义——判定矩阵归 `desktop-write-protection`）。四臂的每个工具名 SHALL 在返回前对 infra 挂载清单做成员校验（未知名 `Err`）。
+- **compose 装配（生产路径激活）**：`begin` SHALL 以 `provenance` 判别注入面，分四臂——① `source == "explore"`：`tools = Some([read, grep, glob, ls, edit, bash, create_explore_note, db_tables, db_query])`（`write` 移除）+ `ask = Some(Generic)`（两名只读 DB 工具见 desktop-agent-db-tools）；② `source == "archi"`：`tools = Some([read, grep, glob, ls, write, edit, bash, archi_detail, archi_search, archi_resolve, archi_trace, archi_check, archi_contract, archi_element, archi_relation])`（七内建全量 + **八个** archi 工具名，与 `desktop-archi-agent`「archi 工具面注入与 (phase, role) 矩阵」的 archi 来源臂单源一致）+ `preamble = Some(架构会话知识)` + `ask = Some(Generic)`，该臂以 `source` 判定、MUST NOT 进入 `source_ref` 相位解析（`source_ref` 取任意值不改变该臂）；③ `source == "change"` 分两支：**通用会话分支**（`source_ref` 为单段非空 change id）`tools = Some([read, grep, glob, ls, write, edit, bash, archi_detail, archi_search, archi_resolve, archi_trace, archi_check, archi_contract, archi_element, archi_relation, db_tables, db_query])` + `preamble = Some(架构会话知识)` + `ask = Some(Flow)` + `finish = None` + `protect = None`（不挂锁，读写落点由会话 cwd 约束）；**流程相位分支**按 `source_ref` 尾三段解析 `(phase, role)` 并查 `(phase, role)` → archi 工具子集矩阵（矩阵单源见 desktop-archi-agent「archi 工具面注入与 (phase, role) 矩阵」），命中行把矩阵勾选的 archi 工具名并入七工具名字清单，**`db_tables` / `db_query` 两名字在矩阵之后恒 push（不分 `phase` / 不分矩阵命中，与 `ask` 位恒 `Flow` 同构）**，`finish` 位按 `role` 置位（`evaluator` → `Some(EvaluatorChecklist)`、`decision` → `Some(Decision)`、其余 `None`），**`ask` 位恒 `Some(Flow)`（不分 role / 不分矩阵命中）**，未命中行与**解析失败（畸形 / 短段 / 未知 phase）**SHALL 恒零 archi 工具（fail-closed），**`preamble` 位 SHALL 为「`model_write_lock(provenance) == None` ⇒ `Some(架构会话知识)`，否则 `None`」**（单一判据、与写权同源，MUST NOT 另立一份矩阵命中判定；知识拼装失败降级 `None`、不影响工具面）；④ `source == "config"`：`tools = Some([read, grep, glob, ls, bash, propose_config])`（**无 `write` / `edit`、无 db 工具**）+ `preamble = Some(配置协议知识)`（生产者与内容见 `desktop-config-agent`「配置协议知识的静态 preamble」）+ `finish = None` + `ask = Some(Generic)`，该臂以 `source` 判定、MUST NOT 进入 `source_ref` 相位解析。其余来源（debug 等，即上述四臂之外者）SHALL 注入 `tools = None`（内建七件）+ `preamble = None` + `finish = None` + **`ask = Some(Generic)`**——MUST NOT 以 `SessionInjections::default()`（其 `ask` 为 `None`）为兜底装配，否则通用会话静默失去 ask。**四臂的 `protect` 位 SHALL 由装配层单点 `model_write_lock(provenance)` 逐臂置位**（archi 臂与 change 臂的 `(proposal|dev-design|code-analyze, executor)` → `None`；其余一律 `Some(一条)`——`**/{archi_models_rel_dir}/**`（模型 toml 与契约 md 同目录伴生），文案模板单源；规则 glob 由装配层经 `foundation::layout` 派生，`core` 不解释路径语义——判定矩阵归 `desktop-write-protection`）。四臂的每个工具名 SHALL 在返回前对 infra 挂载清单做成员校验（未知名 `Err`）。
 - **loop 组装与硬禁用**：definitions SHALL 由名字清单查 infra 挂载清单组装（`definitions(injections, prompt)`），并按两个**互不依赖**的位追加动态挂载项——`ask` 位为 `Some(mode)` 时追加 `ask_user_question`（`ToolTier::Protocol`，执行体 `ToolExec::Ask(mode)`），`finish` 位为 `Some(spec)` 时追加 `finish_step`（`ToolTier::Protocol`，执行体 `ToolExec::FinishStep(spec)`）；两条追加分支 MUST NOT 互相引用（无合取判据——`finish = None` 的会话仍有 ask，`ask = None` 的会话仍有 `finish_step`）。`RunStarted.tools` SHALL 报本轮实际下发的工具面。工具执行前 SHALL 增**成员校验**：调用名 ∉ 本轮实际下发的 definitions 即拒绝——`SystemNotice{subtype:"tool_unavailable"}` + is_error=true 的 ToolResult 回灌（与 `permission_denied` 同构，run 不中断）。「从清单移除」自此等于硬禁用，幻觉调用 MUST NOT 直通执行。
 - **三段逐字沿用（档位段按新成员换面）**：`create_explore_note(name, content)` 契约、执行体装配缝逐字沿用；档位归属段的**计数不变、成员换面**——五 archi 只读工具仍 `ToolTier::Read`（成员为 `detail` / `search` / `resolve` / `trace` / `check`）、三 archi 写工具仍 `ToolTier::Write`（成员为 `element` / `relation` / `contract`）。
 - **`create_explore_note(name, content)` 契约**：无路径参数，服务端解析目标。执行体 SHALL 在**执行时**（非轮建立快照）按会话指针圈定当前 explore 记录（记录 `session_id` == 本会话 id，经 store 探索记录清单过滤；miss → 显式 `Err`）：
@@ -433,7 +433,7 @@ SDK 引擎的系统提示词 SHALL 来自会话级注入位 `SessionInjections.p
 #### Scenario: 非 explore 来源仍获 ask
 
 - **WHEN** 以 `source="debug"`（或不传来源）发起会话
-- **THEN** definitions 与 `RunStarted.tools` 为内建七工具（含 `write`）+ `ask_user_question`，`finish` 位为 `None`（无 `finish_step`），`ask = Some(Generic)`，`protect = Some(两条：模型声明目录 + 契约资产目录)`（非 white-listed 来源一律挂锁）；成员校验对七工具与 ask 放行，七工具行为与注入机制上线前一致
+- **THEN** definitions 与 `RunStarted.tools` 为内建七工具（含 `write`）+ `ask_user_question`，`finish` 位为 `None`（无 `finish_step`），`ask = Some(Generic)`，`protect = Some([一条：models/** 相位锁])`（非 white-listed 来源一律挂锁）；成员校验对七工具与 ask 放行，七工具行为与注入机制上线前一致
 
 #### Scenario: change 来源按矩阵注入 archi 工具面
 
@@ -448,7 +448,7 @@ SDK 引擎的系统提示词 SHALL 来自会话级注入位 `SessionInjections.p
 #### Scenario: 模型写权位逐臂置位
 
 - **WHEN** 分别以 `source="archi"`、`<id>/proposal/executor/1`、`<id>/dev-design/executor/1`、`<id>/code-analyze/executor/1`、`<id>/dev-design/evaluator/1`、`<id>/implement/executor/1`、`<id>/test-gen/executor/1`、畸形 `source_ref`、`source="explore"`、`source="debug"` 发起会话
-- **THEN** 前四者 `protect = None`（写权通路）；后六者 `protect = Some([两条：模型声明目录锁 + 契约资产目录锁])`（fail-closed 方向）；两锁 glob 与两份拒绝文案归 `desktop-write-protection`
+- **THEN** 前四者 `protect = None`（写权通路）；后六者 `protect = Some([一条：models/** 相位锁])`（fail-closed 方向）；锁 glob 与单份拒绝文案归 `desktop-write-protection`
 
 #### Scenario: 矩阵未命中行与畸形 source_ref fail-closed
 
@@ -2483,3 +2483,26 @@ SDK 引擎 grep 目录分支 SHALL 在结果首部回报被屏蔽路径，并有
 | `crates/core/archi/src/api/naming.rs` | 判据单点（同批引） | `verify_protocol` 被写闸与抽取 / 装载期共用（零第二份判据）；`ApiError::Syntax` / `Contract` 两错面 |
 | `crates/core/archi/src/scan/mod.rs` | 命名判据单点 | `is_generated_file_name`：`.i.rs` / `.i.ts`（`ext ∈ {rs, ts, tsx, js, jsx}`，标记段恰 `i` 且模块名非空） |
 | `crates/infra/agent/src/sdk/tools_test.rs` | 语料 | 三类坏输入 Err 零落盘 / 合法回执「协议已校验」/ 非协议路径零校验 / 写闸不判跨文件 / 不按收录集判 |
+
+### 模块增量：每元素 TOML 模型与契约同目录伴生（archi-model-per-element-toml）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|------|------|----------|
+| `crates/infra/agent/src/compose.rs` | `protect` 位装配单点 | `model_write_lock(provenance)` 的 `Some` 分支由两条并**一条**（`**/{archi_models_rel_dir}/**`，reason = `session_lock_template()`）；不挂锁格、`preamble` 判据（同源）与 fail-closed 方向逐字不变；`SessionInjections` 六位形态零改动（规则内容由装配层给） |
+| `crates/infra/agent/src/sdk/preclose.rs` | 收口自检 | `touched` 前缀由两并一（`models/**`）；`assets_hash` 比对语义不变（见 desktop-archi-drift） |
+
+### API: 注入位
+
+| 项 | 变化 | 描述 |
+|---|---|---|
+| `protect` 位（挂锁格） | 两条 → 一条 | `Some([一条：models/** 相位锁])`；不挂锁格仍 `None` |
+| `tools` / `preamble` / `finish` / `ask` / `before_done` 位 | 零改动 | 四臂装配表逐格不变 |
+
+### CLI / Component: 零改动面
+
+| 项 | 描述 |
+|---|---|
+| 成员校验、档位准入、沙箱与保护闸四段顺序 | 逐字不变 |
+| `create_explore_note` 与会话事件信封 | 逐字不变 |
