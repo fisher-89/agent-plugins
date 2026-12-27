@@ -1793,7 +1793,6 @@ fn schema上限与enum全由常量派生() {
         WRITE_LIMITS.pointer
     );
     assert_eq!(element_properties["doc"]["maxLength"], WRITE_LIMITS.pointer);
-    assert_eq!(element_properties["file"]["maxLength"], WRITE_LIMITS.file);
     assert_eq!(relation_properties["from"]["maxLength"], WRITE_LIMITS.fqn);
     assert_eq!(relation_properties["to"]["maxLength"], WRITE_LIMITS.fqn);
     assert_eq!(relation_properties["desc"]["maxLength"], WRITE_LIMITS.text);
@@ -1854,8 +1853,9 @@ fn schema上限与enum全由常量派生() {
     );
 }
 
-/// 边界：数字单点——十一个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
-/// 零裸数字（全由 `WRITE_LIMITS.<字段>` 引用）；`apis` / `types` 条数上限字段已退役。
+/// 边界：数字单点——十个限额数字各只在 `WRITE_LIMITS` 构造处出现；schema 的限位键
+/// 零裸数字（全由 `WRITE_LIMITS.<字段>` 引用）；`apis` / `types` 条数上限字段与
+/// `file` 上限字段均已退役。
 #[test]
 
 fn 限额数字单点() {
@@ -1878,7 +1878,6 @@ fn 限额数字单点() {
         ("relation_api", 128),
         ("text", 512),
         ("pointer", 1024),
-        ("file", 256),
     ] {
         assert_eq!(
             source.matches(&format!("    {field}: {value},")).count(),
@@ -1896,6 +1895,10 @@ fn 限额数字单点() {
             "`{retired}` 已退役（`apis` / `types` 条数不设上限），常量与 schema 零残留"
         );
     }
+    assert!(
+        !source.contains("WRITE_LIMITS.file") && !source.contains("    file: "),
+        "`WRITE_LIMITS.file` 已退役（`file` 参数随自动寻址退场），常量构造与引用零残留"
+    );
     for bare in ["\"maxLength\": ", "\"maxItems\": ", "\"maxProperties\": "] {
         for line in source.lines() {
             if let Some(rest) = line.trim().strip_prefix(bare) {
@@ -1909,8 +1912,10 @@ fn 限额数字单点() {
 }
 
 /// 边界（矩阵 2 份定义）：描述面零字段形态教学（不写 `kind = ` / `[[relation]]` /
-/// `path = [` / `metadata = {` 一类示例），四事齐备（原子写坏文本不可产出 / `expect`
-/// ↔ `hash` 闭环 / `cascade` 只同一模型文件内 / 写入归一到规范序 + `reordered`）。
+/// `path = [` / `metadata = {` 一类示例），要点齐备（原子写坏文本不可产出 / `expect`
+/// ↔ `hash` 闭环）、退役措辞零命中（`cascade` / `reordered` / 规范序归一句已随真删
+/// 文件与自动寻址整句退场）；元素面另写明「落点自动派生」与「删除 = 真删文件（阻塞只
+/// 看子元素与入边）」。
 #[test]
 
 fn 描述不复述字段形态长表() {
@@ -1928,10 +1933,10 @@ fn 描述不复述字段形态长表() {
                 "{name} 描述含 `{piece}`：{description}"
             );
         }
-        for piece in ["归一到规范序", "reordered"] {
+        for retired in ["cascade", "reordered", "归一到规范序", "重排"] {
             assert!(
-                description.contains(piece),
-                "{name} 描述含第四件事 `{piece}`：{description}"
+                !description.contains(retired),
+                "{name} 描述零退役措辞 `{retired}`：{description}"
             );
         }
         for algorithm in ["DFS", "position", "ArrayOfTables"] {
@@ -1941,13 +1946,13 @@ fn 描述不复述字段形态长表() {
             );
         }
     }
-    assert!(
-        lookup(ARCHI_ELEMENT_TOOL)
-            .expect("定义在案")
-            .description
-            .contains("同一模型文件内"),
-        "元素写描述写明 cascade 射程"
-    );
+    let element = lookup(ARCHI_ELEMENT_TOOL)
+        .expect("定义在案")
+        .description
+        .clone();
+    for piece in ["落点自动派生", "删除 = 真删文件", "阻塞只看子元素与入边"] {
+        assert!(element.contains(piece), "元素写描述含 `{piece}`：{element}");
+    }
 }
 
 /// 正向（AC-2 / AC-9）：`archi_element` 参数面三处措辞——`kind` 三值（enum 与
@@ -2086,7 +2091,7 @@ fn 描述随三资产改写() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：两写工具描述面的第四件事（写入归一到规范序 + `reordered` 回报）
+// 本变更：两写工具描述面的落点与删除两件事（落点自动派生 + 删除 = 真删文件）
 // ---------------------------------------------------------------------------
 
 /// 两写工具的描述面文本（`registry()` 的真实定义，零替身）。
@@ -2099,52 +2104,93 @@ fn write_descriptions() -> [String; 2] {
     })
 }
 
-/// 正向（AC-11 / C5）：两写工具 `description` 各含第四件事的三句要点——写入归一到规范
-/// 序（元素面子树连续 + 关系组连续 / 关系面同一 `from` 组连续）、手改拆开的会在下一次
-/// 工具写时被合回、搬迁块经响应 `reordered` 报出（`moved` 真值、`blocks` 有界）；既有三
-/// 条要点（坏文本不可产出 / `expect` ↔ `hash` / `cascade` 射程）逐字保留。
+/// 正向（AC-9 / C6）：`archi_element` 参数面删 `file` / `create` / `cascade` 三键
+/// （自动寻址与真删文件后无输入面），`action` 描述改「delete（删；只取 element /
+/// expect）」；必填仍两坐标键。
+#[test]
+fn 参数面退役三键零命中() {
+    let definition = lookup(ARCHI_ELEMENT_TOOL).expect("定义在案");
+    let properties = definition.parameters["properties"]
+        .as_object()
+        .expect("`properties` 为对象");
+
+    for retired in ["file", "create", "cascade"] {
+        assert!(
+            !properties.contains_key(retired),
+            "`archi_element` 参数面零退役键 `{retired}`：{:?}",
+            properties.keys().collect::<Vec<_>>()
+        );
+    }
+    assert_eq!(
+        definition.parameters["required"],
+        serde_json::json!(["action", "element"]),
+        "必填仍两坐标键（无 `file` / `create`）"
+    );
+    let action = properties["action"]["description"]
+        .as_str()
+        .expect("`action` 描述为字符串");
+    for needle in ["upsert（建或改）", "delete（删；只取 element / expect）"] {
+        assert!(
+            action.contains(needle),
+            "`action` 描述含 `{needle}`：{action}"
+        );
+    }
+    assert!(
+        !serde_json::to_string(&definition.parameters)
+            .expect("参数面可序列化")
+            .contains("cascade"),
+        "参数面（含描述文案）零 `cascade`"
+    );
+}
+
+/// 正向（AC-9 / C6）：两写工具 `description` 的落点与删除两件事——元素面写明「落点
+/// 自动派生」（新建恒落 `models/<FQN 段链去叶段>/<叶段>.toml`、既有元素落其声明文件）
+/// 与「删除 = 真删文件（阻塞只看子元素与入边 —— 出边随文件同生共死）」；关系面写明
+/// 「落点 = 该关系声明的文件；新增关系落 from 元素所在文件」。既有两条要点（坏文本不可
+/// 产出 / `expect` ↔ `hash` 闭环）逐字保留，旧第四件事（规范序归一 + `reordered` 回报）
+/// 与 `cascade` 射程句整句退场。
 #[test]
 
-fn 描述面第四件事三句齐备() {
+fn 描述面自动寻址与真删文件齐备() {
     let [element, relation] = write_descriptions();
     for description in [&element, &relation] {
-        for piece in [
-            "归一到规范序",
-            "下一次工具写时被",
-            "reordered",
-            "moved 为块数真值",
-            "blocks 至多 8 项",
-        ] {
-            assert!(
-                description.contains(piece),
-                "描述含第四件事 `{piece}`：{description}"
-            );
-        }
         for legacy in ["坏文本不可产出", "expect", "hash"] {
             assert!(
                 description.contains(legacy),
                 "既有要点 `{legacy}` 未丢：{description}"
             );
         }
-        assert_eq!(
-            description.matches("reordered").count(),
-            1,
-            "第四件事一句话（不拆多句）：{description}"
-        );
+        for retired in [
+            "cascade",
+            "reordered",
+            "归一到规范序",
+            "moved 为块数真值",
+            "blocks 至多 8 项",
+            "重排",
+        ] {
+            assert!(
+                !description.contains(retired),
+                "退役措辞 `{retired}` 零命中：{description}"
+            );
+        }
     }
 
-    assert!(
-        element.contains("子树连续") && element.contains("关系组连续"),
-        "元素面口径写明两条不变量：{element}"
-    );
-    assert!(
-        element.contains("同一模型文件内"),
-        "元素面 `cascade` 射程句未丢：{element}"
-    );
-    assert!(
-        relation.contains("同一 from 的关系条目连续"),
-        "关系面口径写同一 `from` 组连续：{relation}"
-    );
+    for piece in [
+        "落点自动派生",
+        "models/<FQN 段链去叶段>/<叶段>.toml",
+        "既有元素落其声明文件",
+        "删除 = 真删文件",
+        "阻塞只看子元素与入边",
+        "hash = null",
+    ] {
+        assert!(element.contains(piece), "元素面描述含 `{piece}`：{element}");
+    }
+    for piece in ["落点 = 该关系声明的文件", "新增关系落 from 元素所在文件"] {
+        assert!(
+            relation.contains(piece),
+            "关系面描述含 `{piece}`：{relation}"
+        );
+    }
 }
 
 /// 边界（C5 / Q-4）：两 `description` 零实现词与零字段形态示例——不教算法、不举字段形态。
@@ -2178,9 +2224,10 @@ fn 描述面零实现词与零形态示例() {
     }
 }
 
-/// 边界（AC-11 / C5）：函数 doc 随动——`archi_element_definition` 的「只答三件事」改
-/// 「四件事」、`archi_relation_definition` 的「同四件事」，与描述面同批对齐（不得只改
-/// 一处）。
+/// 边界（AC-9 / C6）：函数 doc 随动——`archi_element_definition` 的「描述面只答四件事」
+/// 与 `archi_relation_definition` 的「同四件事」在案，四件事即「坏文本不可产出 /
+/// `expect` ↔ `hash` 闭环 / 落点自动派生 / 删除 = 真删文件」；旧 doc 句（三件事、
+/// 规范序归一、`from` 组连续）零命中。
 #[test]
 
 fn 函数doc随动四件事() {
@@ -2198,14 +2245,26 @@ fn 函数doc随动四件事() {
     for stale in ["只答三件事", "同三件事", "三件事（形态归"] {
         assert!(!source.contains(stale), "旧 doc 句零命中 `{stale}`");
     }
-    assert!(
-        source.contains("写入把目标文件归一"),
-        "元素 doc 的第四件事句在案"
-    );
-    assert!(
-        source.contains("同 `from` 组连续"),
-        "关系 doc 的第四件事句在案"
-    );
+    for piece in ["落点自动派生", "删除 = 真删", "无 `file` / `create`"] {
+        assert!(
+            source.contains(piece),
+            "元素 doc 的第四件事句在案：`{piece}`"
+        );
+    }
+    for piece in ["既有边落其声明文件", "新增边落"] {
+        assert!(source.contains(piece), "关系 doc 的落点句在案：`{piece}`");
+    }
+    for retired in [
+        "写入把目标文件归一",
+        "同 `from` 组连续",
+        "reordered",
+        "cascade",
+    ] {
+        assert!(
+            !source.contains(retired),
+            "退役措辞零命中 `{retired}`（自动寻址 + 真删文件后无此面）"
+        );
+    }
 }
 
 /// 异常（AC-11 旧句判据）：`mount.rs` 内「重排文件」零命中（只在禁令句允许；实现在

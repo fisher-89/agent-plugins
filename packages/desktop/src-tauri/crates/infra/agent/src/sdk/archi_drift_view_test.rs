@@ -29,11 +29,83 @@ fn write_file(root: &Path, relative: &str, content: &str) {
     std::fs::write(path, content).expect("写文件失败");
 }
 
-/// 落模型声明（`<archi_graph_model_dir>/01-test.toml`）。
+/// 落模型声明：把夹具源**按元素拆分**为每元素一份
+/// `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（关系归其 `from` 元素的文件）——
+/// 「文件即身份」形态；调用点的源文本形态零改。
 fn write_model(root: &Path, content: &str) {
-    let dir = foundation::layout::archi_graph_model_dir(root);
-    std::fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-    std::fs::write(dir.join("01-test.toml"), content).expect("写模型文件失败");
+    for (fqn, body) in split_model_source(content) {
+        let segments: Vec<&str> = fqn.split('.').collect();
+        let leaf = segments.last().copied().unwrap_or(fqn.as_str());
+        let mut path = foundation::layout::archi_models_dir(root);
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            path = path.join(segment);
+        }
+        std::fs::create_dir_all(&path).expect("创建模型分段目录失败");
+        std::fs::write(path.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
+    }
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
 }
 
 /// 全量判定（唯一入口，两消费面同源）。

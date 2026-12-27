@@ -366,7 +366,7 @@ fn 空报告确定性与契约面() {
 // ---------------------------------------------------------------------------
 
 /// 边界（D11）：`model.structural_errors` 元素为 `dto::ArchiDiagnostic`，其 `kind`
-/// 走 `DiagnosticKind` 词汇（模型面零新增词，封闭十一值）。
+/// 走 `DiagnosticKind` 词汇（模型面零新增词，封闭十四值）。
 #[test]
 fn 结构诊断复用dto词汇() {
     let report = full_report();
@@ -376,7 +376,11 @@ fn 结构诊断复用dto词汇() {
         DiagnosticKind::DependsOnAncestor,
         "结构诊断 kind 复用 dto 词汇"
     );
-    assert_eq!(DiagnosticKind::ALL.len(), 11, "封闭十一值（+两停摆判据）");
+    assert_eq!(
+        DiagnosticKind::ALL.len(),
+        14,
+        "封闭十四值（含本变更三新诊断）"
+    );
     let back: ArchiDriftReport =
         serde_json::from_str(&serde_json::to_string(&report).expect("序列化失败"))
             .expect("反序列化失败");

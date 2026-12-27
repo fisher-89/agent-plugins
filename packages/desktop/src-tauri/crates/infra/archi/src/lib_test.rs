@@ -69,11 +69,9 @@ fn element_fqns(model: &str) -> Vec<String> {
 
 /// 落模型 + 每个元素的契约文档骨架（契约判据面静音：`api` / `entry` 皆显式 `none`）。
 fn write_quiet_workspace(root: &Path, model: &str) {
-    write(
-        root,
-        ".dev-team/architecture/graph/model/01-test.toml",
-        model,
-    );
+    for (fqn, body) in split_model_source(model) {
+        write_element_model(root, &fqn, &body);
+    }
     for fqn in element_fqns(model) {
         let path = archi::api::paths::contract_path(root, &fqn).expect("测试 FQN 恒合法");
         let relative = path
@@ -322,4 +320,80 @@ fn lib出口面接线逐字不动与零退役名() {
             "`lib.rs` 出口面零退役名：{retired}"
         );
     }
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单
+/// ——「每元素一份 toml」形态（关系归其 `from` 元素的文件）。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
+}
+
+/// 按 FQN 落一份元素模型文件（`<archi_models_dir>/<段链去叶段>/<叶段>.toml`）。
+fn write_element_model(root: &Path, fqn: &str, body: &str) {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut dir = foundation::layout::archi_models_dir(root);
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        dir = dir.join(segment);
+    }
+    std::fs::create_dir_all(&dir).expect("创建模型分段目录失败");
+    std::fs::write(dir.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
 }

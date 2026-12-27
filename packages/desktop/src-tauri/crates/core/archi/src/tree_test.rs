@@ -67,9 +67,9 @@ impl TempDir {
     }
 
     fn write_model_text(&self, source: &str) {
-        let dir = archi_models_dir(&self.0);
-        fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-        fs::write(dir.join("01-test.toml"), source).expect("写模型文件失败");
+        for (fqn, body) in split_model_source(source) {
+            write_element_model(&self.0, &fqn, &body);
+        }
     }
 
     fn write_config(&self, json: &str) {
@@ -646,9 +646,9 @@ fn 结构诊断非空即错误且不给部分树() {
 
     for (tag, source, why) in cases {
         let temp = TempDir::new(&format!("diag-{tag}"));
-        let dir = archi_models_dir(temp.root());
-        fs::create_dir_all(&dir).expect("建模型声明目录");
-        fs::write(dir.join("01-test.toml"), source).expect("写模型");
+        for (fqn, body) in split_model_source(source) {
+            write_element_model(temp.root(), &fqn, &body);
+        }
         temp.write("src/a.ts", "export const a = 1;\n");
 
         let error = file_tree(temp.root()).expect_err(&format!("{why} 应 Err"));
@@ -1271,13 +1271,7 @@ fn 根路径非法与字符串边界形态不panic() {
 
     // 合法但形态特殊的根：空格 / 非 ASCII / emoji 均可正常取数
     let exotic = temp.root().join("空 格🚀");
-    let models = archi_models_dir(&exotic);
-    fs::create_dir_all(&models).expect("建特殊名根");
-    fs::write(
-        models.join("01-test.toml"),
-        "[element.\"App\"]\nkind = \"package\"\n",
-    )
-    .expect("写模型");
+    write_element_model(&exotic, "App", "[element.\"App\"]\nkind = \"package\"\n");
     let source = exotic.join("src");
     fs::create_dir_all(&source).expect("建源目录");
     fs::write(source.join("a.ts"), "export const a = 1;\n").expect("写源文件");
@@ -1307,9 +1301,9 @@ fn 超大语料的规模与确定性() {
             "[element.\"App.M{index:02}\"]\nkind = \"module\"\npath = [\"./src/m{index:02}/\"]\n\n"
         ));
     }
-    let dir = archi_models_dir(temp.root());
-    fs::create_dir_all(&dir).expect("建模型声明目录");
-    fs::write(dir.join("01-test.toml"), source).expect("写模型");
+    for (fqn, body) in split_model_source(&source) {
+        write_element_model(temp.root(), &fqn, &body);
+    }
 
     let mut expected: Vec<(String, String)> = Vec::new();
     for index in 0..20 {
@@ -1567,9 +1561,9 @@ fn 重复根与重复入口均停摆() {
 
     for (tag, source, phrase) in cases {
         let temp = TempDir::new(tag);
-        let dir = archi_models_dir(temp.root());
-        fs::create_dir_all(&dir).expect("建模型声明目录");
-        fs::write(dir.join("01-test.toml"), source).expect("写模型");
+        for (fqn, body) in split_model_source(source) {
+            write_element_model(temp.root(), &fqn, &body);
+        }
         temp.write("shared/src/lib.rs", "pub fn f() {}\n");
 
         let error = file_tree(temp.root()).expect_err(&format!("{phrase} 应停摆"));
@@ -1609,4 +1603,80 @@ fn 标记面零ambiguous且守卫退化() {
         4,
         "词表四值（`ALL` 单点在 `dto.rs`）"
     );
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单
+/// ——「每元素一份 toml」形态（关系归其 `from` 元素的文件）。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
+}
+
+/// 按 FQN 落一份元素模型文件（`<archi_models_dir>/<段链去叶段>/<叶段>.toml`）。
+fn write_element_model(root: &Path, fqn: &str, body: &str) {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut dir = foundation::layout::archi_models_dir(root);
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        dir = dir.join(segment);
+    }
+    std::fs::create_dir_all(&dir).expect("创建模型分段目录失败");
+    std::fs::write(dir.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
 }

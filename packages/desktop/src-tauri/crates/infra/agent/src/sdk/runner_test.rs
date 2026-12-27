@@ -2410,15 +2410,86 @@ async fn 非archi会话零archi工具面且两专用上下文不串道() {
 //
 // `session_pump` 的铸造点即对该单点函数的调用（入参 = `open.injections.toolset`
 // + `open.ctx.workspace_root`）；本组用例以同两份原料直断铸造产物，root 传递以
-// 真实读盘（`ArchiContext::execute` 读取 `archi_graph_model_dir(root)` 下的模型）反向
+// 真实读盘（`ArchiContext::execute` 读取 `archi_models_dir(root)` 下的模型）反向
 // 锚定：换 root 即换模型内容，root 传错即红。
 // ---------------------------------------------------------------------------
 
-/// 落一个模型文件（`.dev-team/architecture/graph/model/`，路径经 `foundation::layout`）。
-fn archi_write_model(root: &Path, name: &str, content: &str) {
-    let dir = foundation::layout::archi_graph_model_dir(root);
-    std::fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-    std::fs::write(dir.join(name), content).expect("写模型文件失败");
+/// 落模型声明：把夹具源**按元素拆分**为每元素一份
+/// `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（关系归其 `from` 元素的文件）。
+fn archi_write_model(root: &Path, _name: &str, content: &str) {
+    for (fqn, body) in split_model_source(content) {
+        let segments: Vec<&str> = fqn.split('.').collect();
+        let leaf = segments.last().copied().unwrap_or(fqn.as_str());
+        let mut path = foundation::layout::archi_models_dir(root);
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            path = path.join(segment);
+        }
+        std::fs::create_dir_all(&path).expect("创建模型分段目录失败");
+        std::fs::write(path.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
+    }
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
 }
 
 /// 铸造根 A 的模型（两元素，与根 B 全不相交）。
@@ -4108,7 +4179,7 @@ async fn 四参构造器签名零改锚定函数指针可达() {
 /// 与泵内同形的一条相位锁会话规则（glob 经 `layout` 派生、串取模板单点）。
 fn session_lock_rule() -> agent::SessionProtectRule {
     agent::SessionProtectRule {
-        glob: format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+        glob: format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
         reason: crate::sdk::protect::session_lock_template().to_owned(),
     }
 }
@@ -4126,7 +4197,7 @@ fn model_dir_file(root: &Path) -> (String, String) {
     let raw = root
         .join(format!(
             "{}/01-core.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            foundation::layout::archi_models_rel_dir()
         ))
         .to_string_lossy()
         .into_owned();
@@ -4562,11 +4633,13 @@ async fn 装配侧同一规则集接线() {
     let root_text = dir.path().to_string_lossy().replace('\\', "/");
     write_protect_config(
         &root,
-        &format!("{root_text}/.dev-team/architecture/graph/model/**"),
+        &format!("{root_text}/.dev-team/architecture/models/**"),
     );
 
     // 期望拒串取自同一规则集的直调入口（后置于落点解析的保护闸判据）
-    let target = foundation::layout::archi_graph_model_dir(&root).join(PROTECT_CHAIN_MODEL_FILE);
+    let target = foundation::layout::archi_models_dir(&root)
+        .join("Gamma")
+        .join("Auth.toml");
     let rules = ProtectRules::load(Some(root.as_path()));
     let expected_denial = rules
         .evaluate_target(ARCHI_ELEMENT_TOOL, &target)

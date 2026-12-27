@@ -1,0 +1,5 @@
+[element."App.Mod"]
+kind = "module"
+api = "src/mod/mod.i.ts"
+entry = "src/mod/mod.ts"
+path = ["./src/mod/"]

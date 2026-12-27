@@ -1,0 +1,8 @@
+# 单文件两元素坏点（parse 自实现 `multipleElementsInFile`）：文件即身份，每元素一份 toml。
+# 诊断位置取第 2 个元素表头；两个元素仍进模型，第二个因此同时文件身份错位
+# （`misfiledElement`：期望 `models/App/Auth.toml`）。
+[element."App"]
+kind = "package"
+
+[element."App.Auth"]
+kind = "composite"

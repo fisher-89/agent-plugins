@@ -1,0 +1,4 @@
+[element."App.Auth"]
+kind = "module"
+entry = "src/auth/token.ts"
+path = ["./src/auth/"]

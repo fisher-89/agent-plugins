@@ -1,4 +1,4 @@
-//! `messages` 的单元测试：`EditErrorKind::ALL` ↔ `criterion()` 的穷尽对拍、23 条判据句
+//! `messages` 的单元测试：`EditErrorKind::ALL` ↔ `criterion()` 的穷尽对拍、20 条判据句
 //! 文案表（逐字）、`message()` 的「判据句：事实」形态与 facts 边界，以及 `EditError`
 //! 的两字段可比性与「只有一条渲染出口」。
 //!
@@ -53,7 +53,7 @@ const CRITERIA: [(&str, &str); 20] = [
     ("ElementTableMissing", "模型源缺少 element 表"),
     ("ExpectMismatch", "目标文件已变"),
     ("DeleteHasChildren", "元素仍有已声明子元素，拒绝删除"),
-    ("DeleteHasRelations", "元素仍被关系引用，拒绝删除"),
+    ("DeleteHasRelations", "元素仍被入边引用，拒绝删除"),
     ("RelationNotFound", "关系不存在"),
     ("RelationDuplicated", "关系多处声明"),
     ("RelationDeleteHasFields", "内联删边项带了字段"),
@@ -74,17 +74,17 @@ fn expected_criterion(kind: EditErrorKind) -> &'static str {
         .unwrap_or_else(|| panic!("文案表应覆盖变体 {}", variant(kind)))
 }
 
-/// 正向：`ALL` 恰 23 值、逐值无重复；文案表覆盖的变体集合与 `ALL` 逐值相等。
+/// 正向：`ALL` 恰 20 值、逐值无重复；文案表覆盖的变体集合与 `ALL` 逐值相等。
 #[test]
 #[allow(non_snake_case)]
 fn ALL与criterion分支集合逐值相等() {
-    assert_eq!(EditErrorKind::ALL.len(), 23, "ALL 恰 23 值");
+    assert_eq!(EditErrorKind::ALL.len(), 20, "ALL 恰 20 值");
 
     let names: BTreeSet<&str> = EditErrorKind::ALL
         .iter()
         .map(|kind| variant(*kind))
         .collect();
-    assert_eq!(names.len(), 23, "ALL 无重复变体");
+    assert_eq!(names.len(), 20, "ALL 无重复变体");
     assert_eq!(
         names,
         CRITERIA
@@ -100,12 +100,12 @@ fn ALL与criterion分支集合逐值相等() {
         .collect();
     assert_eq!(
         criteria.len(),
-        23,
+        20,
         "criterion 逐值互异（ALL 无重复的等价证明）"
     );
 }
 
-/// 正向：逐值与文案表逐字相等（23 条 needle 表驱动）。
+/// 正向：逐值与文案表逐字相等（20 条 needle 表驱动）。
 #[test]
 fn criterion逐值逐字对齐文案表() {
     for kind in EditErrorKind::ALL {
@@ -128,7 +128,7 @@ fn 判据句逐值非空且互异() {
         assert_eq!(criterion, criterion.trim(), "{} 首尾无空白", variant(kind));
         assert!(seen.insert(criterion), "判据句互异：{criterion}");
     }
-    assert_eq!(seen.len(), 23);
+    assert_eq!(seen.len(), 20);
 }
 
 /// 异常：逐值零「改档」（操作中立）、零动态占位（判据句恒为 `&'static str`，
@@ -229,11 +229,11 @@ fn 构造单点两入参形态同值() {
     assert_eq!(from_literal, from_string, "`impl Into<String>` 两臂同值");
 }
 
-/// 正向：四个新变体在册——`RelationDeleteHasFields` / `RelationDuplicateInBatch` /
-/// `CascadeCrossFile` / `RelationOwnedElsewhere` 逐值在 `ALL` 中且 `criterion()` 非空。
+/// 正向：两个补位变体在册——`RelationDeleteHasFields` / `RelationDuplicateInBatch`
+/// 逐值在 `ALL` 中且 `criterion()` 与文案表逐字相等。
 #[test]
 #[allow(non_snake_case)]
-fn 四新变体在册() {
+fn 二补位变体在册() {
     for kind in [
         EditErrorKind::RelationDeleteHasFields,
         EditErrorKind::RelationDuplicateInBatch,
@@ -253,6 +253,62 @@ fn 四新变体在册() {
             expected_criterion(kind),
             "{} 的判据句与文案表逐字相等",
             variant(kind)
+        );
+    }
+}
+
+/// 异常（AC-6 · 三旧值零命中）：`CascadeCrossFile` / `RelationOwnedElsewhere` /
+/// `TargetInvalid` 在 `messages.rs` 的枚举 / `ALL` / `criterion()` 与 `edit/mod.rs`
+/// 的行内关系判据里零命中。
+#[test]
+fn 三旧值零命中() {
+    // 标识符由片段拼出：断言面自身不得命中
+    let retired = [
+        format!("{}CrossFile", "Cascade"),
+        format!("{}OwnedElsewhere", "Relation"),
+        format!("{}Invalid", "Target"),
+    ];
+    let messages = include_str!("messages.rs");
+    let edit = include_str!("mod.rs");
+    for name in &retired {
+        assert!(
+            !messages.contains(name.as_str()),
+            "messages.rs 零 `{name}`（枚举 / ALL / criterion）"
+        );
+        assert!(
+            !edit.contains(name.as_str()),
+            "edit/mod.rs 零 `{name}`（行内关系判据）"
+        );
+    }
+    // 反证：净删三值而非整个判据面（20 值仍可达）
+    assert_eq!(EditErrorKind::ALL.len(), 20, "判据面净删三值后仍 20 值");
+}
+
+/// 正向（AC-6 · 判据句换面）：`DeleteHasRelations` 的判据句逐字「元素仍被入边引用，
+/// 拒绝删除」；`FqnInvalid` 的 doc 注明 `is_fqn` 闸（`/`、`\`、空段）。
+#[test]
+fn 删除阻塞判据句与FqnInvalid闸在场() {
+    assert_eq!(
+        EditErrorKind::DeleteHasRelations.criterion(),
+        "元素仍被入边引用，拒绝删除",
+        "判据句换面为「被入边引用」"
+    );
+    let messages = include_str!("messages.rs");
+    let doc_block = messages
+        .split("/// 新建元素的 FQN 形态非法")
+        .nth(1)
+        .expect("FqnInvalid 的 doc 行在位")
+        .split("FqnInvalid,")
+        .next()
+        .unwrap_or_default();
+    assert!(
+        doc_block.contains("is_fqn"),
+        "FqnInvalid doc 含 `is_fqn` 闸：{doc_block}"
+    );
+    for needle in ["/", "\\", "空段"] {
+        assert!(
+            doc_block.contains(needle),
+            "FqnInvalid doc 点名 `{needle}` 形态：{doc_block}"
         );
     }
 }

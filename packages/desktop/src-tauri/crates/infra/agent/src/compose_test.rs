@@ -5792,7 +5792,7 @@ fn 模型写权挂锁格() {
         let protect = injections
             .protect
             .unwrap_or_else(|| panic!("挂锁格 {source} / {source_ref:?} 应 protect = Some"));
-        assert_eq!(protect.len(), 2, "恰两条会话规则（模型 + 契约）");
+        assert_eq!(protect.len(), 1, "恰一条会话规则（模型与契约同目录同锁）");
     }
 }
 
@@ -5815,37 +5815,23 @@ fn 模型写权畸形source_ref即挂锁() {
     }
 }
 
-/// 正向（AC-7）：锁规则内容恰**两条**——`glob` 分别由 `archi_graph_model_rel_dir()` /
-/// `archi_models_rel_dir()` 派生（`**/<dir>/**`，序 = 规则优先级，模型目录在前），`reason`
-/// 分别取 `session_lock_template()` / `contract_lock_template()`（两条文案各自单点）。
+/// 正向（AC-7）：锁规则内容恰**一条**——`glob` 由 `archi_models_rel_dir()` 派生
+/// （`**/<dir>/**`），`reason` 取 `session_lock_template()`（模型 toml 与契约 md 同目录
+/// 同锁，单模板覆盖两者）。
 #[test]
 fn 模型写权锁规则内容() {
     let injections = injections_of("explore", None);
     let protect = injections.protect.expect("explore 恒挂锁");
-    assert_eq!(protect.len(), 2, "锁面恰两条（模型 + 契约）");
+    assert_eq!(protect.len(), 1, "锁面恰一条（模型与契约同目录同锁）");
     assert_eq!(
         protect[0].glob,
-        format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
-        "模型目录 glob 由 layout 派生"
+        format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
+        "模型与契约目录 glob 由 layout 派生"
     );
     assert_eq!(
         protect[0].reason,
         crate::sdk::protect::session_lock_template().to_owned(),
-        "模型串取文案单点"
-    );
-    assert_eq!(
-        protect[1].glob,
-        format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
-        "契约资产目录 glob 由 layout 派生"
-    );
-    assert_eq!(
-        protect[1].reason,
-        crate::sdk::protect::contract_lock_template().to_owned(),
-        "契约串取文案单点"
-    );
-    assert_ne!(
-        protect[0].reason, protect[1].reason,
-        "两串逐字不同（不互换、不拼接）"
+        "相位锁串取文案单点"
     );
 }
 
@@ -5866,7 +5852,7 @@ fn 锁面覆盖模型与契约且生成物放行() {
         &serde_json::json!({
             "path": format!(
                 "/repo/{}/01-core.toml",
-                foundation::layout::archi_graph_model_rel_dir()
+                foundation::layout::archi_models_rel_dir()
             )
         }),
         root,
@@ -5934,14 +5920,14 @@ fn 端到端写权拒绝串含禁令与禁止绕过() {
             &serde_json::json!({
                 "path": format!(
                     "/repo/{}/01-core.toml",
-                    foundation::layout::archi_graph_model_rel_dir()
+                    foundation::layout::archi_models_rel_dir()
                 )
             }),
             root,
         )
         .expect("implement 相位写模型应被拒");
     for piece in [
-        "架构模型在本会话相位不可写",
+        "架构模型与契约资产在本会话相位不可写",
         "不要改用其他命令或工具尝试绕过",
     ] {
         assert!(reason.contains(piece), "拒绝串含 `{piece}`：{reason}");
@@ -5962,9 +5948,9 @@ fn 写权与矩阵单点源码骨架() {
 
     // ① 模型目录相对路径只在锁规则处派生一次（目录名不散落）。
     assert_eq!(
-        source.matches("archi_graph_model_rel_dir").count(),
+        source.matches("archi_models_rel_dir()").count(),
         1,
-        "archi_graph_model_rel_dir 恰一处"
+        "archi_models_rel_dir() 调用恰一处（锁规则 glob 单点派生）"
     );
 
     // ② 两处写权相位字面量只落在矩阵与 model_write_lock 两区（不散落到别处）。
@@ -5993,8 +5979,8 @@ fn 写权与矩阵单点源码骨架() {
     //    模型串与契约串两份构造，逐处都须落在锁函数区间内。
     assert_eq!(
         source.matches("agent::SessionProtectRule {").count(),
-        2,
-        "会话规则构造恰两份（模型串 + 契约串）"
+        1,
+        "会话规则构造恰一份（模型与契约同目录同锁）"
     );
     let mut rule_at = Vec::new();
     let mut from = 0;
@@ -7155,8 +7141,8 @@ fn 矩阵形状不变且锁面零改动() {
         source[lock_start..lock_end]
             .matches("agent::SessionProtectRule {")
             .count(),
-        2,
-        "会话规则构造只在 model_write_lock 内两处（模型串 + 契约串）"
+        1,
+        "会话规则构造只在 model_write_lock 内一处（模型与契约同目录同锁）"
     );
     assert_eq!(
         source.matches("fn model_write_lock").count(),
@@ -7452,8 +7438,7 @@ fn 相位锁端到端拒契约写且起草相位放行() {
                 .unwrap_or_else(|| panic!("{tool} 落 {path} 应被拒"));
             for piece in [
                 path.as_str(),
-                "架构契约资产（模块文档 .md）",
-                "在本会话相位不可写",
+                "架构模型与契约资产在本会话相位不可写",
                 "契约对就改代码追上它",
                 "等待后续裁决",
                 "或请用户改用架构页会话直接维护",
@@ -7525,29 +7510,32 @@ fn 相位锁分离生成物与模型面() {
             &serde_json::json!({
                 "path": format!(
                     "/repo/{}/01-core.toml",
-                    foundation::layout::archi_graph_model_rel_dir()
+                    foundation::layout::archi_models_rel_dir()
                 )
             }),
             root,
         )
         .expect("模型目录仍被拒");
     assert!(
-        model_reason.contains("架构模型") && model_reason.contains("元素与关系"),
-        "模型面取模型串：{model_reason}"
+        model_reason.contains("架构模型与契约资产在本会话相位不可写"),
+        "模型面取同一相位锁串（单模板）：{model_reason}"
     );
     assert!(
         !model_reason.contains(".schema.json"),
-        "模型串不掺契约措辞：{model_reason}"
+        "拒串只述受保护路径与其措辞：{model_reason}"
     );
 }
 
-/// 异常：两串彻底不同（逐字 `assert_ne!`），且 `%s` / `%t` 全量替换后无占位符残留；系统通知
-/// 载荷与 `is_error` 内容为同一串（单串双面：`evaluate` 的返回值即两者来源）。
+/// 异常：单模板 `%s` / `%t` 全量替换后无占位符残留；模型路径与契约路径同取一份串
+/// （同目录同锁），系统通知载荷与 `is_error` 内容为同一串（单串双面：`evaluate` 的返回值
+/// 即两者来源）。
 #[test]
-fn 两串逐字不同且单串双面() {
-    let model = crate::sdk::protect::session_lock_template();
-    let contract = crate::sdk::protect::contract_lock_template();
-    assert_ne!(model, contract, "两串逐字不同");
+fn 相位锁单模板占位零残留且单串双面() {
+    let template = crate::sdk::protect::session_lock_template();
+    assert!(
+        template.contains("%s") && template.contains("%t"),
+        "单模板含两位占位"
+    );
 
     let root = std::path::Path::new("/repo");
     let rules = phase_lock_rules(&SessionProvenance {
@@ -7560,7 +7548,7 @@ fn 两串逐字不同且单串双面() {
             &serde_json::json!({
                 "path": format!(
                     "/repo/{}/01-core.toml",
-                    foundation::layout::archi_graph_model_rel_dir()
+                    foundation::layout::archi_models_rel_dir()
                 )
             }),
             root,
@@ -7578,7 +7566,6 @@ fn 两串逐字不同且单串双面() {
             root,
         )
         .expect("契约面拒串");
-    assert_ne!(model_reason, contract_reason, "两路拒串不互换、不拼接");
     for reason in [&model_reason, &contract_reason] {
         assert!(
             !reason.contains("%s") && !reason.contains("%t"),
@@ -7636,10 +7623,13 @@ fn 模块头doc与实现一致() {
     );
     assert!(!source.contains("七 archi 名"), "零旧口径「七 archi 名」");
     assert!(
-        source.contains("`Some(两条：模型 + 契约)`"),
-        "protect 位口径随动为两条"
+        source.contains("`Some(一条)`") && source.contains("`models/**`"),
+        "protect 位口径随动为一条（`models/**` 模型与契约同目录同锁）"
     );
-    assert!(!source.contains("`Some(一条)`"), "旧 protect 位口径零命中");
+    assert!(
+        !source.contains("`Some(两条：模型 + 契约)`"),
+        "旧两条口径零命中"
+    );
 }
 
 /// 边界（AC-8）：两条会话规则的 glob 零新路径字面量——`compose.rs` 内零 `.dev-team` 字面、
@@ -7653,10 +7643,12 @@ fn 锁面glob零路径字面量() {
             "锁面 glob 零路径字面量 `{literal}`（全经 layout 派生）"
         );
     }
-    assert!(
-        source.contains("foundation::layout::archi_graph_model_rel_dir()")
-            && source.contains("foundation::layout::archi_models_rel_dir()"),
-        "两条 glob 分别经 layout 两派生入口"
+    assert_eq!(
+        source
+            .matches("foundation::layout::archi_models_rel_dir()")
+            .count(),
+        1,
+        "锁面 glob 经 layout 单点派生（模型与契约同目录同锁）"
     );
 }
 
@@ -7674,8 +7666,8 @@ fn 锁函数零文案副本() {
         .expect("函数体收口");
     assert_eq!(
         body.matches("reason: crate::sdk::protect::").count(),
-        2,
-        "两处 reason 皆取模板出口：{body}"
+        1,
+        "reason 取模板出口（单模板覆盖模型与契约）：{body}"
     );
     for stray in [
         "该路径受相位锁保护",
@@ -7748,7 +7740,7 @@ fn 代码评审评估者行不触写权对拍集() {
     let protect = injections
         .protect
         .unwrap_or_else(|| panic!("evaluator 行恒持写权锁（相位政策，与矩阵下发面解耦）"));
-    assert_eq!(protect.len(), 2, "锁面恰两条（模型 + 契约）");
+    assert_eq!(protect.len(), 1, "锁面恰一条（模型与契约同目录同锁）");
 
     // 挂锁格逐格不变：矩阵下发两写名 ⇔ 写权锁无锁（既有一一对应保持）
     for phase in [
@@ -7957,12 +7949,12 @@ fn 锁面陈述只述协议文件且零索引字面() {
         .next()
         .expect("锁面 doc 段收口");
     assert!(
-        doc.contains("协议文件（`.i.rs` / `.i.ts`）"),
-        "协议文件陈述换面为两类：{doc}"
+        doc.contains(".i.rs") && doc.contains(".i.ts"),
+        "协议文件陈述在案：{doc}"
     );
     assert!(
-        doc.contains("锁面恰两条"),
-        "锁面两条 glob 的口径句逐字保留：{doc}"
+        doc.contains("锁面恰一条"),
+        "锁面单条 glob 的口径句逐字保留：{doc}"
     );
     assert!(
         !doc.contains("索引") && !doc.contains("生成物三类"),
@@ -8722,7 +8714,7 @@ fn change通用会话写模型与契约不被相位锁拒() {
     for relative in [
         format!(
             "{}/01-core.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            foundation::layout::archi_models_rel_dir()
         ),
         format!(
             "{}/App/Auth.schema.json",

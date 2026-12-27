@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-protocol-map",
-  "modelHash": "sha256:edb47713ee7fb4696d863d904353c8f649590cd4e79337b09068f7f3949f7349",
+  "modelHash": "sha256:e0ec56e1936c22c2bd2b89bf0f572ef8a0531745283ee1afe7281e14b269beb7",
   "model": {
     "elements": 3,
     "relations": 1,

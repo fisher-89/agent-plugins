@@ -1,0 +1,5 @@
+# type-only 语料：`import type` 与普通 import 同权（只标注 typeOnly）。
+[element."App"]
+kind = "package"
+entry = "none"
+path = ["./src/"]

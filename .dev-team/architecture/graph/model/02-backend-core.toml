@@ -1,4 +1,4 @@
-# 02 · core 分层（33 元素 / 93 关系）
+# 02 · core 分层（33 元素 / 92 关系）
 # 与基础设施无关的领域与流程引擎；出边只沿本层内部的依赖方向，全部边 = Cargo [dependencies] 的 workspace 内声明。
 
 [element."Backend.Core"]
@@ -433,7 +433,7 @@ apis = ["description", "parameters", "validate"]
 from = "Backend.Core.Archi"
 to = "Backend.Core.Archi.Api"
 desc = "包根再导出契约面（接口判据、协议格式化、路径派生与绑定词表）"
-apis = ["Ancestor", "ApiCheckInput", "ApiError", "ApiMeta", "ApiParam", "ApiSnapshot", "ApiSymbol", "ApiSymbolKind", "ApiType", "ArtifactWriter", "EntryForm", "EntryProblem", "EntryState", "ExportKind", "ExportSurface", "GeneratedFile", "GeneratedKind", "HeaderSlots", "ImportBinding", "Language", "ModuleRef", "NamedExport", "Position", "ProtocolAddress", "ProtocolImport", "ProtocolReexport", "ProtocolSet", "StarExport", "SymbolFace", "TypeDecl", "Visibility", "api_path", "api_ref", "api_ref_of", "api_rel", "artifact_check", "check", "display", "findings", "format_source", "is_fqn", "load_contracts", "meta", "plans", "protocol_addresses", "verify_protocol"]
+apis = ["Ancestor", "ApiCheckInput", "ApiError", "ApiMeta", "ApiParam", "ApiSnapshot", "ApiSymbol", "ApiSymbolKind", "ApiType", "ArtifactWriter", "EntryForm", "EntryProblem", "EntryState", "ExportKind", "ExportSurface", "GeneratedFile", "GeneratedKind", "HeaderSlots", "ImportBinding", "Language", "ModuleRef", "NamedExport", "Position", "ProtocolAddress", "ProtocolImport", "ProtocolReexport", "ProtocolSet", "StarExport", "SymbolFace", "TypeDecl", "Visibility", "api_path", "api_ref", "api_ref_of", "api_rel", "artifact_check", "check", "display", "element_path", "findings", "format_source", "is_fqn", "load_contracts", "meta", "plans", "protocol_addresses", "verify_protocol"]
 
 [[relation]]
 from = "Backend.Core.Archi"
@@ -457,7 +457,7 @@ apis = ["ArchiApiCheck", "ArchiApiMeta", "ArchiApiRef", "ArchiApiWriteOutcome", 
 from = "Backend.Core.Archi"
 to = "Backend.Core.Archi.Edit"
 desc = "包根再导出写回原语（计划 / 应用 / 警告面）"
-apis = ["DeleteSet", "EditError", "EditErrorKind", "EditWarning", "ElementSpec", "ModelWrite", "REORDER_BLOCKS_CAP", "RelationSpec", "RelationTally", "Reorder", "WriteAction", "WriteCounts", "WriteOutcome", "apply_element_delete", "apply_element_spec", "apply_relation_delete", "apply_relation_upsert", "delete_warnings", "plan_element_delete", "plan_element_upsert", "plan_relation_delete", "plan_relation_upsert", "upsert_warnings"]
+apis = ["EditError", "EditErrorKind", "EditWarning", "ElementSpec", "ModelWrite", "RelationSpec", "RelationTally", "WriteAction", "WriteCounts", "WriteOutcome", "apply_element_spec", "apply_relation_delete", "apply_relation_upsert", "delete_warnings", "plan_element_delete", "plan_element_upsert", "plan_relation_delete", "plan_relation_upsert", "upsert_warnings"]
 
 [[relation]]
 from = "Backend.Core.Archi"
@@ -599,7 +599,7 @@ apis = ["suggest"]
 from = "Backend.Core.Archi.Edit"
 to = "Backend.Core.Archi.Api"
 desc = "写回前的路径与重名判据取自契约路径派生"
-apis = ["api_address_of", "checked_root", "contract_path", "duplicate_api", "duplicate_entry", "duplicate_root"]
+apis = ["api_address_of", "checked_root", "contract_path", "duplicate_api", "duplicate_entry", "duplicate_root", "element_path", "is_fqn"]
 
 [[relation]]
 from = "Backend.Core.Archi.Edit"
@@ -634,12 +634,6 @@ apis = ["TomlParser"]
 types = ["SourceParser"]
 
 [[relation]]
-from = "Backend.Core.Archi.Edit"
-to = "Backend.Core.Foundation"
-desc = "模型目录相对路径派生"
-apis = ["archi_graph_model_dir"]
-
-[[relation]]
 from = "Backend.Core.Archi.Graph"
 to = "Backend.Core.Archi.Api"
 desc = "建图前取路径派生判定（crate 根与入口形态）"
@@ -661,6 +655,7 @@ types = ["Diagnostic", "Model", "Relation"]
 from = "Backend.Core.Archi.Graph"
 to = "Backend.Core.Foundation"
 desc = "文件身份错位判据（misfiledElement）的期望路径经布局单点派生"
+apis = ["archi_models_rel_dir"]
 
 [[relation]]
 from = "Backend.Core.Archi.Parse"
@@ -673,7 +668,7 @@ types = ["Diagnostic", "Element", "ParseOutcome", "Relation"]
 from = "Backend.Core.Archi.Parse"
 to = "Backend.Core.Foundation"
 desc = "模型目录相对路径派生"
-apis = ["archi_graph_model_dir"]
+apis = ["archi_models_dir"]
 
 [[relation]]
 from = "Backend.Core.Archi.Relation"

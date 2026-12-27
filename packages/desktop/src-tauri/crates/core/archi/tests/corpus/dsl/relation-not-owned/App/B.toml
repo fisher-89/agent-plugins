@@ -1,0 +1,8 @@
+# 出边归属错位坏点（graph 自实现 `relationNotOwned`）：`App.A -> App.B` 的出边须住
+# `from` 自己的文件 `models/App/A.toml`，本文件是 `App.B` 自己的文件。
+[element."App.B"]
+kind = "module"
+
+[[relation]]
+from = "App.A"
+to = "App.B"

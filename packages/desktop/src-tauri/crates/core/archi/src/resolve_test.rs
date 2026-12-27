@@ -51,10 +51,10 @@ impl TempDir {
         fs::write(&path, content).expect("写文件失败");
     }
 
-    fn write_model(&self, name: &str, content: &str) {
-        let dir = archi_models_dir(&self.0);
-        fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-        fs::write(dir.join(name), content).expect("写模型文件失败");
+    fn write_model(&self, _name: &str, content: &str) {
+        for (fqn, body) in split_model_source(content) {
+            write_element_model(&self.0, &fqn, &body);
+        }
     }
 
     fn write_config(&self, content: &str) {
@@ -138,10 +138,7 @@ fn copy_dir(from: &Path, to: &Path) {
 fn corpus_root(tag: &str) -> TempDir {
     let source = repo_root();
     let temp = TempDir::new(tag);
-    copy_dir(
-        &archi_models_dir(&source),
-        &archi_models_dir(temp.root()),
-    );
+    copy_dir(&archi_models_dir(&source), &archi_models_dir(temp.root()));
     copy_dir(&archi_models_dir(&source), &archi_models_dir(temp.root()));
     temp.write_config(
         "{\n  \"ignore\": [\n    { \"from\": \"Desktop.Views.Changes.Agent\", \"to\": \"Desktop.Components.Ui\", \"checks\": [\"unfulfilledDeclaration\"], \"reason\": \"该元素对仅测试文件引用（本仓测试文件跨元素引用不产生违例），非架构依赖\" }\n  ],\n  \"exclude\": [\"openspec/**\"]\n}\n",
@@ -326,8 +323,18 @@ fn many_elements_dir(tag: &str) -> TempDir {
 /// 命中条目、覆盖该文件的元素数，且 `coverage` 五计数与 `matches` 逐条对拍。
 #[test]
 fn resolve单文件归属一步到位() {
-    let temp = corpus_root("single-file");
-    assert_repo_corpus(temp.root());
+    // 合成语料（本仓模型数据仍为旧格式，按发布门控另行迁移）：归属者 + 包住它的祖先
+    let temp = TempDir::new("single-file");
+    temp.write_model(
+        "01-model.toml",
+        concat!(
+            "[element.\"Backend\"]\nkind = \"package\"\n\n",
+            "[element.\"Backend.Infra\"]\nkind = \"composite\"\n",
+            "path = [\"packages/desktop/src-tauri/crates/infra\"]\n\n",
+            "[element.\"Backend.Infra.AgentRuntime\"]\nkind = \"module\"\n",
+            "path = [\"packages/desktop/src-tauri/crates/infra/agent\"]\n",
+        ),
+    );
     let owned = "packages/desktop/src-tauri/crates/infra/agent/src/sdk/archi_tool.rs";
     temp.write(owned, "pub fn archi_tool() {}\n");
     // 无主候选必须落在**所有** `path` 条目之外：归属是纯前缀判据，不看在盘与否，
@@ -383,8 +390,24 @@ fn resolve单文件归属一步到位() {
 /// （`Desktop.Shell`，2 内 / 3 外）、`containing` 恰 1 个（`Desktop`）。
 #[test]
 fn resolve目录区域components部分跨界() {
-    let temp = corpus_root("region-components");
-    assert_repo_corpus(temp.root());
+    // 合成语料：15 个全在内 + `Desktop.Shell` 2 内 3 外 + `Desktop` 为 containing
+    let temp = TempDir::new("region-components");
+    let mut source = String::from(concat!(
+        "[element.\"Desktop\"]\nkind = \"package\"\n",
+        "path = [\"packages/desktop/src\"]\n\n",
+        "[element.\"Desktop.Views\"]\nkind = \"composite\"\n",
+        "path = [\"packages/desktop/src/views\"]\n\n",
+        "[element.\"Desktop.Shell\"]\nkind = \"module\"\n",
+        "path = [\"packages/desktop/src/components/a\", \"packages/desktop/src/components/b\", ",
+        "\"packages/desktop/src/shell\", \"packages/desktop/src/main\", ",
+        "\"packages/desktop/src/utils\"]\n\n",
+    ));
+    for index in 0..15 {
+        source.push_str(&format!(
+            "[element.\"Desktop.Views.V{index:02}\"]\nkind = \"module\"\npath = [\"packages/desktop/src/components/v{index:02}\"]\n\n"
+        ));
+    }
+    temp.write_model("01-components.toml", &source);
     let query = "packages/desktop/src/components";
     let report = slice(temp.root(), input(&[], &[query], &[], false));
 
@@ -1094,7 +1117,7 @@ fn ResolveElement十三字段与源文件开关() {
     assert_eq!(value["summary"], json!("应用根"), "summary 透传");
     assert_eq!(
         value["modelFile"],
-        json!(".dev-team/architecture/graph/model/01-gaps.toml"),
+        json!(".dev-team/architecture/models/App.toml"),
         "modelFile 精确到文件"
     );
     assert_eq!(
@@ -1418,4 +1441,80 @@ fn load_config调用点传str根与known切片() {
             .any(|line| line.contains("pub fn resolve(root: &str, input: ResolveInput)")),
         "`resolve` 公开签名与本批前逐字相同"
     );
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单
+/// ——「每元素一份 toml」形态（关系归其 `from` 元素的文件）。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
+}
+
+/// 按 FQN 落一份元素模型文件（`<archi_models_dir>/<段链去叶段>/<叶段>.toml`）。
+fn write_element_model(root: &Path, fqn: &str, body: &str) {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut dir = foundation::layout::archi_models_dir(root);
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        dir = dir.join(segment);
+    }
+    std::fs::create_dir_all(&dir).expect("创建模型分段目录失败");
+    std::fs::write(dir.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
 }

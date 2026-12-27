@@ -1,0 +1,4 @@
+[element."App.Mod"]
+kind = "module"
+entry = "src/mod/mod.rs"
+path = ["./src/mod/"]

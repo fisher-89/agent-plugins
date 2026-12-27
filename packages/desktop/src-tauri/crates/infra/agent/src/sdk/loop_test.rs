@@ -4860,7 +4860,7 @@ async fn 计数轴隔离_续跑不增轮数且run_started恰一条() {
 // archi-graph-doc-agent：执行臂三分派（`LoopTurn.archi` 上下文路由）+ 成员校验
 // 矩阵外拒绝 + 两 archi 名在守卫链后段零拦截
 //
-// 装置：真实 tempdir 模型（`.dev-team/architecture/graph/model/*.toml`）+ 真实
+// 装置：真实 tempdir 模型（`.dev-team/architecture/models/*.toml`）+ 真实
 // `ArchiContext`（读面即被测语义，执行体不 mock）；loop 直驱与既有 explore
 // 注入面用例同口径。
 // ---------------------------------------------------------------------------
@@ -4879,11 +4879,82 @@ const ARCHI_CORE: &str = concat!(
     "summary = \"认证域\"\n",
 );
 
-/// 落一个模型文件（`.dev-team/architecture/graph/model/`）。
-fn archi_write_model(root: &Path, name: &str, content: &str) {
-    let dir = root.join(".dev-team/architecture/graph/model");
-    std::fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-    std::fs::write(dir.join(name), content).expect("写模型文件失败");
+/// 落模型声明：把夹具源**按元素拆分**为每元素一份
+/// `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（关系归其 `from` 元素的文件）。
+fn archi_write_model(root: &Path, _name: &str, content: &str) {
+    for (fqn, body) in split_model_source(content) {
+        let segments: Vec<&str> = fqn.split('.').collect();
+        let leaf = segments.last().copied().unwrap_or(fqn.as_str());
+        let mut path = foundation::layout::archi_models_dir(root);
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            path = path.join(segment);
+        }
+        std::fs::create_dir_all(&path).expect("创建模型分段目录失败");
+        std::fs::write(path.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
+    }
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
 }
 
 /// 健康合成根（模型在盘；archi 执行体真实读盘）。
@@ -4963,13 +5034,13 @@ async fn archi分派两工具到执行体且结果非错误() {
             // AC-1 / AC-10：声明位置单点（`modelFile` repo 相对 + `modelLine` 行号）
             assert!(
                 payload["element"]["modelFile"].as_str().is_some_and(
-                    |file| file.ends_with(".dev-team/architecture/graph/model/01-core.toml")
+                    |file| file.ends_with(".dev-team/architecture/models/App/Auth.toml")
                 ),
                 "{tool}: modelFile 指向声明文件，实际: {payload}"
             );
             assert_eq!(
                 payload["element"]["modelLine"],
-                serde_json::json!(5),
+                serde_json::json!(1),
                 "{tool}: modelLine 指向 `[element.\"App.Auth\"]` 表头行"
             );
         }
@@ -5027,14 +5098,15 @@ async fn archi执行臂结果只取自铸造根且换根即换内容() {
                 "{tag}: 命中元素的 fqn 只来自铸造根（换 root 即换内容）"
             );
             assert!(
-                payload["element"]["modelFile"].as_str().is_some_and(
-                    |file| file.ends_with(".dev-team/architecture/graph/model/01-model.toml")
-                ),
+                payload["element"]["modelFile"]
+                    .as_str()
+                    .is_some_and(|file| file
+                        .ends_with(&format!(".dev-team/architecture/models/{expected}.toml"))),
                 "{tag}: modelFile 指向铸造根下的模型文件，实际: {payload}"
             );
             assert_eq!(
                 payload["element"]["modelLine"],
-                serde_json::json!(2),
+                serde_json::json!(1),
                 "{tag}: modelLine 指向铸造根模型文件的表头行"
             );
         }
@@ -5454,7 +5526,7 @@ async fn archi面档位两工具放行写面按档判() {
                 "tu_write",
                 "write",
                 serde_json::json!({
-                    "path": ".dev-team/architecture/graph/model/99-denied.toml",
+                    "path": ".dev-team/architecture/models/99-denied.toml",
                     "content": "[element.\"Denied\"]\nkind = \"module\"\n",
                 }),
             ),
@@ -5489,7 +5561,7 @@ async fn archi面档位两工具放行写面按档判() {
     assert!(write_result.2, "default 档写面被拒（is_error 回灌）");
     assert!(
         !dir.path()
-            .join(".dev-team/architecture/graph/model/99-denied.toml")
+            .join(".dev-team/architecture/models/99-denied.toml")
             .exists(),
         "被拒写面零落盘"
     );
@@ -5505,7 +5577,7 @@ async fn archi面档位两工具放行写面按档判() {
                     "tu_write",
                     "write",
                     serde_json::json!({
-                        "path": ".dev-team/architecture/graph/model/98-allowed.toml",
+                        "path": ".dev-team/architecture/models/98-allowed.toml",
                         "content": "[element.\"Allowed\"]\nkind = \"module\"\n",
                     }),
                 ),
@@ -5530,7 +5602,7 @@ async fn archi面档位两工具放行写面按档判() {
         assert!(!results[0].2, "{mode:?} 档：写面放行（is_error = false）");
         assert!(
             dir.path()
-                .join(".dev-team/architecture/graph/model/98-allowed.toml")
+                .join(".dev-team/architecture/models/98-allowed.toml")
                 .exists(),
             "{mode:?} 档：文件落盘"
         );
@@ -5546,7 +5618,7 @@ async fn archi面write新建与edit改summary行落盘且保护零拦截() {
                 "tu_new",
                 "write",
                 serde_json::json!({
-                    "path": ".dev-team/architecture/graph/model/09-x.toml",
+                    "path": ".dev-team/architecture/models/App/Auth/Token.toml",
                     "content": "[element.\"App.Auth.Token\"]\nkind = \"module\"\n",
                 }),
             ),
@@ -5554,7 +5626,7 @@ async fn archi面write新建与edit改summary行落盘且保护零拦截() {
                 "tu_edit",
                 "edit",
                 serde_json::json!({
-                    "path": ".dev-team/architecture/graph/model/01-core.toml",
+                    "path": ".dev-team/architecture/models/App/Auth.toml",
                     "old_string": "summary = \"认证域\"",
                     "new_string": "summary = \"新认证域\"",
                 }),
@@ -5588,11 +5660,11 @@ async fn archi面write新建与edit改summary行落盘且保护零拦截() {
     }
     let created = dir
         .path()
-        .join(".dev-team/architecture/graph/model/09-x.toml");
+        .join(".dev-team/architecture/models/App/Auth/Token.toml");
     assert!(created.exists(), "write 新建文件落盘");
     let edited = std::fs::read_to_string(
         dir.path()
-            .join(".dev-team/architecture/graph/model/01-core.toml"),
+            .join(".dev-team/architecture/models/App/Auth.toml"),
     )
     .expect("读既有模型文件");
     assert!(
@@ -5622,7 +5694,7 @@ async fn archi面写坏模型读面is_error带file_line且run不中断() {
                 "tu_bad",
                 "write",
                 serde_json::json!({
-                    "path": ".dev-team/architecture/graph/model/02-bad.toml",
+                    "path": ".dev-team/architecture/models/02-bad.toml",
                     "content": "[element.\"Broken\"\nkind = \"module\"\n",
                 }),
             ),
@@ -5652,7 +5724,7 @@ async fn archi面写坏模型读面is_error带file_line且run不中断() {
     assert!(!written.2, "写入本身零 Err（无新增写前校验插口）");
     assert!(
         dir.path()
-            .join(".dev-team/architecture/graph/model/02-bad.toml")
+            .join(".dev-team/architecture/models/02-bad.toml")
             .exists(),
         "坏模型照常落盘（写入面不校验）"
     );
@@ -8669,16 +8741,14 @@ fn loop_turn_with_before_done(cwd: &Path, mode: AgentPermissionMode) -> LoopTurn
 
 /// 落一份单元素模型（`App` 包根 + `App.Auth` 模块，后者认领 `src/auth/`）。
 fn write_archi_model(cwd: &Path) {
-    let relative = format!(
-        "{}/01-core.toml",
-        foundation::layout::archi_graph_model_rel_dir()
+    let root = foundation::layout::archi_models_rel_dir();
+    write_file(
+        &cwd.join(format!("{root}/App.toml")),
+        concat!("[element.\"App\"]\n", "kind = \"package\"\n"),
     );
     write_file(
-        &cwd.join(relative),
+        &cwd.join(format!("{root}/App/Auth.toml")),
         concat!(
-            "[element.\"App\"]\n",
-            "kind = \"package\"\n",
-            "\n",
             "[element.\"App.Auth\"]\n",
             "kind = \"module\"\n",
             "path = [\"./src/auth/\"]\n",
@@ -8702,8 +8772,8 @@ async fn 自然收敛支自检notice先于turn_done() {
     let model_path = dir
         .path()
         .join(format!(
-            "{}/02-new.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            "{}/App/Core.toml",
+            foundation::layout::archi_models_rel_dir()
         ))
         .to_string_lossy()
         .into_owned();
@@ -8769,8 +8839,8 @@ async fn t1标记跨轮累积() {
     let model_path = dir
         .path()
         .join(format!(
-            "{}/02-new.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            "{}/App/Core.toml",
+            foundation::layout::archi_models_rel_dir()
         ))
         .to_string_lossy()
         .into_owned();
@@ -8970,8 +9040,8 @@ async fn turn_done收口形态不因自检改变() {
     let model_path = dir
         .path()
         .join(format!(
-            "{}/02-new.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            "{}/App/Core.toml",
+            foundation::layout::archi_models_rel_dir()
         ))
         .to_string_lossy()
         .into_owned();
@@ -9066,8 +9136,8 @@ async fn 未装配钩子的会话即便有archi工具也零notice() {
     let model_path = dir
         .path()
         .join(format!(
-            "{}/02-new.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            "{}/App/Core.toml",
+            foundation::layout::archi_models_rel_dir()
         ))
         .to_string_lossy()
         .into_owned();
@@ -9114,8 +9184,8 @@ async fn 自检不追加请求() {
     let model_path = dir
         .path()
         .join(format!(
-            "{}/02-new.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            "{}/App/Core.toml",
+            foundation::layout::archi_models_rel_dir()
         ))
         .to_string_lossy()
         .into_owned();
@@ -9157,13 +9227,13 @@ async fn 被拒的模型写入不置位t1() {
     let model_path = dir
         .path()
         .join(format!(
-            "{}/02-new.toml",
-            foundation::layout::archi_graph_model_rel_dir()
+            "{}/App/Core.toml",
+            foundation::layout::archi_models_rel_dir()
         ))
         .to_string_lossy()
         .into_owned();
     let lock = agent::SessionProtectRule {
-        glob: format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+        glob: format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
         reason: "该路径受相位锁保护：%s（经 %t 工具）。不要改用其他命令或工具尝试绕过。".to_owned(),
     };
     let turn = LoopTurn {
@@ -9193,8 +9263,8 @@ async fn 被拒的模型写入不置位t1() {
     assert!(
         !dir.path()
             .join(format!(
-                "{}/02-new.toml",
-                foundation::layout::archi_graph_model_rel_dir()
+                "{}/App/Core.toml",
+                foundation::layout::archi_models_rel_dir()
             ))
             .exists(),
         "写入被保护闸拦下（文件未落盘）"

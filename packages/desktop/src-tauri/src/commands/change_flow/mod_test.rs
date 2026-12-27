@@ -6058,33 +6058,32 @@ async fn initialize的terminal一臂_门禁红即停且报告照落盘() {
     )
     .expect("写 config 失败");
 
-    let model_dir = foundation::layout::archi_graph_model_dir(&worktree);
-    fs::create_dir_all(&model_dir).expect("建模型声明目录失败");
-    fs::write(
-        model_dir.join("01-app.toml"),
-        concat!(
-            "[element.\"App\"]\n",
-            "kind = \"package\"\n",
-            "path = [\"./src/\"]\n",
-            "\n",
-            "[element.\"App.A\"]\n",
-            "kind = \"module\"\n",
-            "path = [\"./src/a/\"]\n",
-            "\n",
-            "[element.\"App.B\"]\n",
-            "kind = \"module\"\n",
-            "path = [\"./src/b/\"]\n",
-            "\n",
-            "[element.\"App.C\"]\n",
-            "kind = \"module\"\n",
-            "path = [\"./src/c/\"]\n",
-            "\n",
-            "[[relation]]\n",
-            "from = \"App.A\"\n",
-            "to = \"App.B\"\n",
+    // 每元素一份 toml（路径由 FQN 派生）：出边住 `from` 元素自己的文件
+    let model_dir = foundation::layout::archi_models_dir(&worktree);
+    fs::create_dir_all(model_dir.join("App")).expect("建模型分段目录失败");
+    for (relative, content) in [
+        (
+            "App.toml",
+            "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\n",
         ),
-    )
-    .expect("写模型文件失败");
+        (
+            "App/A.toml",
+            concat!(
+                "[element.\"App.A\"]\nkind = \"module\"\npath = [\"./src/a/\"]\n",
+                "\n[[relation]]\nfrom = \"App.A\"\nto = \"App.B\"\n",
+            ),
+        ),
+        (
+            "App/B.toml",
+            "[element.\"App.B\"]\nkind = \"module\"\npath = [\"./src/b/\"]\n",
+        ),
+        (
+            "App/C.toml",
+            "[element.\"App.C\"]\nkind = \"module\"\npath = [\"./src/c/\"]\n",
+        ),
+    ] {
+        fs::write(model_dir.join(relative), content).expect("写模型文件失败");
+    }
     for (relative, content) in [
         ("src/a/x.ts", "import { y } from '../c/y';\n"),
         ("src/b/z.ts", "export const z = 1;\n"),
@@ -6355,7 +6354,7 @@ async fn 检查步的三种非绿结论() {
     );
 
     // ② cancel 置位 ⇒ fault = Stopped（模型在盘才有扫描面，取消才可见）
-    let model_dir = foundation::layout::archi_graph_model_dir(Path::new(&root));
+    let model_dir = foundation::layout::archi_models_dir(Path::new(&root));
     fs::create_dir_all(&model_dir).expect("建模型声明目录失败");
     fs::write(
         model_dir.join("02-app.toml"),

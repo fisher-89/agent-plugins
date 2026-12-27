@@ -19,11 +19,11 @@ use crate::scan::is_generated_file_name;
 
 use super::paths::{
     api_path, api_rel, checked_root, contract_path, crate_root, dir_segments, directory,
-    duplicate_entry, duplicate_root, entry_state, generated_kind, generated_rel, generation_entry,
-    is_fqn, is_module_segment, is_rust_keyword, language_of, leaf_name, main_root, module_name,
-    normalize_root, range_covers, ranges_overlap, ranges_strictly_held, rust_module_path,
-    ts_import_specifier, within_path, EntryForm, EntryProblem, EntryState, GeneratedKind, Language,
-    RootConflict,
+    duplicate_entry, duplicate_root, element_path, entry_state, generated_kind, generated_rel,
+    generation_entry, is_fqn, is_module_segment, is_rust_keyword, language_of, leaf_name,
+    main_root, module_name, normalize_root, range_covers, ranges_overlap, ranges_strictly_held,
+    rust_module_path, ts_import_specifier, within_path, EntryForm, EntryProblem, EntryState,
+    GeneratedKind, Language, RootConflict,
 };
 
 /// 显式 `api` 的被测元素（`api` 三态探针：显式路径 / `"none"` / 省略）。
@@ -1241,12 +1241,12 @@ fn 形态判据三单点各一处定义() {
         );
     }
 
-    // 形态校验只经一处：`contract_path` 调 `is_fqn` 一次（协议地址一系走 `checked_root`）；
-    // `checked_root` 定义 1 + 八个消费面
+    // 形态校验只经一处：`contract_path` 与 `element_path` 各调 `is_fqn` 一次（协议地址
+    // 一系走 `checked_root`）；`checked_root` 定义 1 + 八个消费面
     assert_eq!(
         source.matches("!is_fqn(").count(),
-        1,
-        "`contract_path` 的形态校验经 `is_fqn` 一次（协议地址一系走 `checked_root`）"
+        2,
+        "`contract_path` / `element_path` 的形态校验各经 `is_fqn` 一次（协议地址一系走 `checked_root`）"
     );
     assert_eq!(
         source.matches("checked_root(").count(),
@@ -2676,24 +2676,30 @@ fn duplicate_root两消费面同源() {
             .map(|element| (element.fqn.as_str(), element.path.as_slice())),
     );
 
-    let source = concat!(
-        "[element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"./crates/shared/\"]\n\n",
-        "[element.\"App.Core.Beta\"]\nkind = \"module\"\npath = [\"crates\\\\shared\"]\n\n",
+    // 每元素一份源（文件即身份）：三元素各解析一次后合并——形状与旧的多元素单文件源
+    // 等价，且不触 `multipleElementsInFile`。
+    let outcomes: Vec<_> = [
+        "[element.\"App.Core.Alpha\"]\nkind = \"module\"\npath = [\"./crates/shared/\"]\n",
+        "[element.\"App.Core.Beta\"]\nkind = \"module\"\npath = [\"crates\\\\shared\"]\n",
         "[element.\"App.Core.Gamma\"]\nkind = \"module\"\npath = [\"crates/solo/\"]\n",
-    );
-    let outcome = TomlParser::parse(source);
-    assert!(
-        outcome.diagnostics.is_empty(),
-        "合成模型应零结构诊断：{:?}",
-        outcome.diagnostics
-    );
-    let from_model = duplicate_root(
+    ]
+    .into_iter()
+    .map(TomlParser::parse)
+    .collect();
+    for outcome in &outcomes {
+        assert!(
+            outcome.diagnostics.is_empty(),
+            "合成模型应零结构诊断：{:?}",
+            outcome.diagnostics
+        );
+    }
+    let from_model = duplicate_root(outcomes.iter().flat_map(|outcome| {
         outcome
             .model
             .elements
             .iter()
-            .map(|element| (element.fqn.as_str(), element.path.as_slice())),
-    );
+            .map(|element| (element.fqn.as_str(), element.path.as_slice()))
+    }));
 
     assert_eq!(from_dto, from_model, "两投影同源（同一判据、零第二套模型）");
     assert_eq!(from_dto.len(), 1, "同一模型下恰一处冲突：{from_dto:?}");
@@ -3144,8 +3150,8 @@ fn 索引落点两符号零命中() {
 
 /// 回归（契约 op）：`is_fqn` 的接口面描述所述行为复跑——非空、不含路径分隔符与盘符
 /// 前缀、无空段；`"App.Core.Archi"` 真，`""` / `".App"` / `"App..X"` / `"a/b"` /
-/// `"C:App"` 假；FQN 仍是契约资产落点派生的唯一前置（`contract_path` 一处 `!is_fqn(`
-/// 判据）。
+/// `"C:App"` 假；FQN 仍是契约资产与元素模型文件落点派生的唯一前置（`contract_path` /
+/// `element_path` 各一处 `!is_fqn(` 判据）。
 #[test]
 fn is_fqn判据与落盘派生前置回归() {
     assert!(is_fqn("App.Core.Archi"), "合法多段 FQN");
@@ -3157,8 +3163,8 @@ fn is_fqn判据与落盘派生前置回归() {
     let source = include_str!("paths.rs");
     assert_eq!(
         source.matches("!is_fqn(").count(),
-        1,
-        "`contract_path` 的形态校验经 `is_fqn` 一次（协议地址一系走 `checked_root`）"
+        2,
+        "`contract_path` / `element_path` 的形态校验各经 `is_fqn` 一次（协议地址一系走 `checked_root`）"
     );
     assert!(
         source.contains("pub fn leaf_name(") && source.contains("pub fn dir_segments("),
@@ -3190,4 +3196,227 @@ fn is_rust_keyword不含throw() {
         1,
         "词表项数仍 51（`throw` 不入表）"
     );
+}
+
+// ===========================================================================
+// 本变更（C3 / D-2 / AC-3）：`element_path` 写面自动寻址单点
+// ===========================================================================
+
+/// 正向：嵌套 FQN → `<archi_models_dir>/<段链去叶段>/<叶段>.toml`（与 `contract_path`
+/// 同段链、同叶段、扩展名差异）。
+#[test]
+fn element_path嵌套fqn逐段镜像目录() {
+    let root = Path::new("/tmp/workspace");
+    let path = element_path(root, "Backend.Core.Auth").expect("合法 FQN 可派生");
+    assert_eq!(
+        path,
+        archi_models_dir(root)
+            .join("Backend")
+            .join("Core")
+            .join("Auth.toml"),
+        "`<archi_models_dir>/<段链去叶段>/<叶段>.toml`"
+    );
+    assert!(
+        path.starts_with(archi_models_dir(root)),
+        "落点在 archi_models_dir 之下"
+    );
+    assert_eq!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("toml"),
+        "扩展名恒 `.toml`"
+    );
+}
+
+/// 边界：单段 FQN → `<archi_models_dir>/<FQN>.toml`（目录段为空、无空段）。
+#[test]
+fn element_path单段fqn落目录根() {
+    let root = Path::new("/tmp/workspace");
+    let path = element_path(root, "Backend").expect("单段合法 FQN 可派生");
+    assert_eq!(
+        path,
+        archi_models_dir(root).join("Backend.toml"),
+        "单段 FQN 落 models 目录根（目录段为空）"
+    );
+    assert!(
+        !path.to_string_lossy().contains("//"),
+        "路径零空段：{}",
+        path.display()
+    );
+}
+
+/// 异常：非法 FQN 一律 `None`（`is_fqn` 闸：空串 / 空段 / 路径分隔符 / 盘符前缀）。
+#[test]
+fn element_path非法fqn返回none() {
+    let root = Path::new("/tmp/workspace");
+    for bad in [
+        "",
+        "App..Auth",
+        "App.Auth.",
+        ".App",
+        ".",
+        "..",
+        "src/auth",
+        "src\\auth",
+        "C:x",
+        "C:\\x",
+        "App/Auth",
+        "App\\Auth",
+    ] {
+        assert!(
+            element_path(root, bad).is_none(),
+            "非法 FQN 返回 None：{bad:?}"
+        );
+    }
+}
+
+/// 回归：共用派生单点——任意合法 FQN 的 `element_path` 与 `contract_path` 去掉扩展名后
+/// 逐段相同；`api/paths.rs` 源码零第二份段派生（复用 `dir_segments` / `leaf_name`）。
+#[test]
+fn element_path与contract_path共用派生单点() {
+    let root = Path::new("/tmp/workspace");
+    for fqn in [
+        "App",
+        "App.Auth",
+        "Backend.Core.Archi.Edit",
+        "A.B.C.D.E.F.G.H.I.J",
+    ] {
+        let model = element_path(root, fqn).expect("合法 FQN 派生模型路径");
+        let doc = contract_path(root, fqn).expect("合法 FQN 派生产物路径");
+        assert_eq!(
+            model.with_extension(""),
+            doc.with_extension(""),
+            "{fqn}：两路径除末段扩展名外逐段一致"
+        );
+        assert_eq!(
+            model.parent(),
+            doc.parent(),
+            "{fqn}：两路径同目录（模型 toml 与 md 同目录伴生）"
+        );
+        assert_eq!(
+            model.file_name().and_then(|name| name.to_str()),
+            Some(format!("{}.toml", leaf_name(fqn)).as_str()),
+            "{fqn}：末段 = `<叶段>.toml`"
+        );
+    }
+
+    // 非法 FQN 两函数同返 None
+    for bad in ["", "App..Auth", "App/Auth", "C:\\x"] {
+        assert!(
+            element_path(root, bad).is_none() && contract_path(root, bad).is_none(),
+            "非法 FQN 两函数同返 None：{bad:?}"
+        );
+    }
+
+    // 源码自证：零第二份段派生（复用 dir_segments / leaf_name / dir_of）
+    let source = include_str!("paths.rs");
+    let body = source
+        .split("pub fn element_path(")
+        .nth(1)
+        .expect("element_path 定义在位")
+        .split("\n}")
+        .next()
+        .unwrap_or_default();
+    assert!(
+        body.contains("is_fqn") && body.contains("leaf_name") && body.contains("dir_of"),
+        "element_path 复用 is_fqn / leaf_name / dir_of（零第二份段派生）：{body}"
+    );
+    assert!(
+        !body.contains("split('.')") && !body.contains("rsplit('.')"),
+        "element_path 体内零手写段切分：{body}"
+    );
+}
+
+/// 边界：root 六形态（空 / `.` / 相对 / 尾分隔符 / 不存在根 / 超长）→ 纯推导同形（无
+/// IO、不 panic）；fqn 侧 10 段深 FQN / 1200 字符超长 / emoji / 空格放行。
+#[test]
+fn element_path参数边界() {
+    // root 形态
+    let cases: [&str; 6] = [
+        "",
+        ".",
+        "relative/workspace",
+        "/tmp/workspace/",
+        "/tmp/不存在的工作区-π",
+        &"r".repeat(1200),
+    ];
+    for root in cases {
+        let path = element_path(Path::new(root), "App.Auth").expect("合法 FQN 派生不 panic");
+        assert!(
+            path.ends_with(Path::new("App").join("Auth.toml")),
+            "root = {root:?} 时仍逐段映射：{}",
+            path.display()
+        );
+        assert!(
+            path.starts_with(archi_models_dir(Path::new(root))),
+            "root = {root:?} 时落点在 archi_models_dir 之下"
+        );
+    }
+
+    // 反斜杠尾分隔符 root（Windows 形态）：纯推导不 panic
+    let windows_root = element_path(Path::new("C:\\workspace"), "App.Auth").expect("可派生");
+    assert!(windows_root.ends_with("Auth.toml"));
+
+    // fqn 形态：10 段深 / 1200 字符 / emoji / 空格
+    let root = Path::new("/tmp/workspace");
+    let deep = element_path(root, "A.B.C.D.E.F.G.H.I.J").expect("10 段深 FQN 派生");
+    assert_eq!(
+        deep,
+        archi_models_dir(root)
+            .join("A")
+            .join("B")
+            .join("C")
+            .join("D")
+            .join("E")
+            .join("F")
+            .join("G")
+            .join("H")
+            .join("I")
+            .join("J.toml"),
+        "10 段深 FQN 逐段映射"
+    );
+    let long_fqn = "L".repeat(1200);
+    let long = element_path(root, &long_fqn).expect("1200 字符 FQN 派生不截断");
+    assert_eq!(
+        long.file_name().and_then(|name| name.to_str()),
+        Some(format!("{long_fqn}.toml").as_str()),
+        "1200 字符 FQN 不截断"
+    );
+    for special in ["App.🚀Auth", "App.Space Auth"] {
+        assert!(
+            element_path(root, special).is_some(),
+            "emoji / 空格 FQN 由 is_fqn 三条判据放行：{special:?}"
+        );
+    }
+}
+
+/// 异常 / 回归：`is_fqn` 非法与合法全集逐值断言。
+#[test]
+fn is_fqn非法与合法全集() {
+    for bad in [
+        "",
+        "/",
+        "\\",
+        "C:",
+        "C:x",
+        "C:\\x",
+        ".",
+        "App.",
+        ".App",
+        "App..Auth",
+        "App/Auth",
+        "App\\Auth",
+    ] {
+        assert!(!is_fqn(bad), "非法 FQN：{bad:?}");
+    }
+    let long_single = "S".repeat(1200);
+    for good in [
+        "Backend",
+        "App.Auth",
+        "A.B.C.D.E.F.G.H.I.J",
+        long_single.as_str(),
+        "App.🚀Auth",
+        "App.Space Auth",
+    ] {
+        assert!(is_fqn(good), "合法 FQN：{good:?}");
+    }
 }

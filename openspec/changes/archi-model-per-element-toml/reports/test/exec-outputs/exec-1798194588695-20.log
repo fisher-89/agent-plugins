@@ -1,0 +1,971 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\agent)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\archi)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\checks)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\notification)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\store)
+       Fixed crates\core\archi\src\edit\mod_test.rs (4 fixes)
+warning: constant `DELETE_SOURCE` is never used
+   --> crates\core\archi\src\edit\mod_test.rs:316:7
+    |
+316 | const DELETE_SOURCE: &str = concat!(
+    |       ^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `doc_text` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:2513:4
+     |
+2513 | fn doc_text(source: &str) -> String {
+     |    ^^^^^^^^
+
+warning: constant `SUBTREE_SOURCE` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3417:7
+     |
+3417 | const SUBTREE_SOURCE: &str = concat!(
+     |       ^^^^^^^^^^^^^^
+
+warning: constant `E2_VIOLATION_SOURCE` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3434:7
+     |
+3434 | const E2_VIOLATION_SOURCE: &str = concat!(
+     |       ^^^^^^^^^^^^^^^^^^^
+
+warning: function `nine_block_source` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3477:4
+     |
+3477 | fn nine_block_source() -> String {
+     |    ^^^^^^^^^^^^^^^^^
+
+warning: function `header_order` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3489:4
+     |
+3489 | fn header_order(content: &str) -> Vec<String> {
+     |    ^^^^^^^^^^^^
+
+warning: function `body_of` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3565:4
+     |
+3565 | fn body_of<'a>(source: &'a str, signature: &str) -> &'a str {
+     |    ^^^^^^^
+
+warning: `archi` (lib test) generated 7 warnings
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\archi)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\checks)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\infra\agent)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri\crates\core\workflow)
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\archi-model-per-element-toml\packages\desktop\src-tauri)
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\compose_test.rs:5828:49
+     |
+5828 |         format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+     |                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+5828 -         format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+5828 +         format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
+     |
+
+error[E0425]: cannot find function `contract_lock_template` in module `crate::sdk::protect`
+    --> crates\infra\agent\src\compose_test.rs:5843:30
+     |
+5843 |         crate::sdk::protect::contract_lock_template().to_owned(),
+     |                              ^^^^^^^^^^^^^^^^^^^^^^ not found in `crate::sdk::protect`
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\compose_test.rs:5869:37
+     |
+5869 |                 foundation::layout::archi_graph_model_rel_dir()
+     |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+5869 -                 foundation::layout::archi_graph_model_rel_dir()
+5869 +                 foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\compose_test.rs:5937:41
+     |
+5937 |                     foundation::layout::archi_graph_model_rel_dir()
+     |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+5937 -                     foundation::layout::archi_graph_model_rel_dir()
+5937 +                     foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\compose_test.rs:7528:41
+     |
+7528 |                     foundation::layout::archi_graph_model_rel_dir()
+     |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+7528 -                     foundation::layout::archi_graph_model_rel_dir()
+7528 +                     foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `contract_lock_template` in module `crate::sdk::protect`
+    --> crates\infra\agent\src\compose_test.rs:7549:41
+     |
+7549 |     let contract = crate::sdk::protect::contract_lock_template();
+     |                                         ^^^^^^^^^^^^^^^^^^^^^^ not found in `crate::sdk::protect`
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\compose_test.rs:7563:41
+     |
+7563 |                     foundation::layout::archi_graph_model_rel_dir()
+     |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+7563 -                     foundation::layout::archi_graph_model_rel_dir()
+7563 +                     foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\compose_test.rs:8725:33
+     |
+8725 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+8725 -             foundation::layout::archi_graph_model_rel_dir()
+8725 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `layout`
+   --> crates\infra\agent\src\sdk\protect\mod_test.rs:905:43
+    |
+905 |         glob: format!("**/{}/**", layout::archi_graph_model_rel_dir()),
+    |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+905 -         glob: format!("**/{}/**", layout::archi_graph_model_rel_dir()),
+905 +         glob: format!("**/{}/**", layout::archi_models_rel_dir()),
+    |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `layout`
+   --> crates\infra\agent\src\sdk\protect\mod_test.rs:914:45
+    |
+914 |         &format!("{}/01-core.toml", layout::archi_graph_model_rel_dir()),
+    |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+914 -         &format!("{}/01-core.toml", layout::archi_graph_model_rel_dir()),
+914 +         &format!("{}/01-core.toml", layout::archi_models_rel_dir()),
+    |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `layout`
+   --> crates\infra\agent\src\sdk\protect\mod_test.rs:979:59
+    |
+979 |                     { "glob": format!("**/{}/**", layout::archi_graph_model_rel_dir()), "reason": "用户自定义理由" }
+    |                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+979 -                     { "glob": format!("**/{}/**", layout::archi_graph_model_rel_dir()), "reason": "用户自定义理由" }
+979 +                     { "glob": format!("**/{}/**", layout::archi_models_rel_dir()), "reason": "用户自定义理由" }
+    |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `layout`
+    --> crates\infra\agent\src\sdk\protect\mod_test.rs:1062:50
+     |
+1062 |             rules::resolve(root.path(), &layout::archi_graph_model_rel_dir()).expect("可归一")
+     |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+1062 -             rules::resolve(root.path(), &layout::archi_graph_model_rel_dir()).expect("可归一")
+1062 +             rules::resolve(root.path(), &layout::archi_models_rel_dir()).expect("可归一")
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `layout`
+    --> crates\infra\agent\src\sdk\protect\mod_test.rs:1247:60
+     |
+1247 |     let command = format!("cat > {}/01-core.toml", layout::archi_graph_model_rel_dir());
+     |                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+1247 -     let command = format!("cat > {}/01-core.toml", layout::archi_graph_model_rel_dir());
+1247 +     let command = format!("cat > {}/01-core.toml", layout::archi_models_rel_dir());
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `layout`
+    --> crates\infra\agent\src\sdk\protect\mod_test.rs:1252:21
+     |
+1252 |             layout::archi_graph_model_rel_dir()
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+1252 -             layout::archi_graph_model_rel_dir()
+1252 +             layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `contract_lock_template` in module `reason`
+   --> crates\infra\agent\src\sdk\protect\reason_test.rs:384:33
+    |
+384 |     ReasonKind::Session(reason::contract_lock_template().to_owned())
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^ not found in `reason`
+
+error[E0425]: cannot find function `contract_lock_template` in module `reason`
+   --> crates\infra\agent\src\sdk\protect\reason_test.rs:424:28
+    |
+424 |     let template = reason::contract_lock_template();
+    |                            ^^^^^^^^^^^^^^^^^^^^^^ not found in `reason`
+
+error[E0425]: cannot find function `contract_lock_template` in module `reason`
+   --> crates\infra\agent\src\sdk\protect\reason_test.rs:470:28
+    |
+470 |     let contract = reason::contract_lock_template();
+    |                            ^^^^^^^^^^^^^^^^^^^^^^ not found in `reason`
+
+error[E0425]: cannot find function `contract_lock_template` in module `reason`
+   --> crates\infra\agent\src\sdk\protect\reason_test.rs:504:21
+    |
+504 |             reason::contract_lock_template(),
+    |                     ^^^^^^^^^^^^^^^^^^^^^^ not found in `reason`
+
+error[E0425]: cannot find function `contract_lock_template` in module `reason`
+   --> crates\infra\agent\src\sdk\protect\reason_test.rs:505:21
+    |
+505 |             reason::contract_lock_template()
+    |                     ^^^^^^^^^^^^^^^^^^^^^^ not found in `reason`
+
+error[E0425]: cannot find function `contract_lock_template` in module `reason`
+   --> crates\infra\agent\src\sdk\protect\reason_test.rs:517:17
+    |
+517 |         reason::contract_lock_template(),
+    |                 ^^^^^^^^^^^^^^^^^^^^^^ not found in `reason`
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `layout`
+   --> crates\infra\agent\src\sdk\protect\rules_test.rs:908:21
+    |
+908 |             layout::archi_graph_model_rel_dir()
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+908 -             layout::archi_graph_model_rel_dir()
+908 +             layout::archi_models_rel_dir()
+    |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\sdk\archi_drift_view_test.rs:34:35
+    |
+ 34 |     let dir = foundation::layout::archi_graph_model_dir(root);
+    |                                   ^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:151:1
+    |
+151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+    | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+ 34 -     let dir = foundation::layout::archi_graph_model_dir(root);
+ 34 +     let dir = foundation::layout::archi_models_dir(root);
+    |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:4389:41
+     |
+4389 |     let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+     |                                         ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4389 -     let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+4389 +     let model_dir = foundation::layout::archi_models_dir(dir.path());
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:4486:34
+     |
+4486 |             !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+     |                                  ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4486 -             !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+4486 +             !foundation::layout::archi_models_dir(dir.path()).exists(),
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:4537:30
+     |
+4537 |         !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+     |                              ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4537 -         !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+4537 +         !foundation::layout::archi_models_dir(dir.path()).exists(),
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:4547:41
+     |
+4547 |     let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+     |                                         ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4547 -     let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+4547 +     let model_dir = foundation::layout::archi_models_dir(dir.path());
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:4583:41
+     |
+4583 |     let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+     |                                         ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4583 -     let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
+4583 +     let model_dir = foundation::layout::archi_models_dir(dir.path());
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:4649:30
+     |
+4649 |         !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+     |                              ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4649 -         !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+4649 +         !foundation::layout::archi_models_dir(dir.path()).exists(),
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:8674:29
+     |
+8674 |         foundation::layout::archi_graph_model_rel_dir()
+     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+8674 -         foundation::layout::archi_graph_model_rel_dir()
+8674 +         foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:8706:33
+     |
+8706 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+8706 -             foundation::layout::archi_graph_model_rel_dir()
+8706 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:8773:33
+     |
+8773 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+8773 -             foundation::layout::archi_graph_model_rel_dir()
+8773 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:8974:33
+     |
+8974 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+8974 -             foundation::layout::archi_graph_model_rel_dir()
+8974 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:9070:33
+     |
+9070 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+9070 -             foundation::layout::archi_graph_model_rel_dir()
+9070 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:9118:33
+     |
+9118 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+9118 -             foundation::layout::archi_graph_model_rel_dir()
+9118 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:9161:33
+     |
+9161 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+9161 -             foundation::layout::archi_graph_model_rel_dir()
+9161 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:9166:55
+     |
+9166 |         glob: format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+     |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+9166 -         glob: format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+9166 +         glob: format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\loop_test.rs:9197:37
+     |
+9197 |                 foundation::layout::archi_graph_model_rel_dir()
+     |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+9197 -                 foundation::layout::archi_graph_model_rel_dir()
+9197 +                 foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\sdk\preclose_test.rs:39:35
+    |
+ 39 |     let dir = foundation::layout::archi_graph_model_dir(root);
+    |                                   ^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:151:1
+    |
+151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+    | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+ 39 -     let dir = foundation::layout::archi_graph_model_dir(root);
+ 39 +     let dir = foundation::layout::archi_models_dir(root);
+    |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\sdk\preclose_test.rs:127:25
+    |
+127 |     foundation::layout::archi_graph_model_dir(root).join("01-test.toml")
+    |                         ^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:151:1
+    |
+151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+    | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+127 -     foundation::layout::archi_graph_model_dir(root).join("01-test.toml")
+127 +     foundation::layout::archi_models_dir(root).join("01-test.toml")
+    |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\sdk\preclose_test.rs:132:25
+    |
+132 |     foundation::layout::archi_graph_model_dir(root).join("02-new.toml")
+    |                         ^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:151:1
+    |
+151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+    | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+132 -     foundation::layout::archi_graph_model_dir(root).join("02-new.toml")
+132 +     foundation::layout::archi_models_dir(root).join("02-new.toml")
+    |
+
+error[E0425]: cannot find function `archi_graph_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\sdk\preclose_test.rs:169:37
+    |
+169 |     let graph = foundation::layout::archi_graph_dir(root.path());
+    |                                     ^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:181:1
+    |
+181 | pub fn archi_rel_dir() -> String {
+    | -------------------------------- similarly named function `archi_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+169 -     let graph = foundation::layout::archi_graph_dir(root.path());
+169 +     let graph = foundation::layout::archi_rel_dir(root.path());
+    |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\sdk\preclose_test.rs:282:40
+    |
+282 |     let relative = foundation::layout::archi_graph_model_rel_dir();
+    |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+282 -     let relative = foundation::layout::archi_graph_model_rel_dir();
+282 +     let relative = foundation::layout::archi_models_rel_dir();
+    |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\runner_test.rs:2419:35
+     |
+2419 |     let dir = foundation::layout::archi_graph_model_dir(root);
+     |                                   ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+2419 -     let dir = foundation::layout::archi_graph_model_dir(root);
+2419 +     let dir = foundation::layout::archi_models_dir(root);
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\runner_test.rs:4111:55
+     |
+4111 |         glob: format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+     |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4111 -         glob: format!("**/{}/**", foundation::layout::archi_graph_model_rel_dir()),
+4111 +         glob: format!("**/{}/**", foundation::layout::archi_models_rel_dir()),
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\runner_test.rs:4129:33
+     |
+4129 |             foundation::layout::archi_graph_model_rel_dir()
+     |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:188:1
+     |
+ 188 | pub fn archi_models_rel_dir() -> String {
+     | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4129 -             foundation::layout::archi_graph_model_rel_dir()
+4129 +             foundation::layout::archi_models_rel_dir()
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> crates\infra\agent\src\sdk\runner_test.rs:4569:38
+     |
+4569 |     let target = foundation::layout::archi_graph_model_dir(&root).join(PROTECT_CHAIN_MODEL_FILE);
+     |                                      ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+4569 -     let target = foundation::layout::archi_graph_model_dir(&root).join(PROTECT_CHAIN_MODEL_FILE);
+4569 +     let target = foundation::layout::archi_models_dir(&root).join(PROTECT_CHAIN_MODEL_FILE);
+     |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\archi_knowledge_test.rs:249:33
+    |
+249 |             foundation::layout::archi_graph_model_rel_dir()
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+249 -             foundation::layout::archi_graph_model_rel_dir()
+249 +             foundation::layout::archi_models_rel_dir()
+    |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\archi_knowledge_test.rs:300:47
+    |
+300 |         !source.contains(&foundation::layout::archi_graph_model_rel_dir()),
+    |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+300 -         !source.contains(&foundation::layout::archi_graph_model_rel_dir()),
+300 +         !source.contains(&foundation::layout::archi_models_rel_dir()),
+    |
+
+error[E0425]: cannot find function `archi_graph_model_rel_dir` in module `foundation::layout`
+   --> crates\infra\agent\src\archi_knowledge_test.rs:310:33
+    |
+310 |             foundation::layout::archi_graph_model_rel_dir()
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: crates\core\foundation\src\layout\mod.rs:188:1
+    |
+188 | pub fn archi_models_rel_dir() -> String {
+    | --------------------------------------- similarly named function `archi_models_rel_dir` defined here
+    |
+help: a function with a similar name exists
+    |
+310 -             foundation::layout::archi_graph_model_rel_dir()
+310 +             foundation::layout::archi_models_rel_dir()
+    |
+
+error[E0609]: no field `file` on type `std::option::Option<archi::ModelWrite>`
+   --> crates\infra\agent\src\sdk\archi_tool_test.rs:755:44
+    |
+755 |         fs::read_to_string(&expected.write.file).expect("读目标失败"),
+    |                                            ^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+755 |         fs::read_to_string(&expected.write.unwrap().file).expect("读目标失败"),
+    |                                            +++++++++
+
+error[E0609]: no field `content` on type `std::option::Option<archi::ModelWrite>`
+   --> crates\infra\agent\src\sdk\archi_tool_test.rs:756:24
+    |
+756 |         expected.write.content,
+    |                        ^^^^^^^ unknown field
+    |
+help: one of the expressions' fields has a field of the same name
+    |
+756 |         expected.write.unwrap().content,
+    |                        +++++++++
+
+error[E0609]: no field `file` on type `sdk::mount::WriteLimits`
+   --> crates\infra\agent\src\sdk\archi_tool_test.rs:945:89
+    |
+945 |             json!({ "action": "upsert", "element": "App.Auth", "file": big(WRITE_LIMITS.file) }),
+    |                                                                                         ^^^^ unknown field
+    |
+    = note: available fields are: `fqn`, `path_items`, `path_item`, `metadata_items`, `metadata_key` ... and 5 others
+
+error[E0609]: no field `reordered` on type `archi::WriteOutcome`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:2196:21
+     |
+2196 |     assert!(planned.reordered.moved >= 1, "计划面已报搬迁");
+     |                     ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `reordered` on type `archi::WriteOutcome`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:2206:23
+     |
+2206 |         json!(planned.reordered.moved),
+     |                       ^^^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `removed`, `write`, `warnings`, `changed` ... and 4 others
+
+error[E0609]: no field `content` on type `std::option::Option<archi::ModelWrite>`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:2210:37
+     |
+2210 |     assert_eq!(after, planned.write.content, "盘上字节 == 计划的 content");
+     |                                     ^^^^^^^ unknown field
+     |
+help: one of the expressions' fields has a field of the same name
+     |
+2210 |     assert_eq!(after, planned.write.unwrap().content, "盘上字节 == 计划的 content");
+     |                                     +++++++++
+
+error[E0609]: no field `file` on type `sdk::mount::WriteLimits`
+    --> crates\infra\agent\src\sdk\archi_tool_test.rs:4677:28
+     |
+4677 |         json!(WRITE_LIMITS.file),
+     |                            ^^^^ unknown field
+     |
+     = note: available fields are: `fqn`, `path_items`, `path_item`, `metadata_items`, `metadata_key` ... and 5 others
+
+error[E0609]: no field `file` on type `sdk::mount::WriteLimits`
+    --> crates\infra\agent\src\sdk\mount_test.rs:1796:70
+     |
+1796 |     assert_eq!(element_properties["file"]["maxLength"], WRITE_LIMITS.file);
+     |                                                                      ^^^^ unknown field
+     |
+     = note: available fields are: `fqn`, `path_items`, `path_item`, `metadata_items`, `metadata_key` ... and 5 others
+
+Some errors have detailed explanations: E0425, E0609.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `agent-runtime` (lib test) due to 57 previous errors
+warning: build failed, waiting for other jobs to finish...
+error[E0432]: unresolved import `foundation::layout::archi_graph_model_dir`
+  --> src\commands\archi\mod_test.rs:13:5
+   |
+13 | use foundation::layout::archi_graph_model_dir;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `archi_graph_model_dir` in `layout`
+   |
+help: a similar name exists in the module
+   |
+13 - use foundation::layout::archi_graph_model_dir;
+13 + use foundation::layout::archi_models_dir;
+   |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> src\commands\change_flow\mod_test.rs:6061:41
+     |
+6061 |     let model_dir = foundation::layout::archi_graph_model_dir(&worktree);
+     |                                         ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+6061 -     let model_dir = foundation::layout::archi_graph_model_dir(&worktree);
+6061 +     let model_dir = foundation::layout::archi_models_dir(&worktree);
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> src\commands\change_flow\mod_test.rs:6358:41
+     |
+6358 |     let model_dir = foundation::layout::archi_graph_model_dir(Path::new(&root));
+     |                                         ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+6358 -     let model_dir = foundation::layout::archi_graph_model_dir(Path::new(&root));
+6358 +     let model_dir = foundation::layout::archi_models_dir(Path::new(&root));
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> src\commands\exec\mod_test.rs:5392:35
+     |
+5392 |     let dir = foundation::layout::archi_graph_model_dir(root);
+     |                                   ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+5392 -     let dir = foundation::layout::archi_graph_model_dir(root);
+5392 +     let dir = foundation::layout::archi_models_dir(root);
+     |
+
+error[E0425]: cannot find function `archi_graph_model_dir` in module `foundation::layout`
+    --> src\commands\exec\mod_test.rs:5401:36
+     |
+5401 |     let path = foundation::layout::archi_graph_model_dir(root).join("01-core.toml");
+     |                                    ^^^^^^^^^^^^^^^^^^^^^
+     |
+    ::: crates\core\foundation\src\layout\mod.rs:151:1
+     |
+ 151 | pub fn archi_models_dir(root: &Path) -> PathBuf {
+     | ----------------------------------------------- similarly named function `archi_models_dir` defined here
+     |
+help: a function with a similar name exists
+     |
+5401 -     let path = foundation::layout::archi_graph_model_dir(root).join("01-core.toml");
+5401 +     let path = foundation::layout::archi_models_dir(root).join("01-core.toml");
+     |
+
+Some errors have detailed explanations: E0425, E0432.
+error: could not compile `dev-team` (lib test) due to 5 previous errors
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

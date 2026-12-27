@@ -11,9 +11,22 @@ use crate::model::ParseOutcome;
 use super::toml::{column_of, line_of, ELEMENT_FIELD_NAMES};
 use super::{SourceParser, TomlParser};
 
-/// 解析入口（`SourceParser` 关联函数，无接收者）。
-fn parse(source: &str) -> ParseOutcome {
+/// 原始解析入口（`SourceParser` 关联函数，无接收者）——不做任何诊断裁剪。
+fn parse_raw(source: &str) -> ParseOutcome {
     TomlParser::parse(source)
+}
+
+/// 单文件解析面入口：剥掉 `multipleElementsInFile`（文件身份判据）。
+///
+/// 本文件的既有断言对象是单文件解析面的字段 / 值域 / 位置（多元素表是它们的历史
+/// 夹具形态）；「一个文件只许一个元素表」这一条由文末 `multipleElementsInFile`
+/// 一组直调 [`parse_raw`] 单独断言，故此处不重复施加噪声。
+fn parse(source: &str) -> ParseOutcome {
+    let mut outcome = parse_raw(source);
+    outcome
+        .diagnostics
+        .retain(|diagnostic| diagnostic.kind != DiagnosticKind::MultipleElementsInFile);
+    outcome
 }
 
 /// 子串所在行号（1 起始）：用于把「行号 = 表头键行」写成可读断言。
@@ -2784,5 +2797,176 @@ fn 解析entry字段面与归一面零变化() {
     assert!(
         source.contains("crate::api::paths::checked_root("),
         "值面判据经 `checked_root` 单点"
+    );
+}
+
+// ===========================================================================
+// `multipleElementsInFile`（C1 / AC-2）：单文件元素表 > 1
+// ===========================================================================
+
+/// 异常：单文件声明两个不同 FQN 的 `[element."…"]` 表 → 恰一条 `multipleElementsInFile`，
+/// `line` 取**第 2 个**元素表头，`message` 列出该文件全部 FQN。
+#[test]
+fn 单文件两元素表落一条multiple_elements_in_file() {
+    let source = concat!(
+        "[element.\"App.Alpha\"]\n",
+        "kind = \"module\"\n",
+        "\n",
+        "[element.\"App.Beta\"]\n",
+        "kind = \"module\"\n",
+    );
+    let outcome = parse_raw(source);
+    assert_eq!(
+        outcome.diagnostics.len(),
+        1,
+        "恰一条 multipleElementsInFile：{:?}",
+        outcome.diagnostics
+    );
+    let diagnostic = &outcome.diagnostics[0];
+    assert_eq!(
+        diagnostic.kind,
+        DiagnosticKind::MultipleElementsInFile,
+        "诊断种类"
+    );
+    assert_eq!(
+        diagnostic.line,
+        line_at(source, "[element.\"App.Beta\"]"),
+        "位置取第 2 个元素表头行"
+    );
+    assert!(diagnostic.column.is_some(), "带列位置");
+    assert!(
+        diagnostic.message.contains("App.Alpha"),
+        "message 列全部 FQN：{}",
+        diagnostic.message
+    );
+    assert!(
+        diagnostic.message.contains("App.Beta"),
+        "message 列全部 FQN：{}",
+        diagnostic.message
+    );
+    assert_eq!(diagnostic.file, "", "单文件面 file 留空（聚合层回填）");
+    // 两元素仍入模型（停摆判据在图面，解析不丢声明）
+    assert_eq!(outcome.model.elements.len(), 2, "两个元素照常入模型");
+}
+
+/// 边界：三元素 → `message` 列全部 3 个 FQN、位置仍第 2 个表头；单元素文件 → 零诊断。
+#[test]
+fn 单文件三元素列全fqn而单元素零诊断() {
+    let three = concat!(
+        "[element.\"App.A\"]\nkind = \"module\"\n\n",
+        "[element.\"App.B\"]\nkind = \"module\"\n\n",
+        "[element.\"App.C\"]\nkind = \"module\"\n",
+    );
+    let outcome = parse_raw(three);
+    assert_eq!(outcome.diagnostics.len(), 1, "仍恰一条");
+    let diagnostic = &outcome.diagnostics[0];
+    assert_eq!(diagnostic.kind, DiagnosticKind::MultipleElementsInFile);
+    assert_eq!(
+        diagnostic.line,
+        line_at(three, "[element.\"App.B\"]"),
+        "位置仍取第 2 个表头"
+    );
+    for fqn in ["App.A", "App.B", "App.C"] {
+        assert!(
+            diagnostic.message.contains(fqn),
+            "message 列全部 3 个 FQN（含 {fqn}）：{}",
+            diagnostic.message
+        );
+    }
+
+    let single = "[element.\"App.Only\"]\nkind = \"module\"\n";
+    let outcome = parse_raw(single);
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "单元素文件零诊断（正常形态）"
+    );
+}
+
+/// 边界：同文件两元素 + `path` 基数越界（`package` 两条 `path`，与元素表同属
+/// `to_model` 批量诊断面）→ 诊断同批产出（不首错短路），各自 `message` 不丢 FQN 清单。
+#[test]
+fn 多元素与其余诊断一次报全() {
+    // 其余诊断取 `to_model` 层的 `invalidValue`（serde 层错误会让 `to_model` 整份不跑，
+    // 不是「同批报全」的可测面）
+    let source = concat!(
+        "[element.\"App.A\"]\nkind = \"module\"\n\n",
+        "[element.\"App.B\"]\nkind = \"package\"\npath = [\"./src/x/\", \"./src/y/\"]\n",
+    );
+    let outcome = parse_raw(source);
+    let kinds: Vec<DiagnosticKind> = outcome
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.kind)
+        .collect();
+    assert!(
+        kinds.contains(&DiagnosticKind::MultipleElementsInFile),
+        "含 multipleElementsInFile：{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&DiagnosticKind::InvalidValue),
+        "含 invalidValue：{kinds:?}"
+    );
+    let multiple = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.kind == DiagnosticKind::MultipleElementsInFile)
+        .expect("multipleElementsInFile 在场");
+    assert!(
+        multiple.message.contains("App.A") && multiple.message.contains("App.B"),
+        "message 不丢 FQN 清单：{}",
+        multiple.message
+    );
+    let invalid = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.kind == DiagnosticKind::InvalidValue)
+        .expect("invalidValue 在场");
+    assert!(
+        invalid.message.contains("App.B"),
+        "invalidValue 点名元素 FQN：{}",
+        invalid.message
+    );
+}
+
+/// 边界：单文件 10 个元素表 → 恰一条 `multipleElementsInFile`、`line` = 第 2 个表头、
+/// `message` 列全 10 个 FQN 不截断；零元素表文件 → 不误报。
+#[test]
+fn 单文件十元素规模不截断且零元素不误报() {
+    let mut source = String::new();
+    for index in 0..10 {
+        source.push_str(&format!(
+            "[element.\"App.E{index}\"]\nkind = \"module\"\n\n"
+        ));
+    }
+    let outcome = parse_raw(&source);
+    let multiples: Vec<_> = outcome
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MultipleElementsInFile)
+        .collect();
+    assert_eq!(multiples.len(), 1, "恰一条");
+    let diagnostic = multiples[0];
+    assert_eq!(
+        diagnostic.line,
+        line_at(&source, "[element.\"App.E1\"]"),
+        "line = 第 2 个表头"
+    );
+    for index in 0..10 {
+        assert!(
+            diagnostic.message.contains(&format!("App.E{index}")),
+            "message 列全 10 个 FQN（缺 E{index}）：{}",
+            diagnostic.message
+        );
+    }
+    assert_eq!(outcome.model.elements.len(), 10, "十元素照常入模型");
+
+    let empty = parse_raw("# 只有注释，无元素表\n");
+    assert!(
+        empty
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.kind != DiagnosticKind::MultipleElementsInFile),
+        "零元素表不误报：{:?}",
+        empty.diagnostics
     );
 }

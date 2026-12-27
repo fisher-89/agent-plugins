@@ -29,11 +29,84 @@ fn tempdir(tag: &str) -> tempfile::TempDir {
         .expect("创建合成目录失败")
 }
 
-/// 落一个模型文件（`.dev-team/architecture/graph/model/`）。
-fn write_model(root: &Path, name: &str, content: &str) {
-    let dir = root.join(".dev-team/architecture/graph/model");
-    fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-    fs::write(dir.join(name), content).expect("写模型文件失败");
+/// 落模型：把夹具源**按元素拆分**为每元素一份
+/// `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（关系归其 `from` 元素的文件）——
+/// 本变更的「文件即身份」形态；调用点的源文本形态零改（`_name` 仅为调用点可读备注）。
+fn write_model(root: &Path, _name: &str, content: &str) {
+    for (fqn, body) in split_model_source(content) {
+        let segments: Vec<&str> = fqn.split('.').collect();
+        let leaf = segments.last().copied().unwrap_or(fqn.as_str());
+        let mut path = root.join(".dev-team/architecture/models");
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            path = path.join(segment);
+        }
+        fs::create_dir_all(&path).expect("创建模型分段目录失败");
+        fs::write(path.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
+    }
+}
+
+/// 把一份（可能多元素的）模型源拆成 `(FQN, 该元素文件全文)` 清单。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.\"") {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let fqn = rest.split('"').next().unwrap_or_default().to_owned();
+            let mut body = String::from("[element.\"");
+            body.push_str(&fqn);
+            body.push_str("\"]");
+            body.push(char::from(10));
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((
+                String::new(),
+                String::from("[[relation]]")
+                    + "
+",
+            ));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push(char::from(10));
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = \"") {
+                from.push_str(rest.split('"').next().unwrap_or_default());
+            }
+            body.push_str(line);
+            body.push(char::from(10));
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push(char::from(10));
+            element_body.push_str(&body);
+        }
+    }
+    elements
 }
 
 /// 落一个 repo 相对文件。
@@ -147,7 +220,7 @@ async fn archi_detail指定元素返回邻接与声明位置() {
     assert_eq!(element["metadata"]["owner"], json!("core"));
     assert_eq!(
         element["modelFile"],
-        json!(".dev-team/architecture/graph/model/01-core.toml")
+        json!(".dev-team/architecture/models/App/Auth.toml")
     );
     let line = element["modelLine"].as_u64().expect("modelLine 为数字");
     assert!(line >= 1, "modelLine 可直接 edit 到声明行: {line}");
@@ -214,13 +287,13 @@ async fn archi_detail异常三形态() {
         .await
         .expect_err("坏模型应 Err");
     assert!(error.contains("cycle"), "结构化诊断含 kind: {error}");
-    assert!(error.contains("01.toml"), "结构化诊断含 file: {error}");
+    assert!(error.contains("App/A.toml"), "结构化诊断含 file: {error}");
     assert!(error.contains('1'), "诊断条数在案: {error}");
 
     let syntax = tempdir("module-syntax");
-    write_model(
+    write_file(
         syntax.path(),
-        "01.toml",
+        ".dev-team/architecture/models/App.toml",
         "[element.\"App]\nkind = \"package\"\n",
     );
     let context = ArchiContext::new(syntax.path().to_path_buf());
@@ -670,7 +743,7 @@ async fn element_write(context: &ArchiContext, input: Value) -> Value {
 
 /// 正向：upsert 新建 ⇒ 响应含 `warnings`（数组）/ `action = "upsert"` / `element` /
 /// `file`（repo 相对 POSIX）/ `hash`（`sha256:`）/ `created = true` / `changed`（数组）/
-/// `relations` 四计数 / `counts` / `model` / `reordered`（搬迁块）；盘上字节 ==
+/// `relations` 四计数 / `counts` / `model`（键面零 `reordered`）；盘上字节 ==
 /// `plan_element_upsert` 的 `content`。
 #[tokio::test]
 
@@ -706,8 +779,8 @@ async fn 元素写响应三通道齐备且落盘同文本() {
     assert!(
         payload["file"]
             .as_str()
-            .is_some_and(|file| file.ends_with("01-core.toml")),
-        "file 为 repo 相对 POSIX：{}",
+            .is_some_and(|file| file.ends_with("App/Auth/Token.toml")),
+        "file 为 FQN 派生路径（repo 相对 POSIX）：{}",
         payload["file"]
     );
     assert!(
@@ -729,8 +802,8 @@ async fn 元素写响应三通道齐备且落盘同文本() {
     );
     assert_eq!(
         payload["counts"],
-        json!({ "elements": 4, "relations": 1 }),
-        "本文件计数"
+        json!({ "elements": 1, "relations": 0 }),
+        "本文件计数（每元素一份 toml ⇒ 恰 1 元素 / 0 关系）"
     );
     assert_eq!(
         payload["model"],
@@ -751,16 +824,17 @@ async fn 元素写响应三通道齐备且落盘同文本() {
     }
 
     // 落盘文本 == `plan_element_upsert` 的 content（同一引擎，零第二份渲染）
+    let expected_write = expected.write.as_ref().expect("写回臂带文本");
     assert_eq!(
-        fs::read_to_string(&expected.write.file).expect("读目标失败"),
-        expected.write.content,
+        fs::read_to_string(&expected_write.file).expect("读目标失败"),
+        expected_write.content,
         "盘上字节 == plan 的 content"
     );
 }
 
 /// 正向：`archi_relation` 薄形——`warnings` **恒空数组** / `action` / `from` / `to` /
-/// `file` / `hash` / `created` / `changed` ⊆ {`desc`, `apis`} / `reordered`（搬迁块）；
-/// 零 `counts` / `model` / `relations` 键。
+/// `file` / `hash` / `created` / `changed` ⊆ {`desc`, `apis`, `types`}；
+/// 零 `counts` / `model` / `relations` / `reordered` 键。
 #[tokio::test]
 
 async fn 关系写薄形无计数() {
@@ -782,26 +856,15 @@ async fn 关系写薄形无计数() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        vec![
-            "action",
-            "changed",
-            "created",
-            "file",
-            "from",
-            "hash",
-            "reordered",
-            "to",
-            "warnings"
-        ],
-        "薄形键面封闭（九项；零 counts / model / relations）"
+        vec!["action", "changed", "created", "file", "from", "hash", "to", "warnings"],
+        "薄形键面封闭（八项；零 counts / model / relations / reordered）"
+    );
+    assert!(
+        payload.get("reordered").is_none(),
+        "`reordered` 已随布局面退役：{payload}"
     );
     assert_eq!(payload["warnings"], json!([]), "关系写 warnings 恒空数组");
     assert_eq!(payload["created"], json!(true), "新对 ⇒ created");
-    assert!(
-        payload["reordered"]["moved"].is_u64() && payload["reordered"]["blocks"].is_array(),
-        "reordered 恒在场（moved 真值 + blocks 有界）：{}",
-        payload["reordered"]
-    );
     assert_eq!(
         payload["changed"],
         json!(["desc"]),
@@ -810,7 +873,7 @@ async fn 关系写薄形无计数() {
     assert!(
         payload["file"]
             .as_str()
-            .is_some_and(|file| file.ends_with("01-core.toml")),
+            .is_some_and(|file| file.ends_with("App/Billing.toml")),
         "新增关系落 from 元素文件：{}",
         payload["file"]
     );
@@ -941,10 +1004,6 @@ async fn E1上限逐字段拒() {
             json!({ "action": "upsert", "element": "App.Auth", "entry": big(WRITE_LIMITS.pointer) }),
             "entry 超上限".to_owned(),
         ),
-        (
-            json!({ "action": "upsert", "element": "App.Auth", "file": big(WRITE_LIMITS.file) }),
-            "file 超上限".to_owned(),
-        ),
     ];
     for (input, needle) in cases {
         let error = context
@@ -979,10 +1038,6 @@ async fn E1类型与跨字段互斥() {
         (
             json!({ "action": "upsert", "element": "App.Auth", "relations": [{}] }),
             "relations[1].to 必填",
-        ),
-        (
-            json!({ "action": "upsert", "element": "App.Auth", "cascade": true }),
-            "cascade 仅 action = delete",
         ),
     ] {
         let error = context
@@ -1031,7 +1086,7 @@ async fn 结构诊断前置零落盘() {
             error, expected,
             "{tool} 的文案 == graph_diagnostics_error 全量形"
         );
-        assert!(error.contains("01-core.toml:"), "文案含 file:line：{error}");
+        assert!(error.contains("App.toml:"), "文案含 file:line：{error}");
     }
     assert_eq!(snapshot(dir.path()), before, "结构诊断前置零落盘");
 }
@@ -1051,9 +1106,9 @@ async fn 写面err即message且第一行自足() {
             "模型共 3 个元素",
         ),
         (
-            json!({ "action": "upsert", "element": "Orphan", "kind": "module" }),
-            "落点非法",
-            "新建必须给出 file",
+            json!({ "action": "upsert", "element": "App.Missing.Core", "kind": "module" }),
+            "父元素不在案",
+            "祖先须显式声明",
         ),
         (
             json!({ "action": "upsert", "element": "App.Auth", "summary": "x", "expect": "sha256:错值" }),
@@ -1092,40 +1147,18 @@ async fn 写面err即message且第一行自足() {
         );
     }
 
-    // 内联边已声明在别的文件 ⇒ 点名该文件并指向 `archi_relation`
-    let dir = tempdir("element-owned-elsewhere");
+    // 内联边声明的 `from` 元素不在案 ⇒ 端点判据点名缺失端（`RelationEndpointMissing`）
+    let dir = tempdir("element-endpoint-missing");
     write_model(
         dir.path(),
         "01-app.toml",
         concat!(
-            "# 01 · app
-",
-            "[element.\"App\"]
-",
-            "kind = \"package\"
-",
-            "
-",
-            "[element.\"App.Auth\"]
-",
-            "kind = \"composite\"
-",
-            "
-",
-            "[element.\"App.Billing\"]
-",
-            "kind = \"composite\"
-",
+            "[element.\"App\"]\n",
+            "kind = \"package\"\n",
+            "\n",
+            "[element.\"App.Auth\"]\n",
+            "kind = \"composite\"\n",
         ),
-    );
-    write_model(
-        dir.path(),
-        "02-relations.toml",
-        "# 02 · 关系
-[[relation]]
-from = \"App.Auth\"
-to = \"App.Billing\"
-",
     );
     let context = with_protect(dir.path());
     let error = context
@@ -1135,16 +1168,14 @@ to = \"App.Billing\"
                 "action": "upsert",
                 "element": "App.Auth",
                 "summary": "认证",
-                "relations": [{ "to": "App.Billing" }],
+                "relations": [{ "to": "App.Ghost" }],
             }),
         )
         .await
-        .expect_err("内联边在他处必须 Err");
+        .expect_err("内联边端点缺席必须 Err");
     assert!(
-        error.contains("内联边声明在别的模型文件")
-            && error.contains("02-relations.toml")
-            && error.contains("改用 archi_relation"),
-        "点名文件并给出改用路径：{error}"
+        error.starts_with("关系端点元素不存在") && error.contains("App.Ghost"),
+        "判据句 + 事实段点名缺失端：{error}"
     );
 }
 
@@ -1156,7 +1187,7 @@ async fn 命中用户规则即拒写() {
     let dir = healthy("element-protect");
     // 用户规则用**绝对 glob**（相对 glob 会按 `**/` 前缀归一，跨平台匹配面不稳）
     let root_text = dir.path().to_string_lossy().replace('\\', "/");
-    let model_glob = format!("{root_text}/.dev-team/architecture/graph/model/**");
+    let model_glob = format!("{root_text}/.dev-team/architecture/models/**");
     let config = json!({
         "write_protection": {
             "files": [{ "glob": model_glob, "reason": "架构模型只经写工具" }]
@@ -1231,7 +1262,7 @@ async fn warnings恒在场且幂等零字节变化() {
     });
     let file = dir
         .path()
-        .join(".dev-team/architecture/graph/model/01-core.toml");
+        .join(".dev-team/architecture/models/App/Billing.toml");
 
     let first = element_write(&context, input.clone()).await;
     let warnings = first["warnings"].as_array().expect("warnings 为数组");
@@ -1343,7 +1374,7 @@ async fn fileHash到expect到hash闭环() {
     let context = with_protect(dir.path());
     let file = dir
         .path()
-        .join(".dev-team/architecture/graph/model/01-core.toml");
+        .join(".dev-team/architecture/models/App/Auth.toml");
 
     let detail = execute_json(
         &context,
@@ -1404,7 +1435,7 @@ async fn 旧expect拒且保护闸后置() {
     let context = with_protect(dir.path());
     let file = dir
         .path()
-        .join(".dev-team/architecture/graph/model/01-core.toml");
+        .join(".dev-team/architecture/models/App/Auth.toml");
     let stale = archi::drift::file_hash(&file);
 
     element_write(
@@ -1436,16 +1467,16 @@ async fn 旧expect拒且保护闸后置() {
         "旧 expect 零落盘"
     );
 
-    // 非法落点：Err 来自 plan（落点判据），不来自保护串
+    // 非法落点：Err 来自 plan（祖先缺席判据），不来自保护串
     let error = context
         .execute(
             ARCHI_ELEMENT_TOOL,
-            &json!({ "action": "upsert", "element": "Orphan", "kind": "module" }),
+            &json!({ "action": "upsert", "element": "Orphan.Child", "kind": "module" }),
         )
         .await
         .expect_err("非法落点必须 Err");
     assert!(
-        error.contains("新建必须给出 file"),
+        error.contains("祖先须显式声明"),
         "落点判据先于保护闸：{error}"
     );
     assert!(
@@ -1605,8 +1636,8 @@ async fn archi_detail三资产皆缺() {
     assert!(
         assets["topology"]["file"]
             .as_str()
-            .is_some_and(|file| file.ends_with("01-assets.toml")),
-        "拓扑取模型声明文件：{assets}"
+            .is_some_and(|file| file.ends_with("App/Auth.toml")),
+        "拓扑取模型声明文件（每元素一份）：{assets}"
     );
     assert_eq!(assets["topology"]["out"], json!(0));
     assert_eq!(assets["topology"]["in"], json!(0));
@@ -1875,237 +1906,57 @@ async fn archi_detail接口形状分布六键() {
 }
 
 // ---------------------------------------------------------------------------
-// 本变更：写入序规范化（两写工具响应面的 `reordered`）
+// 响应面：`reordered` 随布局面退役（AC-5）
 // ---------------------------------------------------------------------------
-/// 关系组分裂夹具（R1 违例）：`A` 组被 `B → Y` 切开，新增 `A → Z` 即并回。
-const RELATIONS_DIRTY: &str = concat!(
-    "[element.\"A\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"B\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"X\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"Y\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"Z\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"A\"\n",
-    "to = \"X\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"B\"\n",
-    "to = \"Y\"\n",
-);
 
-/// 九块错位模型（子块在前、父块在后）：一次写即报九块（`blocks` 截到 8 项）。
-fn nine_block_model() -> String {
-    let mut source = String::new();
-    for index in 0..9 {
-        source.push_str(&format!("[element.\"P{index}.C\"]\nkind = \"module\"\n\n"));
-    }
-    for index in 0..9 {
-        source.push_str(&format!("[element.\"P{index}\"]\nkind = \"module\"\n\n"));
-    }
-    source
-}
-
-/// 单模型文件的合成根（`01-core.toml`）。
-fn model_root(tag: &str, source: &str) -> tempfile::TempDir {
-    let dir = tempdir(tag);
-    write_model(dir.path(), "01-core.toml", source);
-    dir
-}
-
-/// 模型文件绝对路径（`01-core.toml`）。
+/// 模型文件绝对路径（`healthy` 夹具的 `App.Auth` 元素文件——其 `from` 出边均住此文件）。
 fn core_model_path(root: &Path) -> PathBuf {
-    root.join(".dev-team/architecture/graph/model/01-core.toml")
+    root.join(".dev-team/architecture/models/App/Auth.toml")
 }
 
-/// 正向（AC-8 / C4）：元素写成功响应键面不变 + `reordered` 恒在场且零值形态恰
-/// `{"moved":0,"blocks":[]}`（MUST NOT 因零值省略）。
+/// 正向（AC-5 / AC-9）：两写工具的响应键面均零 `reordered`（键退役，MUST NOT 留空壳），
+/// 且写后盘上仍是「元素区 → 关系区」合规序（`layout::normalize` 只留 section 序）。
 #[tokio::test]
 
-async fn 元素写响应reordered零值形态() {
-    let dir = healthy("reorder-element-zero");
+async fn 两写工具响应零reordered键() {
+    let dir = healthy("no-reordered");
     let context = with_protect(dir.path());
-    let payload = element_write(
+    let element = element_write(
         &context,
         json!({ "action": "upsert", "element": "App.Auth", "api": "none" }),
     )
     .await;
-
-    assert_eq!(
-        payload["reordered"],
-        json!({ "moved": 0, "blocks": [] }),
-        "零值也写两字段（键恒在场）"
+    assert!(
+        element.get("reordered").is_none(),
+        "元素写响应零 reordered：{element}"
     );
-    let mut keys: Vec<&str> = payload
-        .as_object()
-        .expect("响应为对象")
-        .keys()
-        .map(String::as_str)
-        .collect();
-    keys.sort_unstable();
-    assert_eq!(
-        keys,
-        vec![
-            "action",
-            "changed",
-            "counts",
-            "created",
-            "element",
-            "file",
-            "hash",
-            "model",
-            "relations",
-            "reordered",
-            "warnings",
-        ],
-        "元素面键面 10 → 11（既有十键逐字不变）"
-    );
-}
 
-/// 正向（AC-1 / AC-8）：新建元素落在父子树中段 ⇒ `moved >= 1` 且 `blocks` 含该 FQN，
-/// 盘上文本的子树连续与之一致。
-#[tokio::test]
-
-async fn 元素写响应reordered非零形态() {
-    let dir = healthy("reorder-element-moved");
-    let context = with_protect(dir.path());
-    let payload = element_write(
-        &context,
-        json!({
-            "action": "upsert",
-            "element": "App.Auth.Token",
-            "kind": "module",
-            "path": ["./src/auth/token/"],
-        }),
-    )
-    .await;
-
-    assert_eq!(payload["created"], json!(true), "新建分支");
-    assert_eq!(
-        payload["reordered"],
-        json!({ "moved": 1, "blocks": ["App.Auth.Token"] }),
-        "新元素收进父的子树区间即一块"
-    );
-    let text = fs::read_to_string(core_model_path(dir.path())).expect("读模型失败");
-    let token = text
-        .find("[element.\"App.Auth.Token\"]")
-        .expect("新元素在盘");
-    let billing = text.find("[element.\"App.Billing\"]").expect("兄弟在盘");
-    assert!(token < billing, "盘上文本子树连续：\n{text}");
-}
-
-/// 正向（AC-3）：对写后文件重放同值 upsert ⇒ `reordered.moved = 0` 且盘上字节零变化。
-#[tokio::test]
-
-async fn 元素写同值重放零搬迁() {
-    let dir = healthy("reorder-element-replay");
-    let context = with_protect(dir.path());
-    let first = element_write(
-        &context,
-        json!({
-            "action": "upsert",
-            "element": "App.Auth.Token",
-            "kind": "module",
-            "path": ["./src/auth/token/"],
-        }),
-    )
-    .await;
-    assert_eq!(first["reordered"]["moved"], json!(1));
-    let bytes = fs::read(core_model_path(dir.path())).expect("读模型失败");
-
-    // 重放省去 kind（在案元素给 kind 即 Err），其余字段同值
-    let second = element_write(
-        &context,
-        json!({
-            "action": "upsert",
-            "element": "App.Auth.Token",
-            "path": ["./src/auth/token/"],
-        }),
-    )
-    .await;
-    assert_eq!(
-        second["reordered"],
-        json!({ "moved": 0, "blocks": [] }),
-        "重放 ⇒ 零搬迁"
-    );
-    assert_eq!(second["changed"], json!([]), "重放 ⇒ 零字段变化");
-    assert_eq!(
-        fs::read(core_model_path(dir.path())).expect("读模型失败"),
-        bytes,
-        "重放零字节变化"
-    );
-}
-
-/// 正向（AC-5 / AC-8）：关系写造成 `from` 组分裂并回 ⇒ `moved >= 1`、`blocks` 为该
-/// `from`，组连续化后文本序与 `reordered` 一致。
-#[tokio::test]
-
-async fn 关系写reordered搬迁语义() {
-    let dir = model_root("reorder-relation", RELATIONS_DIRTY);
-    let context = with_protect(dir.path());
-    let payload = execute_json(
+    let relation = execute_json(
         &context,
         ARCHI_RELATION_TOOL,
-        json!({ "action": "upsert", "from": "A", "to": "Z" }),
+        json!({ "action": "upsert", "from": "App.Billing", "to": "App.Auth" }),
     )
     .await;
-
-    assert_eq!(
-        payload["reordered"],
-        json!({ "moved": 1, "blocks": ["A"] }),
-        "组并回即一块"
-    );
-    let text = fs::read_to_string(core_model_path(dir.path())).expect("读模型失败");
-    let z = text.find("to = \"Z\"").expect("新边在盘");
-    let y = text.find("to = \"Y\"").expect("B 组在盘");
-    assert!(z < y, "A 组连续（新边紧随 A 组组尾）：\n{text}");
-}
-
-/// 边界（AC-8 / D-3）：>8 块搬迁夹具 ⇒ `moved` 为真值 `> 8`、`blocks` 恰 8 项、成功响应
-/// 未触截断且 < 3 KB。
-#[tokio::test]
-
-async fn reordered块数上限与响应体量未触截断() {
-    let dir = model_root("reorder-cap", &nine_block_model());
-    let context = with_protect(dir.path());
-    let text = context
-        .execute(
-            ARCHI_ELEMENT_TOOL,
-            &json!({ "action": "upsert", "element": "P0", "api": "none" }),
-        )
-        .await
-        .expect("写应成功");
-    assert!(!text.contains("已截断"), "成功响应未触截断留痕：{text}");
-    assert!(text.len() < 3 * 1024, "成功响应 < 3 KB：{} B", text.len());
-
-    let payload: Value = serde_json::from_str(&text).expect("结果为 JSON 串");
-    assert_eq!(
-        payload["reordered"]["moved"],
-        json!(9),
-        "moved 为块数真值（不截断）"
-    );
-    let blocks = payload["reordered"]["blocks"]
-        .as_array()
-        .expect("blocks 为数组");
-    assert_eq!(blocks.len(), 8, "blocks 恰 8 项");
-    assert_eq!(blocks[0], json!("P0"), "按交付文本序");
     assert!(
-        text.len() < MAX_RESULT_BYTES,
-        "仍经 cap_result 收口（未触上限）"
+        relation.get("reordered").is_none(),
+        "关系写响应零 reordered：{relation}"
+    );
+
+    let text = fs::read_to_string(
+        dir.path()
+            .join(".dev-team/architecture/models/App/Billing.toml"),
+    )
+    .expect("读模型失败");
+    let relation_at = text.find("[[relation]]").expect("关系区在盘");
+    assert!(
+        text[..relation_at].contains("[element.\"App.Billing\"]"),
+        "元素区恒在关系区之前：
+{text}"
     );
 }
 
-/// 异常（AC-8 异常面）：各 `Err` 响应（值域 / 必填 / 端点 / 落点 / 乐观锁 / 保护闸）不
-/// 出现 `reordered` 键。
+/// 异常（AC-5 异常面）：各 `Err` 响应（值域 / 必填 / 父元素 / 端点 / 乐观锁）不出现
+/// `reordered` 字样（退役键连错误面也不留痕）。
 #[tokio::test]
 
 async fn 失败路径零reordered键() {
@@ -2119,7 +1970,7 @@ async fn 失败路径零reordered键() {
         (ARCHI_ELEMENT_TOOL, json!({ "action": "upsert" })),
         (
             ARCHI_ELEMENT_TOOL,
-            json!({ "action": "upsert", "element": "Orphan", "kind": "module" }),
+            json!({ "action": "upsert", "element": "App.Orphan" }),
         ),
         (
             ARCHI_ELEMENT_TOOL,
@@ -2145,25 +1996,29 @@ async fn 失败路径零reordered键() {
     }
 }
 
-/// 异常（AC-6）：脏夹具搬迁（`moved > 0`）的 `warnings` 与搬前同形——关系面恒空数组，
-/// 元素面非 `path` / `api` 诱发的改动也不加项。
+/// 回归（AC-6）：写面 `warnings` 与「有无布局归一」无关——关系面恒空数组，元素面只报
+/// 既有判据（`App.Billing` 改 `api` 只诱发 `noPath`，不因文本被归位而加项）。
 #[tokio::test]
 
-async fn 搬迁不新增warnings条目() {
-    let dir = model_root("reorder-warnings", RELATIONS_DIRTY);
+async fn 写回不新增warnings条目() {
+    let dir = healthy("write-warnings");
     let context = with_protect(dir.path());
-    let payload = execute_json(
+    let relation = execute_json(
         &context,
         ARCHI_RELATION_TOOL,
-        json!({ "action": "upsert", "from": "A", "to": "Z" }),
+        json!({ "action": "upsert", "from": "App.Auth", "to": "App.Billing", "apis": ["Token"] }),
     )
     .await;
-    assert_eq!(payload["reordered"]["moved"], json!(1), "确有搬迁");
-    assert_eq!(payload["warnings"], json!([]), "关系面 warnings 恒空数组");
+    assert_eq!(relation["warnings"], json!([]), "关系面 warnings 恒空数组");
+    assert_eq!(
+        relation["changed"],
+        json!(["apis"]),
+        "既有边改值 ⇒ changed 只列给定字段"
+    );
 
     let element = element_write(
         &context,
-        json!({ "action": "upsert", "element": "A", "api": "none" }),
+        json!({ "action": "upsert", "element": "App.Billing", "api": "none" }),
     )
     .await;
     let warnings = element["warnings"].as_array().expect("warnings 为数组");
@@ -2171,56 +2026,50 @@ async fn 搬迁不新增warnings条目() {
         warnings
             .iter()
             .all(|warning| warning.get("kind").and_then(Value::as_str) == Some("noPath")),
-        "只改 api ⇒ 零搬运诱发判据（仅既有 noPath）：{warnings:?}"
-    );
-    assert_eq!(
-        element["reordered"],
-        json!({ "moved": 0, "blocks": [] }),
-        "搬前已合规 ⇒ 本次零搬迁"
+        "只改 api ⇒ 零新增判据（仅既有 noPath）：{warnings:?}"
     );
 }
 
 /// 正向（组合链路，入口 = 工具执行体）：`archi_relation` upsert → `plan_relation_upsert`
-/// → `layout::normalize` → 保护闸 → 原子写；盘上字节 == 计划的 `content` == 规范化序，
-/// 响应 `moved` 与计划同源；再重放一次 ⇒ `moved = 0` 且盘上字节零变化。
+/// → 保护闸 → 原子写；盘上字节 == 计划的 `content`；再重放一次 ⇒ `changed = []` 且盘上
+/// 字节零变化。
 #[tokio::test]
 
-async fn 组合链路盘上文本等于计划文本且重放零搬迁() {
-    let dir = model_root("reorder-chain", RELATIONS_DIRTY);
+async fn 组合链路盘上文本等于计划文本且重放零字节变化() {
+    let dir = healthy("write-chain");
     let context = with_protect(dir.path());
     let file = core_model_path(dir.path());
     let source_before = fs::read_to_string(&file).expect("读模型失败");
 
-    let planned = archi::edit::plan_relation_upsert(dir.path(), "A", "Z", None, None, None, None)
-        .expect("同一计划应成功");
-    assert!(planned.reordered.moved >= 1, "计划面已报搬迁");
+    let planned = archi::edit::plan_relation_upsert(
+        dir.path(),
+        "App.Auth",
+        "App.Billing",
+        None,
+        Some(&["Token".to_owned()]),
+        None,
+        None,
+    )
+    .expect("同一计划应成功");
+    let planned_write = planned.write.as_ref().expect("写回臂带文本");
 
-    let payload = execute_json(
+    let _payload = execute_json(
         &context,
         ARCHI_RELATION_TOOL,
-        json!({ "action": "upsert", "from": "A", "to": "Z" }),
+        json!({ "action": "upsert", "from": "App.Auth", "to": "App.Billing", "apis": ["Token"] }),
     )
     .await;
-    assert_eq!(
-        payload["reordered"]["moved"],
-        json!(planned.reordered.moved),
-        "响应 moved 与计划同源"
-    );
     let after = fs::read_to_string(&file).expect("读模型失败");
-    assert_eq!(after, planned.write.content, "盘上字节 == 计划的 content");
-    assert_ne!(after, source_before, "首次规范化确实改了文本");
+    assert_eq!(after, planned_write.content, "盘上字节 == 计划的 content");
+    assert_ne!(after, source_before, "首次改值确实改了文本");
 
     let replay = execute_json(
         &context,
         ARCHI_RELATION_TOOL,
-        json!({ "action": "upsert", "from": "A", "to": "Z" }),
+        json!({ "action": "upsert", "from": "App.Auth", "to": "App.Billing", "apis": ["Token"] }),
     )
     .await;
-    assert_eq!(
-        replay["reordered"],
-        json!({ "moved": 0, "blocks": [] }),
-        "重放零搬迁"
-    );
+    assert_eq!(replay["changed"], json!([]), "重放零字段变化");
     assert_eq!(
         fs::read_to_string(&file).expect("读模型失败"),
         after,
@@ -2869,7 +2718,11 @@ async fn 零产出同株并存与零元素根() {
 
 async fn 坏模型与零产出严格可分() {
     let dir = tempdir("generate-broken-model");
-    write_model(dir.path(), "01-api.toml", "[element.\"App\"\nkind = ");
+    write_file(
+        dir.path(),
+        ".dev-team/architecture/models/App.toml",
+        "[element.\"App\"\nkind = ",
+    );
     let writer = Arc::new(RecordingWriter::new());
     let context = with_writer(dir.path(), &writer);
     let before = snapshot(dir.path());
@@ -2879,7 +2732,7 @@ async fn 坏模型与零产出严格可分() {
         .await
         .expect_err("坏模型必须 Err");
     assert!(
-        error.contains("01-api.toml") && error.contains(':'),
+        error.contains("App.toml") && error.contains(':'),
         "诊断带 file:line：{error}"
     );
     assert_eq!(writer.call_count(), 0, "端口零调用");
@@ -3076,7 +2929,7 @@ async fn 生成物写不动契约资产且未知名仍err() {
 
     let model_file = dir
         .path()
-        .join(".dev-team/architecture/graph/model/01-api.toml");
+        .join(".dev-team/architecture/models/App/Api/Subject.toml");
     let doc = dir
         .path()
         .join(".dev-team/architecture/models/App/Api/Subject.md");
@@ -3169,7 +3022,7 @@ async fn archi_contract重复根即err且零写盘() {
         "文案点名结构诊断与 `duplicatePath`：{error}"
     );
     assert!(
-        error.contains("01-api.toml"),
+        error.contains("App/Api/Fixture.toml"),
         "文案给声明位置（冲突组字典序首个 FQN 的 file:line）：{error}"
     );
     assert_eq!(writer.call_count(), 0, "端口零回传（渲染未到写盘一步）");
@@ -3714,7 +3567,7 @@ async fn 关系写types形态越界由重解析自证() {
 }
 
 /// 边界：`types` 连写两次即幂等——第二轮 `changed` 空、`created` false、
-/// `reordered` 零值形态、盘上字节与首轮逐字节相等。
+/// 响应零 `reordered`、盘上字节与首轮逐字节相等。
 #[tokio::test]
 
 async fn 关系写types连写两次即幂等() {
@@ -3736,10 +3589,9 @@ async fn 关系写types连写两次即幂等() {
     let second = execute_json(&context, ARCHI_RELATION_TOOL, input).await;
     assert_eq!(second["changed"], json!([]), "重放 ⇒ changed 空");
     assert_eq!(second["created"], json!(false), "重放仍非新建");
-    assert_eq!(
-        second["reordered"],
-        json!({ "moved": 0, "blocks": [] }),
-        "重放零搬迁"
+    assert!(
+        second.get("reordered").is_none(),
+        "响应零 reordered（布局面已退役）：{second}"
     );
     assert_eq!(second["hash"], first["hash"], "同文本同哈希");
     assert_eq!(
@@ -4328,9 +4180,9 @@ fn archi_contract政策位退役() {
 
 async fn archi_check坏输入面透传诊断() {
     let bad = tempdir("check-bad-model");
-    write_model(
+    write_file(
         bad.path(),
-        "01.toml",
+        ".dev-team/architecture/models/App.toml",
         concat!(
             "[element.\"App]
 ",
@@ -4343,7 +4195,7 @@ async fn archi_check坏输入面透传诊断() {
         .execute(CHECK_TOOL, &json!({}))
         .await
         .expect_err("坏模型即 Err");
-    assert!(error.contains("01.toml"), "Err 携声明位置：{error}");
+    assert!(error.contains("App.toml"), "Err 携声明位置：{error}");
 
     let bad_config = drift_dir("check-bad-config", 0);
     write_file(
@@ -4363,38 +4215,32 @@ async fn archi_check坏输入面透传诊断() {
 }
 
 // ===========================================================================
-// 批一 · 冷启动矩阵（模型声明目录缺席按 `create` 分叉）
+// 冷启动（模型目录缺席：写面自动寻址 + 建目录在写盘消费面）
 // ===========================================================================
 
-/// 正向（AC-3 / DD1 / DD2）：bare 根（无 `.dev-team`）+ 单段 FQN + 显式 `file` +
-/// `create = true` ⇒ 写盘消费面建出模型声明目录并落首个元素；盘上首行表头 + `[element.*]`
-/// + `kind`；响应 `created = true` / `changed` 含 `kind` / `hash` 与盘面哈希同值 /
-/// 三通道计数 `1 元素 / 0 关系`；`warnings` 不阻断（含 `docMissing` 与 `noPath`）。
+/// 正向（AC-3 / AC-9）：bare 根（无 `.dev-team`）+ 单段 FQN + `kind` ⇒ 写盘消费面建出
+/// 模型目录并落首个元素（`models/<FQN>.toml`）；盘上首行表头 `# <FQN>` + 元素表 +
+/// `kind`；响应 `created = true` / `file` 派生 / `hash` 与盘面 `file_hash` 同值 /
+/// `counts` `1 元素 / 0 关系`；`warnings` 不阻断（含 `docMissing`）。
 #[tokio::test]
-async fn 冷启动目录缺席create为真建目录并落盘() {
+async fn 冷启动首元素自动寻址并建目录() {
     let dir = tempdir("cold-start-ok");
     let context = with_protect(dir.path());
     let payload = element_write(
         &context,
-        json!({
-            "action": "upsert",
-            "element": "Backend",
-            "kind": "package",
-            "file": "01-backend.toml",
-            "create": true,
-        }),
+        json!({ "action": "upsert", "element": "Backend", "kind": "package" }),
     )
     .await;
 
-    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
-    assert!(model_dir.is_dir(), "模型声明目录被写盘消费面建出");
-    let file = model_dir.join("01-backend.toml");
-    assert!(file.is_file(), "首个元素落在显式 file");
+    let model_dir = foundation::layout::archi_models_dir(dir.path());
+    assert!(model_dir.is_dir(), "模型目录被写盘消费面建出");
+    let file = model_dir.join("Backend.toml");
+    assert!(file.is_file(), "首元素落 `models/<叶段>.toml`（单段 FQN）");
     let content = fs::read_to_string(&file).expect("读落盘文件失败");
     assert_eq!(
         content.lines().next(),
-        Some("# 01-backend（1 元素 / 0 关系）"),
-        "首行表头（stem + 写后计数）：{content}"
+        Some("# Backend"),
+        "新文件表头恒为 `# <FQN>`（无计数括号）：{content}"
     );
     assert!(
         (content.contains("[element.Backend]") || content.contains("[element.\"Backend\"]"))
@@ -4404,6 +4250,11 @@ async fn 冷启动目录缺席create为真建目录并落盘() {
 
     assert_eq!(payload["element"], json!("Backend"), "元素回显");
     assert_eq!(payload["created"], json!(true), "冷启动首个元素是新建");
+    assert_eq!(
+        payload["file"],
+        json!(".dev-team/architecture/models/Backend.toml"),
+        "file 为派生路径（repo 相对 POSIX）"
+    );
     assert_eq!(
         payload["changed"],
         json!(["kind"]),
@@ -4431,7 +4282,6 @@ async fn 冷启动目录缺席create为真建目录并落盘() {
         kinds.contains(&"noPath"),
         "package 空 path 报 noPath：{kinds:?}"
     );
-
     assert_eq!(
         payload["counts"],
         json!({ "elements": 1, "relations": 0 }),
@@ -4444,119 +4294,44 @@ async fn 冷启动目录缺席create为真建目录并落盘() {
     );
 }
 
-/// 异常（AC-3 / delta 场景「模型声明目录缺席按 create 分叉」拒半）：bare 根上 `create`
-/// 省略（缺省 `false`）与显式 `false` 两形态 ⇒ 一律 `Err`：文案含「不存在」并指路
-/// `create = true`；目录未被建出，全量快照与调用前逐字节一致。
+/// 异常（AC-3）：冷启动不放宽形态约束——多段 FQN 无父（`Backend.Core`）⇒ `Err` 含
+/// 「祖先须显式声明」；目录未被建出（拒写零副作用）。
 #[tokio::test]
-async fn 冷启动create缺席或为假仍拒且零落盘() {
-    for (label, payload) in [
-        (
-            "省略 create",
-            json!({
-                "action": "upsert",
-                "element": "Backend",
-                "kind": "package",
-                "file": "01-backend.toml",
-            }),
-        ),
-        (
-            "create = false",
-            json!({
-                "action": "upsert",
-                "element": "Backend",
-                "kind": "package",
-                "file": "01-backend.toml",
-                "create": false,
-            }),
-        ),
-    ] {
-        let dir = tempdir("cold-start-no-create");
-        let context = with_protect(dir.path());
-        let before = snapshot(dir.path());
-
-        let error = context
-            .execute(ARCHI_ELEMENT_TOOL, &payload)
-            .await
-            .expect_err("模型声明目录缺席且无 create 必须拒");
-        assert!(
-            error.contains("不存在") && error.contains("create = true"),
-            "{label}：Err 点名目录缺席并指路 create = true：{error}"
-        );
-        assert!(
-            !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
-            "{label}：拒时目录未被建出"
-        );
-        assert_eq!(snapshot(dir.path()), before, "{label}：零落盘");
-    }
-}
-
-/// 异常（AC-3）：`create = true` 不放宽既有形态约束——多段 FQN 无父 ⇒ `Err` 含
-/// 「祖先须显式声明」；单段 FQN 省略 `file` ⇒ `Err` 含「单段 FQN」与「必须给出 file」；
-/// 两例目录均未被建出。
-#[tokio::test]
-async fn 冷启动形态约束不变多段无父与单段缺file() {
+async fn 冷启动多段无父拒且零落盘() {
     let dir = tempdir("cold-start-shape");
     let context = with_protect(dir.path());
+    let before = snapshot(dir.path());
 
     let error = context
         .execute(
             ARCHI_ELEMENT_TOOL,
-            &json!({
-                "action": "upsert",
-                "element": "Backend.Core",
-                "kind": "module",
-                "file": "01-backend.toml",
-                "create": true,
-            }),
+            &json!({ "action": "upsert", "element": "Backend.Core", "kind": "module" }),
         )
         .await
-        .expect_err("多段 FQN 无父 ⇒ ParentMissing（不先报目录缺席）");
+        .expect_err("多段 FQN 无父 ⇒ ParentMissing");
     assert!(
         error.contains("祖先须显式声明"),
         "Err 点名父元素前置：{error}"
     );
-
-    let error = context
-        .execute(
-            ARCHI_ELEMENT_TOOL,
-            &json!({
-                "action": "upsert",
-                "element": "Backend",
-                "kind": "package",
-                "create": true,
-            }),
-        )
-        .await
-        .expect_err("单段 FQN 省略 file ⇒ TargetInvalid");
     assert!(
-        error.contains("单段 FQN") && error.contains("必须给出 file"),
-        "Err 逐字点名需给 file：{error}"
+        !foundation::layout::archi_models_dir(dir.path()).exists(),
+        "拒写 ⇒ 目录未被建出"
     );
-
-    assert!(
-        !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
-        "两例均零落盘（目录未被建出）"
-    );
+    assert_eq!(snapshot(dir.path()), before, "拒写零落盘");
 }
 
-/// 回归（AC-3）：模型声明目录在盘但为空（零 `*.toml`）⇒ 单段 FQN + `file` +
-/// `create = true` 照常 `Ok`、`created = true`、文件落盘；`warnings` 不拦截。
+/// 回归（AC-3）：模型目录在盘但为空（零 `*.toml`）⇒ 单段 FQN + `kind` 照常 `Ok`、
+/// `created = true`、文件落盘；`warnings` 不拦截。
 #[tokio::test]
 async fn 冷启动空模型目录照常Ok() {
     let dir = tempdir("cold-start-empty-dir");
-    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
-    fs::create_dir_all(&model_dir).expect("预建空的模型声明目录");
+    let model_dir = foundation::layout::archi_models_dir(dir.path());
+    fs::create_dir_all(&model_dir).expect("预建空的模型目录");
     let context = with_protect(dir.path());
 
     let payload = element_write(
         &context,
-        json!({
-            "action": "upsert",
-            "element": "Backend",
-            "kind": "package",
-            "file": "01-backend.toml",
-            "create": true,
-        }),
+        json!({ "action": "upsert", "element": "Backend", "kind": "package" }),
     )
     .await;
     assert_eq!(
@@ -4565,8 +4340,8 @@ async fn 冷启动空模型目录照常Ok() {
         "空模型目录上的首个元素是新建"
     );
     assert!(
-        model_dir.join("01-backend.toml").is_file(),
-        "文件落盘（文件缺席且给了 create ⇒ 新建落点 Ok）"
+        model_dir.join("Backend.toml").is_file(),
+        "文件按 FQN 派生落盘"
     );
     assert!(
         payload["warnings"].is_array(),
@@ -4574,14 +4349,14 @@ async fn 冷启动空模型目录照常Ok() {
     );
 }
 
-/// 异常（AC-2 / DD2）：建目录失败点名——模型声明目录位置被**普通文件**占位（跨平台确定的
-/// 失败构造）⇒ `Err` 文案为「目录创建失败（路径）：错误」，MUST NOT 退到「写入临时文件
+/// 异常（AC-9）：建目录失败点名——模型目录位置被**普通文件**占位（跨平台确定的失败
+/// 构造）⇒ `Err` 文案为「目录创建失败（路径）：错误」，MUST NOT 退到「写入临时文件
 /// 失败」；盘上零临时文件残留。
 #[tokio::test]
 async fn 建目录失败文案点名且不落为写入临时文件失败() {
     let dir = tempdir("cold-start-mkdir-fail");
-    let model_dir = foundation::layout::archi_graph_model_dir(dir.path());
-    fs::create_dir_all(model_dir.parent().expect("模型声明目录有父")).expect("建父目录失败");
+    let model_dir = foundation::layout::archi_models_dir(dir.path());
+    fs::create_dir_all(model_dir.parent().expect("模型目录有父")).expect("建父目录失败");
     fs::write(&model_dir, "占位普通文件").expect("占位落盘失败");
     let context = with_protect(dir.path());
     let before = snapshot(dir.path());
@@ -4589,16 +4364,10 @@ async fn 建目录失败文案点名且不落为写入临时文件失败() {
     let error = context
         .execute(
             ARCHI_ELEMENT_TOOL,
-            &json!({
-                "action": "upsert",
-                "element": "Backend",
-                "kind": "package",
-                "file": "01-backend.toml",
-                "create": true,
-            }),
+            &json!({ "action": "upsert", "element": "Backend", "kind": "package" }),
         )
         .await
-        .expect_err("模型声明目录被普通文件占位 ⇒ create_dir_all 必失败");
+        .expect_err("模型目录被普通文件占位 ⇒ create_dir_all 必失败");
     let model_dir_text = model_dir.display().to_string();
     assert!(
         error.contains("目录创建失败（")
@@ -4613,17 +4382,14 @@ async fn 建目录失败文案点名且不落为写入临时文件失败() {
     assert_eq!(snapshot(dir.path()), before, "零临时文件残留");
 }
 
-/// 异常（AC-4）：保护闸判定**先于**建目录——目录缺席根 + 用户规则命中
-/// `…/graph/model/**` ⇒ `Err` 为既有族拒串（含规则 reason、占位已替换），且目录未被建出。
+/// 异常（AC-4）：保护闸判定**先于**建目录——目录缺席根 + 用户规则命中 `models/**`
+/// ⇒ `Err` 为既有族拒串（含规则 reason、占位已替换），且目录未被建出。
 #[tokio::test]
 async fn 保护闸判定先于建目录() {
     let dir = tempdir("cold-start-protect-first");
     write_user_rules(
         dir.path(),
-        &[(
-            ".dev-team/architecture/graph/model/**",
-            "架构模型只经写工具",
-        )],
+        &[(".dev-team/architecture/models/**", "架构模型只经写工具")],
     );
     let context = with_protect(dir.path());
     let before = snapshot(dir.path());
@@ -4631,13 +4397,7 @@ async fn 保护闸判定先于建目录() {
     let error = context
         .execute(
             ARCHI_ELEMENT_TOOL,
-            &json!({
-                "action": "upsert",
-                "element": "Backend",
-                "kind": "package",
-                "file": "01-backend.toml",
-                "create": true,
-            }),
+            &json!({ "action": "upsert", "element": "Backend", "kind": "package" }),
         )
         .await
         .expect_err("命中用户规则必须拒写");
@@ -4646,63 +4406,61 @@ async fn 保护闸判定先于建目录() {
         "既有族拒串且占位已替换：{error}"
     );
     assert!(
-        !foundation::layout::archi_graph_model_dir(dir.path()).exists(),
+        !foundation::layout::archi_models_dir(dir.path()).exists(),
         "保护闸先于建目录 ⇒ 目录未被建出"
     );
     assert_eq!(snapshot(dir.path()), before, "拒写零落盘（零副作用）");
 }
 
-/// 修改（AC-6 / DD4）：`mount::lookup(ARCHI_ELEMENT_TOOL)` 的 `file` / `create` 描述末尾/// 各补「；模型声明目录不存在时也自动建出（冷启动首个元素）」，前缀逐字保留；两参数
-/// `type`（`string` / `boolean`）与 `file` 的 `maxLength` 零变化。
+/// 正向（AC-9 / C6）：`mount::lookup(ARCHI_ELEMENT_TOOL)` 的参数面——`file` / `create` /
+/// `cascade` 三键零命中；`action` 描述点明 `delete` 只取 `element` / `expect`；两工具描述
+/// 零 `cascade` / `reordered` 措辞。
 #[test]
-fn archi_element两参数描述补冷启动句() {
+fn archi_element参数面去三键且action描述随动() {
     let definition =
         crate::sdk::mount::lookup(ARCHI_ELEMENT_TOOL).expect("`archi_element` 定义在案");
     let properties = definition.parameters["properties"]
         .as_object()
         .expect("properties 为对象");
-    let suffix = "；模型声明目录不存在时也自动建出（冷启动首个元素）";
-
-    let file = &properties["file"];
-    assert_eq!(
-        file["description"],
-        json!(format!(
-            "新建落点（模型声明目录一级 *.toml）：省略 = 落父元素所在文件；既有元素只允许同值（迁文件属独立语义）{suffix}"
-        )),
-        "`file` 描述前缀逐字保留 + 末尾补冷启动句"
-    );
-    assert_eq!(file["type"], json!("string"), "`file` 类型零变化");
-    assert_eq!(
-        file["maxLength"],
-        json!(WRITE_LIMITS.file),
-        "`file` 的 maxLength 零变化"
-    );
-
-    let create = &properties["create"];
-    assert_eq!(
-        create["description"],
-        json!(format!(
-            "新建文件需显式许可：file 指向的文件不存在且无 create 即 Err；缺省 false{suffix}"
-        )),
-        "`create` 描述前缀逐字保留 + 末尾补冷启动句"
-    );
-    assert_eq!(create["type"], json!("boolean"), "`create` 类型零变化");
+    for retired in ["file", "create", "cascade"] {
+        assert!(
+            !properties.contains_key(retired),
+            "参数面零 `{retired}`：{:?}",
+            properties.keys().collect::<Vec<_>>()
+        );
+    }
     assert!(
-        create.get("maxLength").is_none(),
-        "`create` 仍无 maxLength（布尔位）"
+        properties.contains_key("element") && properties.contains_key("action"),
+        "`element` / `action` 两必填键在案：{:?}",
+        properties.keys().collect::<Vec<_>>()
     );
+    let action = &properties["action"];
+    let description = action["description"].as_str().unwrap_or_default();
+    assert!(
+        description.contains("delete")
+            && description.contains("element")
+            && description.contains("expect"),
+        "action 描述点明 delete 只取 element / expect：{description}"
+    );
+    let whole = definition.parameters.to_string();
+    for retired in ["cascade", "reordered", "create = true"] {
+        assert!(
+            !whole.contains(retired),
+            "参数面零 `{retired}` 措辞：{whole}"
+        );
+    }
 }
 
-/// 异常（AC-2 / DD1 · 源码锚）：`sdk/archi_tool.rs` 的 `create_dir_all` 恰一处，位次固定
+/// 异常（AC-2 · 源码锚）：`sdk/archi_tool.rs` 的 `create_dir_all` 调用恰一处，位次固定
 /// 在 `commit` 内的 `evaluate_target` 之后、`write_atomic` 之前（拒写零副作用 + 建目录只
 /// 到父目录一级）；`sdk/atomic.rs` 零建目录（「父目录缺失即 Err」语义不变）。
 #[test]
 fn 建目录锚唯一且位于保护闸与写盘之间() {
     let source = include_str!("archi_tool.rs");
     assert_eq!(
-        source.matches("create_dir_all").count(),
+        source.matches("std::fs::create_dir_all").count(),
         1,
-        "`sdk/archi_tool.rs` 的 `create_dir_all` 恰一处"
+        "`sdk/archi_tool.rs` 的 `create_dir_all` 调用恰一处"
     );
     let commit = source
         .find("fn commit(&self, tool: &str, outcome: &WriteOutcome)")
@@ -4719,7 +4477,11 @@ fn 建目录锚唯一且位于保护闸与写盘之间() {
     );
     assert!(
         source.contains("目录创建失败（{}）：{error}"),
-        "建目录失败文案单点在场（DD2）"
+        "建目录失败文案单点在场（AC-9）"
+    );
+    assert!(
+        source.contains("std::fs::remove_file"),
+        "删除分支走 `remove_file`（真删文件，不删空目录）"
     );
 
     let atomic = include_str!("atomic.rs");
@@ -5356,6 +5118,425 @@ fn archi_tool模块头措辞改汇总组且零relation_detail引用() {
         assert!(
             !source.contains(stray),
             "执行体零第二套分组 / 排序实现：`{stray}`"
+        );
+    }
+}
+
+// ===========================================================================
+// 本变更（C6 / AC-3 / AC-4 / AC-9）：`archi_element` 自动寻址 / 响应面 / 真删文件
+// ===========================================================================
+
+/// 落一份单元素模型文件（`<archi_models_dir>/<段链>/<叶段>.toml`）。
+fn write_single_model(root: &Path, fqn: &str, content: &str) {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut path = root.join(".dev-team/architecture/models");
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        path = path.join(segment);
+    }
+    fs::create_dir_all(&path).expect("创建模型分段目录失败");
+    fs::write(path.join(format!("{leaf}.toml")), content).expect("写模型文件失败");
+}
+
+/// 正向（AC-3）：`archi_element { upsert, 缺席 FQN + kind }` → 元素文件按 FQN 自动寻址
+/// 落 `models/<段链>/<叶段>.toml`（表头 `# <FQN>`、字段规范序）、响应 `created = true`、
+/// `file` 为派生路径、`hash` 非空、键面零 `reordered`；同值再调 → `created = false`、
+/// `changed = []`、盘上字节零变化。
+#[tokio::test]
+async fn archi_element新建自动寻址且幂等() {
+    let dir = tempdir("element-auto-address");
+    write_single_model(dir.path(), "App", "[element.\"App\"]\nkind = \"package\"\n");
+    let context = with_protect(dir.path());
+
+    let created = execute_json(
+        &context,
+        crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+        json!({
+            "action": "upsert",
+            "element": "App.Billing",
+            "kind": "module",
+            "path": ["src/billing/"],
+            "summary": "计费域",
+        }),
+    )
+    .await;
+    assert_eq!(created["created"], json!(true), "新建臂 created = true");
+    assert_eq!(created["removed"], json!(false), "写回臂 removed = false");
+    assert_eq!(created["action"], json!("upsert"), "action 回显");
+    assert_eq!(
+        created["file"],
+        json!(".dev-team/architecture/models/App/Billing.toml"),
+        "file 为 FQN 派生路径（repo 相对 POSIX 串）"
+    );
+    assert!(created["hash"].is_string(), "写回臂 hash 非空：{}", created);
+    assert!(
+        created.get("reordered").is_none(),
+        "响应键面零 reordered：{created}"
+    );
+    let changed: Vec<&str> = created["changed"]
+        .as_array()
+        .expect("changed 数组")
+        .iter()
+        .map(|value| value.as_str().expect("字段名"))
+        .collect();
+    for field in ["kind", "path", "summary"] {
+        assert!(
+            changed.contains(&field),
+            "changed 覆盖给予字段 {field}：{changed:?}"
+        );
+    }
+
+    let written = fs::read_to_string(
+        dir.path()
+            .join(".dev-team/architecture/models/App/Billing.toml"),
+    )
+    .expect("新文件应在盘");
+    assert!(
+        written.starts_with("# App.Billing\n\n"),
+        "表头 `# <FQN>`：\n{written}"
+    );
+    let field_lines: Vec<&str> = written
+        .lines()
+        .filter_map(|line| line.split_once(" = ").map(|(key, _)| key))
+        .collect();
+    assert_eq!(
+        field_lines,
+        vec!["kind", "path", "summary"],
+        "字段按规范序写出：{written}"
+    );
+
+    // 同值再调：幂等
+    let before = snapshot(dir.path());
+    let again = execute_json(
+        &context,
+        crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+        json!({
+            "action": "upsert",
+            "element": "App.Billing",
+            "path": ["src/billing/"],
+            "summary": "计费域",
+        }),
+    )
+    .await;
+    assert_eq!(again["created"], json!(false), "同值再调不是新建");
+    assert_eq!(again["changed"], json!([]), "changed 空（幂等）");
+    assert_eq!(snapshot(dir.path()), before, "盘上字节零变化");
+}
+
+/// 正向（AC-4）：删除臂恒为真删文件——无子无入边 → 目标 toml 被删、`hash = null`、
+/// `removed = true`、`file` 恒在场、`created = false`、`changed = []`；空目录保留。
+#[tokio::test]
+async fn archi_element删除臂真删文件且哈希为空() {
+    let dir = tempdir("element-delete");
+    write_single_model(
+        dir.path(),
+        "App.Auth",
+        "[element.\"App.Auth\"]\nkind = \"module\"\n",
+    );
+    write_single_model(dir.path(), "App", "[element.\"App\"]\nkind = \"package\"\n");
+    write_single_model(
+        dir.path(),
+        "App.Billing",
+        concat!(
+            "# App.Billing\n\n",
+            "[element.\"App.Billing\"]\n",
+            "kind = \"module\"\n",
+            "\n",
+            "[[relation]]\n",
+            "from = \"App.Billing\"\n",
+            "to = \"App.Auth\"\n",
+        ),
+    );
+    let context = with_protect(dir.path());
+    let other_before = fs::read(dir.path().join(".dev-team/architecture/models/App.toml"))
+        .expect("读 App.toml 失败");
+
+    let response = execute_json(
+        &context,
+        crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+        json!({ "action": "delete", "element": "App.Billing" }),
+    )
+    .await;
+    assert_eq!(response["removed"], json!(true), "删除臂 removed = true");
+    assert_eq!(response["hash"], json!(null), "删除臂 hash = null");
+    assert_eq!(response["created"], json!(false), "删除臂 created = false");
+    assert_eq!(response["changed"], json!([]), "删除臂 changed 空");
+    assert_eq!(
+        response["file"],
+        json!(".dev-team/architecture/models/App/Billing.toml"),
+        "file 恒在场（repo 相对 POSIX 串）"
+    );
+    assert_eq!(
+        response["counts"],
+        json!({ "elements": 0, "relations": 0 }),
+        "被删文件计数归零"
+    );
+    assert!(
+        response.get("reordered").is_none(),
+        "响应键面零 reordered：{response}"
+    );
+    for key in [
+        "warnings",
+        "action",
+        "element",
+        "file",
+        "hash",
+        "removed",
+        "created",
+        "changed",
+        "relations",
+        "counts",
+        "model",
+    ] {
+        assert!(
+            response.get(key).is_some(),
+            "响应键 `{key}` 在场：{response}"
+        );
+    }
+
+    let target = dir
+        .path()
+        .join(".dev-team/architecture/models/App/Billing.toml");
+    assert!(!target.exists(), "目标 toml 被真删");
+    assert!(
+        dir.path()
+            .join(".dev-team/architecture/models/App")
+            .is_dir(),
+        "空目录不删"
+    );
+    assert_eq!(
+        fs::read(dir.path().join(".dev-team/architecture/models/App.toml"))
+            .expect("读 App.toml 失败"),
+        other_before,
+        "其余文件逐字不变"
+    );
+}
+
+/// 异常（AC-4）：删除阻塞——有子 → `Err`（`DeleteHasChildren`）；有入边（别文件
+/// `B → A`）→ `Err`（`DeleteHasRelations`，判据句「元素仍被入边引用，拒绝删除」），
+/// 盘上字节零变化。
+#[tokio::test]
+async fn archi_element删除阻塞只看子与入边() {
+    let dir = tempdir("element-delete-block");
+    write_single_model(dir.path(), "App", "[element.\"App\"]\nkind = \"package\"\n");
+    write_single_model(
+        dir.path(),
+        "App.Auth",
+        "[element.\"App.Auth\"]\nkind = \"composite\"\n",
+    );
+    write_single_model(
+        dir.path(),
+        "App.Order",
+        concat!(
+            "# App.Order\n\n",
+            "[element.\"App.Order\"]\n",
+            "kind = \"module\"\n",
+            "\n",
+            "[[relation]]\n",
+            "from = \"App.Order\"\n",
+            "to = \"App.Auth\"\n",
+        ),
+    );
+    let context = with_protect(dir.path());
+    let before = snapshot(dir.path());
+
+    let children = context
+        .execute(
+            crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+            &json!({ "action": "delete", "element": "App" }),
+        )
+        .await
+        .expect_err("有子元素应拒");
+    assert!(children.contains("子元素"), "判据句点明子元素：{children}");
+
+    let incoming = context
+        .execute(
+            crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+            &json!({ "action": "delete", "element": "App.Auth" }),
+        )
+        .await
+        .expect_err("有入边应拒");
+    assert!(
+        incoming.contains("元素仍被入边引用，拒绝删除"),
+        "判据句换面为「被入边引用」：{incoming}"
+    );
+    assert!(
+        incoming.contains("App.Order → App.Auth"),
+        "事实段点名入边关系对：{incoming}"
+    );
+    assert_eq!(snapshot(dir.path()), before, "盘上字节零变化");
+
+    // 只有出边 → 放行
+    let outgoing = execute_json(
+        &context,
+        crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+        json!({ "action": "delete", "element": "App.Order" }),
+    )
+    .await;
+    assert_eq!(outgoing["removed"], json!(true), "只有出边不构成阻塞");
+}
+
+/// 边界（AC-3 / AC-9）：冷启动——`models/` 不存在根上 `archi_element { upsert, 单段 FQN,
+/// kind }` → `Ok`：`models/<FQN>.toml` 落盘（表头 `# <FQN>` + 元素表 + `kind`）、
+/// `created = true`、`file` 派生、`hash` 新值。
+#[tokio::test]
+async fn archi_element冷启动单段元素落盘() {
+    let dir = tempdir("element-cold-start");
+    let context = with_protect(dir.path());
+    assert!(
+        !dir.path().join(".dev-team/architecture/models").exists(),
+        "前置：models 目录不存在"
+    );
+
+    let response = execute_json(
+        &context,
+        crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+        json!({ "action": "upsert", "element": "Backend", "kind": "package" }),
+    )
+    .await;
+    assert_eq!(response["created"], json!(true), "created = true");
+    assert_eq!(
+        response["file"],
+        json!(".dev-team/architecture/models/Backend.toml"),
+        "单段 FQN 落 models 目录根"
+    );
+    assert!(response["hash"].is_string(), "hash 为新值");
+
+    let written = fs::read_to_string(
+        dir.path()
+            .join(".dev-team/architecture/models/Backend.toml"),
+    )
+    .expect("新文件应在盘");
+    assert!(
+        written.starts_with("# Backend\n\n"),
+        "表头 `# Backend`：\n{written}"
+    );
+    assert!(
+        written.contains("[element.Backend]") || written.contains("[element.\"Backend\"]"),
+        "元素表在场：\n{written}"
+    );
+    assert!(
+        written.contains("kind = \"package\""),
+        "kind 字段在场：\n{written}"
+    );
+}
+
+/// 异常（AC-3）：冷启动多段无父（`Backend.Core`）→ `Err` `ParentMissing`（祖先须显式
+/// 声明，不自动补）；已在案给 `kind` → `Err`（`ElementAlreadyExists`）。
+#[tokio::test]
+async fn archi_element多段无父与已在案皆拒() {
+    let dir = tempdir("element-parent-missing");
+    let context = with_protect(dir.path());
+
+    let missing = context
+        .execute(
+            crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+            &json!({ "action": "upsert", "element": "Backend.Core", "kind": "module" }),
+        )
+        .await
+        .expect_err("多段无父应拒");
+    assert!(
+        missing.contains("父元素不在案"),
+        "判据句点名父元素：{missing}"
+    );
+    assert!(missing.contains("Backend"), "事实段点名缺失父：{missing}");
+
+    // 已在案 + kind → 拒
+    let _ = execute_json(
+        &context,
+        crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+        json!({ "action": "upsert", "element": "Backend", "kind": "package" }),
+    )
+    .await;
+    let exists = context
+        .execute(
+            crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+            &json!({ "action": "upsert", "element": "Backend", "kind": "package" }),
+        )
+        .await
+        .expect_err("已在案给 kind 应拒");
+    assert!(exists.contains("元素已在案"), "判据句点名已在案：{exists}");
+}
+
+/// 异常（AC-3）：入参形态闸——`element = ""` → `Err`（必填空白）；含 `/` / 换行 / 引号 /
+/// 方括号 / `#` → `Err`（`FqnInvalid`，判据句「元素 FQN 形态非法」）；零落盘。
+#[tokio::test]
+async fn archi_element入参闸与FqnInvalid() {
+    let dir = tempdir("element-input-gate");
+    let context = with_protect(dir.path());
+    let before = snapshot(dir.path());
+
+    for bad in [
+        "App/Billing",
+        r"App.\Billing",
+        "App..Billing",
+        "App.\"Auth",
+        "App.[Auth]",
+        "App.#Auth",
+        "App.Auth
+",
+    ] {
+        let error = context
+            .execute(
+                crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+                &json!({ "action": "upsert", "element": bad, "kind": "module" }),
+            )
+            .await
+            .expect_err("非法 element 应拒");
+        assert!(
+            error.contains("元素 FQN 形态非法"),
+            "非法 element {bad:?} 归 FqnInvalid：{error}"
+        );
+    }
+
+    let empty = context
+        .execute(
+            crate::sdk::tools::ARCHI_ELEMENT_TOOL,
+            &json!({ "action": "upsert", "element": "", "kind": "module" }),
+        )
+        .await
+        .expect_err("空 element 应拒");
+    assert!(empty.contains("element"), "空 element 点名必填键：{empty}");
+    assert_eq!(snapshot(dir.path()), before, "全部拒收 ⇒ 零落盘");
+}
+
+/// 正向（AC-9）：`archi_relation` 响应键面恰八项（`warnings` 恒空数组、`hash` 写后值），
+/// 零 `reordered` / `relations` / `counts` / `model`；参数面零 `file` / `create`。
+#[tokio::test]
+async fn archi_relation响应键面恰八项() {
+    let dir = tempdir("relation-response");
+    write_single_model(dir.path(), "App", "[element.\"App\"]\nkind = \"package\"\n");
+    write_single_model(
+        dir.path(),
+        "App.Auth",
+        "[element.\"App.Auth\"]\nkind = \"module\"\n",
+    );
+    let context = with_protect(dir.path());
+
+    let response = execute_json(
+        &context,
+        crate::sdk::tools::ARCHI_RELATION_TOOL,
+        json!({ "action": "upsert", "from": "App.Auth", "to": "App" }),
+    )
+    .await;
+    let mut keys: Vec<&str> = response
+        .as_object()
+        .expect("对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["action", "changed", "created", "file", "from", "hash", "to", "warnings"],
+        "响应键面恰八项：{response}"
+    );
+    assert_eq!(response["warnings"], json!([]), "warnings 恒空数组");
+    assert!(response["hash"].is_string(), "hash 为写后值");
+    for retired in ["reordered", "relations", "counts", "model"] {
+        assert!(
+            response.get(retired).is_none(),
+            "响应零 `{retired}`：{response}"
         );
     }
 }

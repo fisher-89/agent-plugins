@@ -60,10 +60,52 @@ impl TempDir {
         fs::write(&path, content).expect("写文件失败");
     }
 
+    /// 落模型：把夹具源**按元素拆分**为每元素一份
+    /// `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（关系归其 `from` 元素的文件）
+    /// ——本变更的「文件即身份」形态；调用点的源文本形态零改。出边按元素文件落位：
+    /// 元素在本次源里就写进它那份，不在（前一次调用已落盘）就续写到盘上那份的尾部。
     fn write_model(&self, name: &str, content: &str) {
-        let dir = archi_models_dir(&self.0);
-        fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-        fs::write(dir.join(name), content).expect("写模型文件失败");
+        let (elements, relations) = split_model_source(content);
+        if elements.is_empty() && relations.is_empty() {
+            // 无成形元素表（语法错 / 注释 / 空文件）：原样落到给定名——诊断面要看的就是它
+            let path = archi_models_dir(&self.0).join(name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("创建模型分段目录失败");
+            }
+            fs::write(&path, content).expect("写模型文件失败");
+            return;
+        }
+        for (fqn, body) in &elements {
+            let path = self.element_file(fqn);
+            fs::create_dir_all(path.parent().expect("模型文件父目录"))
+                .expect("创建模型分段目录失败");
+            fs::write(&path, body).expect("写模型文件失败");
+        }
+        for (from, body) in &relations {
+            let path = self.element_file(from);
+            fs::create_dir_all(path.parent().expect("模型文件父目录"))
+                .expect("创建模型分段目录失败");
+            let mut text = fs::read_to_string(&path).unwrap_or_default();
+            if !text.is_empty() {
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push('\n');
+            }
+            text.push_str(body);
+            fs::write(&path, text).expect("续写出边失败");
+        }
+    }
+
+    /// 元素模型文件路径（`<archi_models_dir>/<段链去叶段>/<叶段>.toml` 镜像 FQN）。
+    fn element_file(&self, fqn: &str) -> PathBuf {
+        let segments: Vec<&str> = fqn.split('.').collect();
+        let leaf = segments.last().copied().unwrap_or(fqn);
+        let mut path = archi_models_dir(&self.0);
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            path = path.join(segment);
+        }
+        path.join(format!("{leaf}.toml"))
     }
 
     /// 带模型声明目录的空根（用于「空目录」形态）。
@@ -72,6 +114,84 @@ impl TempDir {
         fs::create_dir_all(archi_models_dir(temp.root())).expect("建空模型声明目录");
         temp
     }
+}
+
+/// 把一份（可能多元素的）模型源拆成 `(元素清单, 出边清单)`：元素表归属自身，关系条目
+/// 归属其 `from` 元素（出边住 `from` 自己的文件）。
+fn split_model_source(content: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.\"") {
+            let Some(fqn) = rest.strip_suffix("\"]") else {
+                // 不成形的表头（语法错语料）不入拆分面
+                if let Some((_, body)) = current.as_mut() {
+                    body.push_str(line);
+                    body.push('\n');
+                }
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let mut body = String::from("[element.\"");
+            body.push_str(fqn);
+            body.push_str("\"]\n");
+            current = Some((fqn.to_owned(), body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            // 关系起头即闭合当前元素（否则关系行会被吞进元素表，成 `unknownField`）
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = \"") {
+                from.push_str(rest.split('"').next().unwrap_or_default());
+            }
+            body.push_str(line);
+            body.push('\n');
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    (elements, relations)
+}
+
+/// FQN 派生的模型文件路径（repo 相对 POSIX）——对位断言与被删文件的期望路径。
+fn model_file_of(fqn: &str) -> String {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut path = String::from(".dev-team/architecture/models");
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        path.push('/');
+        path.push_str(segment);
+    }
+    path.push('/');
+    path.push_str(leaf);
+    path.push_str(".toml");
+    path
 }
 
 impl Drop for TempDir {
@@ -197,10 +317,11 @@ fn graph_view健康模型稳定序与显式空值() {
     assert_eq!(auth.path, vec!["./src/auth/".to_owned()]);
     assert_eq!(auth.summary.as_deref(), Some("认证域"));
     assert_eq!(
-        auth.model_file, ".dev-team/architecture/graph/model/01-core.toml",
+        auth.model_file,
+        model_file_of("App.Auth"),
         "modelFile 精确到文件"
     );
-    assert_eq!(auth.model_line, line_at(CORE, "[element.\"App.Auth\"]"));
+    assert_eq!(auth.model_line, 1, "每元素一份 toml ⇒ 表头即该文件第 1 行");
     assert_eq!(auth.mark, NodeMark::None, "本期节点标记恒 none");
 
     for relation in &graph.relations {
@@ -243,16 +364,22 @@ fn graph_view九类结构错一律停摆() {
         "01.toml",
         "[element.\"App\"]\nkind = \"package\"\ngatte = \"x\"\n",
     );
-    // 5 同文件重复
+    // 5 同文件重复（同一份文件里同 FQN 写两遍 ⇒ toml 重复键）
     let dup_same = TempDir::new("halt-dup-same");
-    dup_same.write_model(
-        "01.toml",
+    dup_same.write(
+        ".dev-team/architecture/models/App.toml",
         "[element.\"App\"]\nkind = \"package\"\n\n[element.\"App\"]\nkind = \"module\"\n",
     );
-    // 6 跨文件重复
+    // 6 跨文件重复（两份声明文件都在盘）
     let dup_cross = TempDir::new("halt-dup-cross");
-    dup_cross.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
-    dup_cross.write_model("02.toml", "[element.\"App\"]\nkind = \"module\"\n");
+    dup_cross.write(
+        ".dev-team/architecture/models/App.toml",
+        "[element.\"App\"]\nkind = \"package\"\n",
+    );
+    dup_cross.write(
+        ".dev-team/architecture/models/App/Dup.toml",
+        "[element.\"App\"]\nkind = \"module\"\n",
+    );
     // 7 成环
     let cycle = TempDir::new("halt-cycle");
     cycle.write_model(
@@ -380,7 +507,8 @@ fn graph_view包根越界诊断file回填到出错文件() {
     assert_halted(&graph, "两文件模型");
     assert_eq!(graph.diagnostics.len(), 1, "恰一条基数诊断");
     assert_eq!(
-        graph.diagnostics[0].file, ".dev-team/architecture/graph/model/01.toml",
+        graph.diagnostics[0].file,
+        model_file_of("Backend"),
         "file 回填为出错文件（不是健康文件、不是空串）"
     );
 }
@@ -453,7 +581,8 @@ fn graph_view重复的根与入口越界同样停摆() {
             kind.as_str()
         );
         assert_eq!(
-            diagnostic.file, ".dev-team/architecture/graph/model/01.toml",
+            diagnostic.file,
+            model_file_of("App.Auth"),
             "{context}：位置回填为声明文件"
         );
         assert!(diagnostic.line > 0, "{context}：行号取自声明处");
@@ -602,7 +731,10 @@ fn module_detail缺席与结构错两臂() {
         error.contains("orphanHierarchy"),
         "错误文案含诊断 kind: {error}"
     );
-    assert!(error.contains("01.toml"), "错误文案含 file:line: {error}");
+    assert!(
+        error.contains("App/Auth.toml"),
+        "错误文案含 file:line（每元素一份 toml ⇒ 镜像路径）：{error}"
+    );
     assert!(error.contains('1'), "错误文案含条数: {error}");
 }
 
@@ -915,7 +1047,7 @@ fn 词汇serde线形逐值() {
     }
     assert!(serde_json::from_value::<ElementKind>(json!("unknown")).is_err());
 
-    // DiagnosticKind（11，camelCase）
+    // DiagnosticKind（14，camelCase）
     let diagnostic_kinds = [
         (DiagnosticKind::SyntaxError, "syntaxError"),
         (DiagnosticKind::MissingField, "missingField"),
@@ -928,11 +1060,17 @@ fn 词汇serde线形逐值() {
         (DiagnosticKind::OrphanHierarchy, "orphanHierarchy"),
         (DiagnosticKind::OutsidePath, "outsidePath"),
         (DiagnosticKind::DuplicatePath, "duplicatePath"),
+        (
+            DiagnosticKind::MultipleElementsInFile,
+            "multipleElementsInFile",
+        ),
+        (DiagnosticKind::MisfiledElement, "misfiledElement"),
+        (DiagnosticKind::RelationNotOwned, "relationNotOwned"),
     ];
     assert_eq!(
         diagnostic_kinds.len(),
-        11,
-        "封闭十一值（末两位为装载期停摆诊断）"
+        14,
+        "封闭十四值（末三位为文件身份三诊断）"
     );
     for (value, line) in diagnostic_kinds {
         assert_eq!(value.as_str(), line);
@@ -1037,8 +1175,8 @@ fn 缺省与可选字段显式线形() {
 // 返回注解与修复手段），故本组不涉及 `archi_knowledge_test.rs`。
 // ---------------------------------------------------------------------------
 
-/// 结构诊断十一词的期望线格式（`as_str` 分支序 = `ALL` 声明序）。
-const DIAGNOSTIC_LINES: [&str; 11] = [
+/// 结构诊断十四词的期望线格式（`as_str` 分支序 = `ALL` 声明序）。
+const DIAGNOSTIC_LINES: [&str; 14] = [
     "syntaxError",
     "missingField",
     "invalidValue",
@@ -1050,9 +1188,12 @@ const DIAGNOSTIC_LINES: [&str; 11] = [
     "orphanHierarchy",
     "outsidePath",
     "duplicatePath",
+    "multipleElementsInFile",
+    "misfiledElement",
+    "relationNotOwned",
 ];
 
-/// 正向：`ALL` 十一值逐项 `as_str()` 依次为线格式 camelCase 词（序即分支序）。
+/// 正向：`ALL` 十四值逐项 `as_str()` 依次为线格式 camelCase 词（序即分支序）。
 #[test]
 fn 诊断all与as_str逐值对拍() {
     for (index, kind) in DiagnosticKind::ALL.iter().enumerate() {
@@ -1064,14 +1205,14 @@ fn 诊断all与as_str逐值对拍() {
     }
 }
 
-/// 边界：`ALL` 长度锚——十一值（`[Self; 11]` 长度不符即编译期红；加变体忘补
+/// 边界：`ALL` 长度锚——十四值（`[Self; 14]` 长度不符即编译期红；加变体忘补
 /// `ALL` 时本断言与编译面双红）。
 #[test]
-fn 诊断all长度锚十一值() {
+fn 诊断all长度锚十四值() {
     assert_eq!(
         DiagnosticKind::ALL.len(),
-        11,
-        "结构诊断封闭十一值（parser 免费五 + 自实现四 + 装载期停摆二）"
+        14,
+        "结构诊断封闭十四值（parser 免费五 + parse 自实现一 + graph 自实现八）"
     );
     assert_eq!(
         DiagnosticKind::ALL.len(),
@@ -1080,7 +1221,7 @@ fn 诊断all长度锚十一值() {
     );
 }
 
-/// 异常：`ALL` 无重复 / 全覆盖——去重后长度仍为 11；以「逐变体构造的十一项清单」
+/// 异常：`ALL` 无重复 / 全覆盖——去重后长度仍为 14；以「逐变体构造的十四项清单」
 /// 与 `ALL` 做集合相等比较（缺失值点名报出）。
 #[test]
 fn 诊断all无重复且全覆盖() {
@@ -1088,7 +1229,7 @@ fn 诊断all无重复且全覆盖() {
         .iter()
         .map(|kind| kind.as_str())
         .collect();
-    assert_eq!(from_all.len(), 11, "ALL 去重后仍为十一项（无重复值）");
+    assert_eq!(from_all.len(), 14, "ALL 去重后仍为十四项（无重复值）");
 
     let explicit = [
         DiagnosticKind::SyntaxError,
@@ -1102,6 +1243,9 @@ fn 诊断all无重复且全覆盖() {
         DiagnosticKind::OrphanHierarchy,
         DiagnosticKind::OutsidePath,
         DiagnosticKind::DuplicatePath,
+        DiagnosticKind::MultipleElementsInFile,
+        DiagnosticKind::MisfiledElement,
+        DiagnosticKind::RelationNotOwned,
     ];
     let from_explicit: std::collections::BTreeSet<&str> =
         explicit.iter().map(|kind| kind.as_str()).collect();
@@ -1137,6 +1281,44 @@ fn 诊断all序与as_str同源逐位() {
             "相邻两位不得同词（序即分支序）"
         );
     }
+}
+
+/// 回归：`DiagnosticKind` 是 `ArchiDiagnosticKind` 的进程内别名（同一枚举，两名字可
+/// 无转换互赋），线面导出名带 `Archi` 前缀不另立第二枚举；十四值集合两侧一致。
+#[test]
+fn 诊断别名同一性() {
+    let from_alias: dto::ArchiDiagnosticKind = DiagnosticKind::MisfiledElement;
+    let back_to_alias: DiagnosticKind = from_alias;
+    assert_eq!(
+        back_to_alias, from_alias,
+        "两名字同一枚举，可互赋值（`DiagnosticKind` 与 `ArchiDiagnosticKind` 同型）"
+    );
+    assert_eq!(
+        from_alias.as_str(),
+        "misfiledElement",
+        "别名取用的 as_str 与主名同源"
+    );
+
+    let via_alias: std::collections::BTreeSet<&str> = DiagnosticKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    let via_primary: std::collections::BTreeSet<&str> = dto::ArchiDiagnosticKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
+    assert_eq!(via_alias.len(), 14, "别名侧十四值去重后仍十四项");
+    assert_eq!(
+        via_alias, via_primary,
+        "别名与主名十四值集合一致（同源单点）"
+    );
+
+    let coerce: fn(DiagnosticKind) -> dto::ArchiDiagnosticKind = |kind| kind;
+    assert_eq!(
+        coerce(DiagnosticKind::RelationNotOwned),
+        dto::ArchiDiagnosticKind::RelationNotOwned,
+        "别名可直传主名形参（编译面同一类型锚）"
+    );
 }
 
 /// 回归：全量常量复用面——`ElementKind::ALL` 三值逐值 `as_str`。
@@ -3006,24 +3188,32 @@ fn fileHash等于声明文件的file_hash() {
     );
 }
 
-/// 正向（矩阵 2 形态）：同文件声明的两元素 `fileHash` 相等；异文件两元素不等——
-/// 哈希按文件、不按元素。
+/// 正向（矩阵 2 形态）：`fileHash` 是**文件**哈希——每元素一份 toml 后，同元素两次取
+/// 用同值（同一份文件），不同元素各自的声明文件不同 ⇒ 值不同。
 #[test]
 #[allow(non_snake_case)]
 fn fileHash按文件不按元素() {
     let temp = healthy_dir("detail-file-hash-scope");
     let auth = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
     let billing = dto::module_detail(temp.root(), "App.Billing").expect("Ok");
-    assert_eq!(
+    assert_ne!(
         auth.element.model_file, billing.element.model_file,
-        "同文件声明（`01-core.toml`）"
+        "每元素一份 toml（`App/Auth.toml` ≠ `App/Billing.toml`）"
     );
-    assert_eq!(auth.file_hash, billing.file_hash, "同文件 ⇒ 同值");
+    assert_ne!(auth.file_hash, billing.file_hash, "异文件 ⇒ 异值");
+
+    // 同一文件两次取用：逐字同值（哈希按文件算，不按元素算）
+    let auth_again = dto::module_detail(temp.root(), "App.Auth").expect("Ok");
+    assert_eq!(
+        auth_again.element.model_file, auth.element.model_file,
+        "同元素 ⇒ 同一份声明文件"
+    );
+    assert_eq!(auth_again.file_hash, auth.file_hash, "同文件 ⇒ 同值");
 
     let invoice = dto::module_detail(temp.root(), "App.Billing.Invoice").expect("Ok");
     assert_ne!(
         invoice.element.model_file, auth.element.model_file,
-        "异文件声明（`02-billing.toml`）"
+        "异文件声明（`App/Billing/Invoice.toml`）"
     );
     assert_ne!(invoice.file_hash, auth.file_hash, "异文件 ⇒ 异值");
 }
@@ -3089,7 +3279,7 @@ fn 异常面零响应体() {
     broken.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
     let error = dto::module_detail(broken.root(), "App.Auth").expect_err("结构错应 Err");
     assert!(
-        error.contains("orphanHierarchy") && error.contains("01.toml"),
+        error.contains("orphanHierarchy") && error.contains("App/Auth.toml"),
         "诊断全量形（种类 + file:line）：{error}"
     );
 }
@@ -3446,10 +3636,10 @@ fn module_detail结构诊断分支零候选行() {
     );
     duplicated.write("src/auth/lib.rs", "pub fn login() {}\n");
 
-    for (label, temp) in [
-        ("orphanHierarchy", &orphan),
-        ("syntaxError", &syntax),
-        ("duplicatePath", &duplicated),
+    for (label, temp, file) in [
+        ("orphanHierarchy", &orphan, "App/Auth.toml"),
+        ("syntaxError", &syntax, "01.toml"),
+        ("duplicatePath", &duplicated, "App/Auth"),
     ] {
         let error = dto::module_detail(temp.root(), "App.Auth").expect_err("装载期停摆 ⇒ Err");
         assert!(error.contains(label), "{label}：文案含诊断 kind：{error}");
@@ -3457,7 +3647,10 @@ fn module_detail结构诊断分支零候选行() {
             error.contains(" @ "),
             "{label}：诊断行形为 `kind @ file:line`：{error}"
         );
-        assert!(error.contains("01.toml"), "{label}：诊断行含文件：{error}");
+        assert!(
+            error.contains(file),
+            "{label}：诊断行含文件（{file}）：{error}"
+        );
         assert!(
             !error.contains("近似候选"),
             "{label}：诊断分支零候选行：{error}"
@@ -3935,12 +4128,13 @@ fn topology_asset出入读汇总组数且children仍直接子元素() {
         "children 仍为直接子元素（不是整棵子树）"
     );
     assert_eq!(
-        detail.assets.topology.file, ".dev-team/architecture/graph/model/01-nested.toml",
-        "file 逐字为声明文件"
+        detail.assets.topology.file,
+        model_file_of("App.Core"),
+        "file 逐字为声明文件（每元素一份 toml ⇒ 本元素自己的文件）"
     );
     assert_eq!(
-        detail.assets.topology.line, 4,
-        "line 逐字为 `[element.\"App.Core\"]` 表头行（1 起始）"
+        detail.assets.topology.line, 1,
+        "line 逐字为 `[element.\"App.Core\"]` 表头行（每元素一份 toml ⇒ 第 1 行）"
     );
 
     let value = serde_json::to_value(&detail).expect("序列化成功");
@@ -4233,7 +4427,7 @@ fn 判据词表十二值换面与退役词零命中() {
     }
 }
 
-/// 正向 / 异常：`DiagnosticKind::OutsidePath` 线词 `outsidePath`、`ALL` 仍十一值；
+/// 正向 / 异常：`DiagnosticKind::OutsidePath` 线词 `outsidePath`、`ALL` 十四值；
 /// 退役线词 `entryOutsidePath` 在 `dto.rs` 零命中。
 #[test]
 fn DiagnosticKind换名与退役词零命中() {
@@ -4242,7 +4436,11 @@ fn DiagnosticKind换名与退役词零命中() {
         "outsidePath",
         "换名后线词逐字"
     );
-    assert_eq!(DiagnosticKind::ALL.len(), 11, "`ALL` 仍十一值");
+    assert_eq!(
+        DiagnosticKind::ALL.len(),
+        14,
+        "`ALL` 十四值（三新诊断末位追加）"
+    );
     let words: Vec<&str> = DiagnosticKind::ALL
         .iter()
         .map(|kind| kind.as_str())
@@ -4279,4 +4477,163 @@ fn 退役类型在dto与协议面零命中() {
             assert!(!source.contains(retired), "{label} 零退役类型 {retired}");
         }
     }
+}
+
+// ===========================================================================
+// 本变更（C2 / AC-7）：`change_summary` 的模型目录源换 `archi_models_dir`
+// ===========================================================================
+
+/// 边界：只在 `graph/model/` 有 toml、`models/` 缺席 → `Ok(None)`（两目录皆缺席面）；
+/// 两目录并存时旧目录不入统计。
+#[test]
+fn change_summary不读历史graph_model目录() {
+    let main = TempDir::new("summary-legacy-main");
+    let next = TempDir::new("summary-legacy-next");
+    for temp in [&main, &next] {
+        temp.write(
+            ".dev-team/architecture/graph/model/01-legacy.toml",
+            "[element.\"App\"]\nkind = \"package\"\n",
+        );
+    }
+    assert!(
+        dto::change_summary(main.root(), next.root())
+            .expect("Ok")
+            .is_none(),
+        "只有历史 graph/model 目录 ⇒ Ok(None)（不入收面）"
+    );
+
+    // 两目录并存：旧目录的内容不入统计（历史 `graph/model/` 的新增同样不产生摘要）
+    next.write(
+        ".dev-team/architecture/graph/model/02-extra.toml",
+        "[element.\"App.Auth\"]\nkind = \"module\"\n",
+    );
+    assert!(
+        dto::change_summary(main.root(), next.root())
+            .expect("Ok")
+            .is_none(),
+        "旧目录的新增不入统计（模型收面只有 `models/**/*.toml`）"
+    );
+}
+
+/// 边界：`main_root == next_root` → `Ok(None)`；两侧目录皆缺席 → `Ok(None)`；一侧
+/// 缺席另一侧有模型 → 全量新增 / 删除；两侧空模型（models/ 在但零 toml）→ 无差。
+#[test]
+fn change_summary空差与同根边界() {
+    let temp = TempDir::new("summary-same-root");
+    temp.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
+    assert!(
+        dto::change_summary(temp.root(), temp.root())
+            .expect("Ok")
+            .is_none(),
+        "同根 ⇒ Ok(None)"
+    );
+
+    let absent_left = TempDir::new("summary-absent-left");
+    let absent_right = TempDir::new("summary-absent-right");
+    assert!(
+        dto::change_summary(absent_left.root(), absent_right.root())
+            .expect("Ok")
+            .is_none(),
+        "两侧皆缺席 ⇒ Ok(None)"
+    );
+
+    let empty_left = TempDir::with_empty_models("summary-empty-left");
+    let empty_right = TempDir::with_empty_models("summary-empty-right");
+    assert!(
+        dto::change_summary(empty_left.root(), empty_right.root())
+            .expect("Ok")
+            .is_none(),
+        "两侧空模型 ⇒ 无差"
+    );
+
+    // 一侧缺席另一侧有模型 → 全量新增
+    let added = dto::change_summary(empty_left.root(), temp.root())
+        .expect("Ok")
+        .expect("有新增即 Some");
+    assert_eq!(added.elements_added, vec!["App".to_owned()], "全量新增");
+    assert!(added.elements_removed.is_empty(), "零删除");
+
+    // 反向 → 全量删除
+    let removed = dto::change_summary(temp.root(), empty_right.root())
+        .expect("Ok")
+        .expect("有删除即 Some");
+    assert_eq!(removed.elements_removed, vec!["App".to_owned()], "全量删除");
+    assert!(removed.elements_added.is_empty(), "零新增");
+}
+
+/// 异常 / 边界：`next` 侧 models/ 含语法错 toml → 摘要仍出（`diagnostics` 带语法错与
+/// 文件路径，`elements_removed` 记 next 侧缺的元素）；100 元素差 / 超长 FQN（1200 字符）
+/// 摘要逐字保留不截断。
+#[test]
+fn change_summary坏输入与规模边界() {
+    let main = TempDir::new("summary-bad-main");
+    let next = TempDir::new("summary-bad-next");
+    main.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
+    next.write(
+        ".dev-team/architecture/models/Broken.toml",
+        "[element.\"App]\nkind = \"package\"\n",
+    );
+    let summary = dto::change_summary(main.root(), next.root())
+        .expect("Ok")
+        .expect("有诊断即 Some（不静默丢差异）");
+    let diagnostic = summary
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.kind == DiagnosticKind::SyntaxError)
+        .unwrap_or_else(|| panic!("坏源应出语法错诊断：{:?}", summary.diagnostics));
+    assert!(
+        diagnostic.file.ends_with("Broken.toml"),
+        "诊断点名文件路径：{}",
+        diagnostic.file
+    );
+    assert!(
+        !diagnostic.message.is_empty(),
+        "诊断带语法说明：{}",
+        diagnostic.message
+    );
+    assert_eq!(
+        summary.elements_removed,
+        vec!["App".to_owned()],
+        "next 侧坏源不入模型 ⇒ App 记为删除"
+    );
+
+    // 规模：100 元素差 + 超长 FQN（10 段 × 120 字符，单段不越 Windows 255 字符上限）逐字保留
+    let bulk_main = TempDir::new("summary-bulk-main");
+    let bulk_next = TempDir::new("summary-bulk-next");
+    bulk_main.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
+    bulk_next.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
+    let long_segments: Vec<String> = (0..10).map(|_| "L".repeat(120)).collect();
+    let long_fqn = long_segments.join(".");
+    bulk_next.write(
+        &format!(
+            ".dev-team/architecture/models/{}.toml",
+            long_segments.join("/")
+        ),
+        &format!("[element.\"{long_fqn}\"]\nkind = \"package\"\n"),
+    );
+    let mut expected: Vec<String> = Vec::new();
+    for index in 0..100 {
+        let fqn = format!("App.M{index:03}");
+        bulk_next.write(
+            &format!(".dev-team/architecture/models/App/M{index:03}.toml"),
+            &format!("[element.\"{fqn}\"]\nkind = \"module\"\n"),
+        );
+        expected.push(fqn);
+    }
+    expected.push(long_fqn.clone());
+    expected.sort();
+
+    let summary = dto::change_summary(bulk_main.root(), bulk_next.root())
+        .expect("Ok")
+        .expect("有新增即 Some");
+    assert_eq!(
+        summary.elements_added.len(),
+        101,
+        "100 元素 + 超长 FQN 全部在摘要内（不截断）"
+    );
+    assert_eq!(summary.elements_added, expected, "按候选字典序且逐字保留");
+    assert!(
+        summary.elements_added.contains(&long_fqn),
+        "1200 字符 FQN 逐字保留"
+    );
 }

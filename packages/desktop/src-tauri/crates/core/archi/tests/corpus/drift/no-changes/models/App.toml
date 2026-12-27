@@ -1,0 +1,5 @@
+# 无变更语料：增量模式 changed = [] → noChanges（MUST NOT 为 clean）。
+[element."App"]
+kind = "package"
+entry = "none"
+path = ["./src/"]

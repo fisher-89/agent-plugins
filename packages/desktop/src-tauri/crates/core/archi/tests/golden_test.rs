@@ -5,6 +5,11 @@
 //! 即红，登记了但不存在的 case 目录亦红。`DESKTOP_GOLDEN_REWRITE=1` 时把实际形态
 //! 渲染为 `<case>/render.txt` 快照（供人工核对与评审），断言仍按登记面执行——快照
 //! 不参与判定，避免「自证自己」。
+//!
+//! 语料形态（每元素一份 toml + **目录镜像 FQN**）：`tests/corpus/dsl/<case>/**` 本身
+//! 就是 `<archi_models_dir>` 的树形——`App.Auth` 声明在 `<case>/App/Auth.toml`，单段
+//! FQN `App` 在 `<case>/App.toml`；出边住 `from` 自己的文件（`relationNotOwned`
+//! 的判据）。
 
 #![allow(non_snake_case)]
 
@@ -23,7 +28,7 @@ struct Expectation {
     case: &'static str,
     /// 解析面诊断 kind（`parse_dir` 直出，按文件字典序）
     parse_kinds: &'static [&'static str],
-    /// 图面诊断 kind（`ModelGraph::diagnostics()` 四类自实现）
+    /// 图面诊断 kind（`ModelGraph::diagnostics()` 八类自实现，输出序固定）
     graph_kinds: &'static [&'static str],
     /// 元素 FQN（聚合序 = 文件名字典序 × 文件内 FQN 序）
     elements: &'static [&'static str],
@@ -31,7 +36,8 @@ struct Expectation {
     relations: &'static [(&'static str, &'static str)],
 }
 
-/// 语料登记面（proposal 列出的 13 形态 + 成环 / 孤儿两类结构面）。
+/// 语料登记面（proposal 列出的 13 形态 + 成环 / 孤儿两类结构面 + 本变更三条新诊断
+/// 坏点各一：`multipleElementsInFile` / `misfiledElement` / `relationNotOwned`）。
 const CASES: &[Expectation] = &[
     Expectation {
         case: "comments",
@@ -133,6 +139,34 @@ const CASES: &[Expectation] = &[
         elements: &["App", "App.A", "App.B"],
         relations: &[("App.A", "App.B"), ("App.B", "App.A")],
     },
+    // 本变更新增三条诊断（AC-2 / C1 / D-4）的坏点金样：`multipleElementsInFile`
+    // 出自 parse 层，另两条出自 `ModelGraph::diagnostics()` 前两位。
+    Expectation {
+        // `App.toml` 同时声明 `App` 与 `App.Auth`：解析面报单文件两元素；第二个元素
+        // 因此也算「文件身份错位」（期望 `models/App/Auth.toml`）——两条诊断同批产出，
+        // 不首错短路。
+        case: "multiple-elements-in-file",
+        parse_kinds: &["multipleElementsInFile"],
+        graph_kinds: &["misfiledElement"],
+        elements: &["App", "App.Auth"],
+        relations: &[],
+    },
+    Expectation {
+        // `App.Auth` 声明在 `App/Wrong.toml`（期望 `App/Auth.toml`）⇒ 一条身份错位。
+        case: "misfiled-element",
+        parse_kinds: &[],
+        graph_kinds: &["misfiledElement"],
+        elements: &["App", "App.Auth"],
+        relations: &[],
+    },
+    Expectation {
+        // `App.A -> App.B` 的出边写在 `App/B.toml`（`from` 自己的文件是 `App/A.toml`）。
+        case: "relation-not-owned",
+        parse_kinds: &[],
+        graph_kinds: &["relationNotOwned"],
+        elements: &["App", "App.A", "App.B"],
+        relations: &[("App.A", "App.B")],
+    },
 ];
 
 /// 语料根目录（`*_test.rs` 不受路径字面量禁令约束）。
@@ -163,10 +197,10 @@ struct Actual {
     relations: Vec<(String, String)>,
 }
 
-/// 语料暂存根：把 `<case>/*.toml` 复制到 `<tmp>/.dev-team/architecture/graph/model/`
-/// 的仓库形态后驱动（`parse_dir` 的入口是 repo 根，模型声明目录经
-/// `foundation::layout::archi_graph_model_dir` 派生）。crate 无 dev-dependency，故以
-/// std 自建 RAII 临时目录。
+/// 语料暂存根：把 `<case>/**`（每元素一份 toml、目录镜像 FQN）整棵复制到
+/// `<tmp>/<archi_models_dir>` 的仓库形态后驱动（`parse_dir` 的入口是 repo 根，模型
+/// 声明目录经 `foundation::layout::archi_models_dir` 派生）。crate 无 dev-dependency，
+/// 故以 std 自建 RAII 临时目录。
 struct StagedRoot(PathBuf);
 
 impl StagedRoot {
@@ -179,22 +213,31 @@ impl StagedRoot {
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
-        let models = dir
-            .join(".dev-team")
-            .join("architecture")
-            .join("graph")
-            .join("model");
-        fs::create_dir_all(&models).expect("建暂存模型目录失败");
-        let source = corpus_root().join(case);
-        for entry in fs::read_dir(&source).expect("读取 case 目录失败").flatten() {
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let name = path.file_name().expect("语料文件名");
-            fs::copy(&path, models.join(name)).expect("复制语料文件失败");
-        }
+        fs::create_dir_all(&dir).expect("建暂存根失败");
+        let models = foundation::layout::archi_models_dir(&dir);
+        copy_tree(&corpus_root().join(case), &models);
         StagedRoot(dir)
+    }
+
+    /// 一个空壳根（`models/` 目录缺席——「零模型」两态之一的对照面）。
+    fn bare(case: &str) -> Self {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "archi-golden-bare-{}-{seq}-{case}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("建空壳根失败");
+        StagedRoot(dir)
+    }
+
+    /// 一个空 `<archi_models_dir>`（目录在、零 `*.toml`——冷启动合法起点）。
+    fn empty_models(case: &str) -> Self {
+        let staged = StagedRoot::bare(case);
+        fs::create_dir_all(foundation::layout::archi_models_dir(&staged.0))
+            .expect("建空模型目录失败");
+        staged
     }
 
     fn path(&self) -> &Path {
@@ -386,20 +429,16 @@ fn 渲染面确定性与重写开关() {
     }
 }
 
-/// 边界：语料文件面——每个 case 目录至少一个 `*.toml`，且无残留临时文件。
+/// 边界：语料文件面——每个 case 目录（**递归**，目录镜像 FQN 后树形）至少一个
+/// `*.toml`，且无残留临时文件。
 #[test]
 fn 语料文件面收敛() {
     for case in case_dirs() {
         let dir = corpus_root().join(&case);
-        let files: Vec<String> = fs::read_dir(&dir)
-            .expect("读取 case 目录失败")
-            .flatten()
-            .filter(|entry| entry.path().is_file())
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
+        let files = relative_files(&dir);
         assert!(
             files.iter().any(|name| name.ends_with(".toml")),
-            "case {case} 至少一个 *.toml 语料"
+            "case {case} 至少一个 *.toml 语料: {files:?}"
         );
         assert!(
             !files.iter().any(|name| name.contains("archi-tmp")),
@@ -408,23 +447,135 @@ fn 语料文件面收敛() {
     }
 }
 
-/// 回归：`DiagnosticKind` 线值覆盖登记面（语料覆盖的 kind 均属封闭九值）。
+/// 目录下全部文件的相对路径（`/` 归一，字典序；递归——语料目录镜像 FQN）。
+fn relative_files(dir: &Path) -> Vec<String> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(base, &path, out);
+                continue;
+            }
+            out.push(
+                path.strip_prefix(base)
+                    .expect("相对路径")
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+        }
+    }
+    let mut files = Vec::new();
+    walk(dir, dir, &mut files);
+    files.sort();
+    files
+}
+
+/// 正向（AC-1 / AC-2）：语料形态收敛——**每元素一份 toml + 目录镜像 FQN**。
+///
+/// 判据：dsl / drift 两侧语料的每个 `.toml` 至多声明一个元素（`multiple-elements-in-file`
+/// 坏点本体除外），且元素 FQN 的段链就是文件所在目录链、叶段就是文件名主干（dsl 语料的
+/// 树根是 case 目录本身，drift 语料的树根是 `models/`）。既有 36 份 toml 中的 23 份多元素
+/// 文件按本形拆开；解析零 `multipleElementsInFile`（坏点 case 除外）与零 `misfiledElement`。
+#[test]
+fn 语料每元素一文且目录镜像FQN() {
+    // dsl 侧
+    for case in case_dirs() {
+        let dir = corpus_root().join(&case);
+        for relative in relative_files(&dir) {
+            if !relative.ends_with(".toml") {
+                continue;
+            }
+            let text = fs::read_to_string(dir.join(&relative)).expect("读语料失败");
+            let fqns = declared_fqns(&text);
+            assert!(
+                fqns.len() <= 1 || MULTI_ELEMENT_CASES.contains(&case.as_str()),
+                "case {case} 的 {relative} 声明了 {} 个元素（每元素一份 toml）: {fqns:?}",
+                fqns.len()
+            );
+            let Some(fqn) = fqns.first() else {
+                continue;
+            };
+            if case == "multiple-elements-in-file" {
+                // 坏点本体：第 2 个元素的身份错位正是用例要证的
+                assert_eq!(
+                    relative,
+                    mirror_of(fqn),
+                    "case {case}：第 1 个元素仍按镜像路径落位"
+                );
+                continue;
+            }
+            if INTENTIONALLY_MISPLACED.contains(&format!("{case}/{relative}").as_str()) {
+                continue;
+            }
+            assert_eq!(
+                relative,
+                mirror_of(fqn),
+                "case {case}：语料路径须镜像 FQN（{fqn}）"
+            );
+        }
+    }
+    // drift 侧（`models/` 即树根）
+    for case in drift_case_dirs() {
+        let models = drift_corpus_root().join(&case).join("models");
+        for relative in relative_files(&models) {
+            if !relative.ends_with(".toml") {
+                continue;
+            }
+            let text = fs::read_to_string(models.join(&relative)).expect("读语料失败");
+            let fqns = declared_fqns(&text);
+            assert!(
+                fqns.len() <= 1,
+                "drift case {case} 的 {relative} 声明了 {} 个元素（每元素一份 toml）: {fqns:?}",
+                fqns.len()
+            );
+            let Some(fqn) = fqns.first() else {
+                continue;
+            };
+            assert_eq!(
+                relative,
+                mirror_of(fqn),
+                "drift case {case}：语料路径须镜像 FQN（{fqn}）"
+            );
+        }
+    }
+}
+
+/// 语料里唯一允许「单文件多个元素表」的两个坏点 case：`duplicate-key` 是同一 FQN
+/// 写两遍（toml 重复键 ⇒ `duplicateElement`），`multiple-elements-in-file` 正是
+/// 本变更新增的 `multipleElementsInFile` 坏点。
+const MULTI_ELEMENT_CASES: &[&str] = &["duplicate-key", "multiple-elements-in-file"];
+
+/// 刻意不镜像 FQN 的语料文件（`case/相对路径`）：身份错位与跨文件重复声明的坏点本体。
+const INTENTIONALLY_MISPLACED: &[&str] = &[
+    "dup-cross-file/App/Dup.toml",
+    "misfiled-element/App/Wrong.toml",
+];
+
+/// 语料文本里声明的元素 FQN（`[element."…"]` 表头，源码序）。
+fn declared_fqns(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix("[element.\"")?;
+            Some(rest.strip_suffix("\"]")?.to_owned())
+        })
+        .collect()
+}
+
+/// FQN 派生的模型文件相对路径（`<段链去叶段>/<叶段>.toml`；单段 FQN 即 `<FQN>.toml`）。
+fn mirror_of(fqn: &str) -> String {
+    format!("{}.toml", fqn.replace('.', "/"))
+}
+
+/// 回归：`DiagnosticKind` 线值覆盖登记面（语料覆盖的 kind 均属封闭十四值）。
 #[test]
 fn 登记面kind均属封闭词汇() {
-    let known: BTreeSet<&str> = [
-        DiagnosticKind::SyntaxError,
-        DiagnosticKind::MissingField,
-        DiagnosticKind::InvalidValue,
-        DiagnosticKind::UnknownField,
-        DiagnosticKind::DuplicateElement,
-        DiagnosticKind::Cycle,
-        DiagnosticKind::DependsOnAncestor,
-        DiagnosticKind::UnknownReference,
-        DiagnosticKind::OrphanHierarchy,
-    ]
-    .into_iter()
-    .map(DiagnosticKind::as_str)
-    .collect();
+    let known: BTreeSet<&str> = DiagnosticKind::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .collect();
     for expectation in CASES {
         for kind in expectation
             .parse_kinds
@@ -440,6 +591,107 @@ fn 登记面kind均属封闭词汇() {
     }
 }
 
+/// 正向（AC-2 / C1）：三条新诊断的金样落点——`multipleElementsInFile`（parse 层）与
+/// `misfiledElement` / `relationNotOwned`（graph 层前两位）各登记一个坏点 case，且
+/// 驱动面真产出对应 kind（不只登记字面量）；渲染快照在 `DESKTOP_GOLDEN_REWRITE=1`
+/// 时落盘（与既有九类坏点同批，开关不改变断言）。
+#[test]
+fn 新诊断金样在案() {
+    for (case, expected) in [
+        ("multiple-elements-in-file", "multipleElementsInFile"),
+        ("misfiled-element", "misfiledElement"),
+        ("relation-not-owned", "relationNotOwned"),
+    ] {
+        let expectation = CASES
+            .iter()
+            .find(|expectation| expectation.case == case)
+            .unwrap_or_else(|| panic!("新诊断坏点 {case} 未在 CASES 单点登记"));
+        let kinds: Vec<&str> = expectation
+            .parse_kinds
+            .iter()
+            .chain(expectation.graph_kinds.iter())
+            .copied()
+            .collect();
+        assert!(
+            kinds.contains(&expected),
+            "case {case} 的登记面须含 {expected}：{kinds:?}"
+        );
+        let actual = run_case(case);
+        let produced: Vec<String> = actual
+            .parse_kinds
+            .iter()
+            .chain(actual.graph_kinds.iter())
+            .cloned()
+            .collect();
+        assert!(
+            produced.iter().any(|kind| kind == expected),
+            "case {case} 的实际驱动面须产出 {expected}：{produced:?}"
+        );
+        let rendered = render(case, &actual);
+        assert!(
+            rendered.contains(expected),
+            "case {case} 的渲染快照须含 {expected}：\n{rendered}"
+        );
+    }
+}
+
+/// 边界（AC-1 / AC-8）：空模型两态与 `modelHash` 确定性——`<archi_models_dir>` 缺席
+/// 与「目录在但零 `*.toml`」都是冷启动合法起点：`parse_dir` 产出空模型零诊断、
+/// `ModelGraph::diagnostics()` 零诊断、`drift::check` 早退为 `skipped` 且两跑
+/// `modelHash` 逐字相同（同盘面确定摘要）。
+#[test]
+fn 空模型两态零诊断且金样确定() {
+    for staged in [
+        StagedRoot::bare("absent-models"),
+        StagedRoot::empty_models("zero-toml"),
+    ] {
+        let outcome = parse::parse_dir(staged.path());
+        assert!(
+            outcome.diagnostics.is_empty(),
+            "空模型零解析诊断：{:?}",
+            outcome.diagnostics.first().map(|d| d.kind.as_str())
+        );
+        assert!(
+            outcome.model.elements.is_empty() && outcome.model.relations.is_empty(),
+            "空模型零元素零关系"
+        );
+        assert!(
+            ModelGraph::build(outcome.model).diagnostics().is_empty(),
+            "空模型零图面诊断"
+        );
+
+        let report = check(CheckInput {
+            root: staged.path(),
+            change: None,
+            cancel: CancelFlag::never(),
+        })
+        .expect("空模型不报错（skipped 早退）");
+        assert_eq!(
+            report.status.as_str(),
+            "skipped",
+            "零模型文件 ⇒ skipped（与空模型的 clean 语义相反）"
+        );
+        assert_eq!(report.model.elements, 0, "空模型零元素");
+        assert_eq!(report.model.relations, 0, "空模型零关系");
+        assert!(report.model.structural_errors.is_empty(), "空模型零结构错");
+        let again = check(CheckInput {
+            root: staged.path(),
+            change: None,
+            cancel: CancelFlag::never(),
+        })
+        .expect("复跑仍成功");
+        assert_eq!(
+            report.model_hash, again.model_hash,
+            "空模型 modelHash 两跑逐字相同（确定摘要）"
+        );
+        assert!(
+            report.model_hash.starts_with("sha256:"),
+            "modelHash 形态：{}",
+            report.model_hash
+        );
+    }
+}
+
 // ===========================================================================
 // 判定面语料 golden（`desktop-archi-drift`「运行期预算与语料」/ AC-7 / AC-8 /
 // AC-13）：`tests/corpus/drift/<case>/` 逐 case 驱动
@@ -448,9 +700,9 @@ fn 登记面kind均属封闭词汇() {
 // `DESKTOP_GOLDEN_REWRITE=1` 时显式重写（断言仍按登记面执行，快照不参与判定）。
 //
 // 语料形态（一 case 一目录）：
-//   `models/*.toml`  → 暂存到 `<tmp>/.dev-team/architecture/graph/model/`
+//   `models/**`      → 暂存到 `<tmp>/<archi_models_dir>/**`（每元素一份 toml，目录镜像 FQN）
 //   `config.json`    → 暂存到 `<tmp>/.dev-team/architecture/config.json`（可选）
-//   `contracts/**`   → 暂存到 `<tmp>/.dev-team/architecture/models/**`（可选；契约面）
+//   `contracts/**`   → 暂存到 `<tmp>/<archi_models_dir>/**`（可选；契约面与模型同目录伴生）
 //   `repo/**`        → 暂存到 `<tmp>/**`（源码观察面）
 // ===========================================================================
 
@@ -899,12 +1151,8 @@ impl DriftStage {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("建暂存根失败");
         let source = drift_corpus_root().join(case);
-        // 模型 → <tmp>/.dev-team/architecture/graph/model/
-        let models = dir
-            .join(".dev-team")
-            .join("architecture")
-            .join("graph")
-            .join("model");
+        // 模型（每元素一份 toml）→ <tmp>/<archi_models_dir>/**（与契约 md 同目录伴生）
+        let models = dir.join(foundation::layout::archi_models_rel_dir());
         let source_models = source.join("models");
         if source_models.is_dir() {
             copy_tree(&source_models, &models);
@@ -1518,18 +1766,24 @@ fn collect_sidecars(dir: &Path, out: &mut Vec<String>) {
 // 本变更：纳管口径的语料注释自洽与判据条数不变
 // ---------------------------------------------------------------------------
 
-/// 异常（AC-7 / R-2）：`api-class-missing/models/01-app.toml` 的文件头注释与金样 `status`
+/// 异常（AC-7 / R-2）：`api-class-missing/models/**` 的文件头注释与金样 `status`
 /// 自洽——口径为「公共 class 缺实现 ⇒ `apiMissing` ⇒ error 档 ⇒ `status = errors`」；
 /// 旧口径「签名不符」MUST NOT 残留；模型条目（元素 / 关系 / 元数据）逐字保留。
+/// 每元素一份 toml 后，口径注释与元素条目分居 `App.toml` / `App/Mod.toml`——判据读
+/// 整棵 `models/` 树的合并文本。
 #[test]
 fn 契约判据语料注释与金样自洽() {
-    let model_text = fs::read_to_string(
-        drift_corpus_root()
-            .join("api-class-missing")
-            .join("models")
-            .join("01-app.toml"),
-    )
-    .expect("语料模型可读");
+    let models = drift_corpus_root().join("api-class-missing").join("models");
+    let mut model_text = String::new();
+    for relative in relative_files(&models) {
+        if !relative.ends_with(".toml") {
+            continue;
+        }
+        model_text.push_str(
+            &fs::read_to_string(models.join(&relative))
+                .unwrap_or_else(|_| panic!("语料模型 {relative} 可读")),
+        );
+    }
 
     assert!(
         model_text.contains("apiUnfulfilled"),

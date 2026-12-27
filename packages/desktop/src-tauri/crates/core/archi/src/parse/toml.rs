@@ -127,7 +127,9 @@ fn to_model(raw: RawDocument, source: &str) -> (Model, Vec<Diagnostic>) {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     if raw.element.len() > 1 {
         let mut declared: Vec<(&str, std::ops::Range<usize>)> = raw
-            .element.keys().map(|key| (key.get_ref().as_str(), key.span()))
+            .element
+            .keys()
+            .map(|key| (key.get_ref().as_str(), key.span()))
             .collect();
         declared.sort_by_key(|(_, span)| span.start);
         let fqns: Vec<&str> = declared.iter().map(|(fqn, _)| *fqn).collect();

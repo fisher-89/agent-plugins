@@ -73,7 +73,7 @@ fn element(fqn: &str, paths: &[&str], entry: Option<&str>, api: Option<&str>) ->
         path: paths.iter().map(|path| (*path).to_owned()).collect(),
         summary: None,
         metadata: BTreeMap::new(),
-        model_file: ".dev-team/architecture/graph/model/01-test.toml".to_owned(),
+        model_file: ".dev-team/architecture/models/App.toml".to_owned(),
         model_line: 1,
         mark: NodeMark::None,
         doc: None,
@@ -749,11 +749,84 @@ fn findings装配单点与稳定排序() {
 // api::format：收录集单点 / 规则管道 / 应写集 / 两列对账（C4）
 // ---------------------------------------------------------------------------
 
-/// 模型目录里的模型文件（装载面唯一读盘处）。
-const MODEL_FILE: &str = ".dev-team/architecture/graph/model/01-test.toml";
-
+/// 落模型：把夹具源**按元素拆分**为每元素一份
+/// `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（关系归其 `from` 元素的文件）——
+/// 本变更的「文件即身份」形态；调用点的源文本形态零改。
 fn write_model(temp: &TempDir, source: &str) {
-    temp.write(MODEL_FILE, source);
+    for (fqn, body) in split_model_source(source) {
+        let segments: Vec<&str> = fqn.split('.').collect();
+        let leaf = segments.last().copied().unwrap_or(fqn.as_str());
+        let mut relative = String::from(".dev-team/architecture/models");
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            relative.push('/');
+            relative.push_str(segment);
+        }
+        relative.push('/');
+        relative.push_str(leaf);
+        relative.push_str(".toml");
+        temp.write(&relative, &body);
+    }
+}
+
+/// 把一份（可能多元素的）模型源拆成 `(FQN, 该元素文件全文)` 清单。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.\"") {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let fqn = rest.split('"').next().unwrap_or_default().to_owned();
+            let mut body = String::from("[element.\"");
+            body.push_str(&fqn);
+            body.push_str("\"]");
+            body.push(char::from(10));
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((
+                String::new(),
+                String::from("[[relation]]")
+                    + "
+",
+            ));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push(char::from(10));
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = \"") {
+                from.push_str(rest.split('"').next().unwrap_or_default());
+            }
+            body.push_str(line);
+            body.push(char::from(10));
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push(char::from(10));
+            element_body.push_str(&body);
+        }
+    }
+    elements
 }
 
 /// 正向：省略 `api` + `entry` 可用 ⇒ 派生 `<入口目录>/<入口主干>.i.<ext>`；显式 `api`
@@ -1785,4 +1858,535 @@ fn interface_asset四数组来自协议声明集与三态判读() {
         interface.abstract_note, "含透传",
         "有 reexport 时判读优先「含透传」"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更（AC-6）：接口面具名类型的线格式与往返（13 类 + 枚举非法值拒绝）
+// ---------------------------------------------------------------------------
+
+use super::api_gen::{
+    ApiMeta, ApiParam, ApiSnapshot, ApiSymbol, ApiSymbolKind, ApiType, ArtifactWriter, ExportKind,
+    ExportSurface, GeneratedFile, ImportBinding, ModuleRef, NamedExport, Position,
+    ProtocolReexport, ProtocolSet, StarExport, SymbolFace, TypeDecl, Visibility,
+};
+
+/// 正向：`ExportKind` 三值线格式逐字，序列化往返相等。
+#[test]
+fn ExportKind三值线格式与往返() {
+    for (value, wire) in [
+        (ExportKind::Class, "Class"),
+        (ExportKind::Function, "Function"),
+        (ExportKind::Type, "Type"),
+    ] {
+        let text = serde_json::to_string(&value).expect("序列化成功");
+        assert_eq!(text, format!("\"{wire}\""), "线格式逐字");
+        let back: ExportKind = serde_json::from_str(&text).expect("反序列化成功");
+        assert_eq!(back, value, "往返相等");
+    }
+}
+
+/// 异常：`ExportKind` 以非法线词（空串 / 未知词 / 大小写错写）反序列化 ⇒ `Err`，
+/// MUST NOT 静默回落缺省。
+#[test]
+fn ExportKind非法值反序列化拒绝() {
+    for bad in [
+        "\"\"",
+        "\"class\"",
+        "\"function\"",
+        "\"FUNCTION\"",
+        "\"Unknown\"",
+        "0",
+    ] {
+        assert!(
+            serde_json::from_str::<ExportKind>(bad).is_err(),
+            "非法线词 {bad} 反序列化必须 Err"
+        );
+    }
+}
+
+/// 正向：`ModuleRef` 三字段（Rust 侧 `ts_specifier = None` / TS 侧 `module_path` 空串、
+/// `is_public` 两态）序列化往返逐字段相等。
+#[test]
+fn ModuleRef三字段往返() {
+    let cases = [
+        ModuleRef {
+            module_path: "crate::auth".to_owned(),
+            ts_specifier: None,
+            is_public: true,
+        },
+        ModuleRef {
+            module_path: String::new(),
+            ts_specifier: Some("./auth/index".to_owned()),
+            is_public: false,
+        },
+    ];
+    for value in cases {
+        let json = serde_json::to_value(&value).expect("序列化成功");
+        for key in ["module_path", "ts_specifier", "is_public"] {
+            assert!(json.get(key).is_some(), "键 `{key}` 在场：{json}");
+        }
+        let back: ModuleRef = serde_json::from_value(json).expect("反序列化成功");
+        assert_eq!(back, value, "三字段往返相等");
+    }
+}
+
+/// 正向：`ApiMeta` 两字段构造与取值（`tool_version` / `common_digest`），`PartialEq` 可比。
+#[test]
+fn ApiMeta两字段构造与投影() {
+    let meta = ApiMeta {
+        tool_version: "0.1.0",
+        common_digest: "sha256:abc".to_owned(),
+    };
+    assert_eq!(meta.tool_version, "0.1.0");
+    assert_eq!(meta.common_digest, "sha256:abc");
+    assert_eq!(
+        meta,
+        ApiMeta {
+            tool_version: "0.1.0",
+            common_digest: "sha256:abc".to_owned(),
+        },
+        "同值可比"
+    );
+}
+
+/// 正向（矩阵 3 态）：`ApiSnapshot` 五表空 / 单元素 / 多元素三态构造与读取。
+#[test]
+fn ApiSnapshot五表三态() {
+    let empty = ApiSnapshot {
+        protocols: BTreeMap::new(),
+        protocol_rel: BTreeMap::new(),
+        symbols: BTreeMap::new(),
+        doc_present: BTreeMap::new(),
+        wired: BTreeMap::new(),
+    };
+    for table in [
+        empty.protocols.len(),
+        empty.protocol_rel.len(),
+        empty.symbols.len(),
+        empty.doc_present.len(),
+        empty.wired.len(),
+    ] {
+        assert_eq!(table, 0, "空态五表皆空");
+    }
+
+    let mut protocols: BTreeMap<String, ProtocolSet> = BTreeMap::new();
+    protocols.insert(
+        "App.Auth".to_owned(),
+        ProtocolSet {
+            symbols: vec![sample_symbol()],
+            reexports: Vec::new(),
+            imports: Vec::new(),
+            witnessed: true,
+            constructor_claimed: false,
+        },
+    );
+    let mut protocol_rel: BTreeMap<String, String> = BTreeMap::new();
+    protocol_rel.insert("App.Auth".to_owned(), "src/auth/lib.i.rs".to_owned());
+    let mut symbols: BTreeMap<String, Vec<ApiSymbol>> = BTreeMap::new();
+    symbols.insert("App.Auth".to_owned(), vec![sample_symbol()]);
+    let mut doc_present: BTreeMap<String, bool> = BTreeMap::new();
+    doc_present.insert("App.Auth".to_owned(), true);
+    let mut wired: BTreeMap<String, bool> = BTreeMap::new();
+    wired.insert("App.Auth".to_owned(), false);
+    let single = ApiSnapshot {
+        protocols,
+        protocol_rel,
+        symbols,
+        doc_present,
+        wired,
+    };
+    assert_eq!(single.protocols.len(), 1, "单元素：协议表恰一项");
+    assert_eq!(
+        single.protocol_rel.get("App.Auth").map(String::as_str),
+        Some("src/auth/lib.i.rs"),
+        "单元素：协议地址可读"
+    );
+    assert_eq!(
+        single.symbols.get("App.Auth").map(Vec::len),
+        Some(1),
+        "单元素：代码符号表可读"
+    );
+    assert_eq!(
+        single.doc_present.get("App.Auth"),
+        Some(&true),
+        "单元素：文档存在性可读"
+    );
+    assert_eq!(
+        single.wired.get("App.Auth"),
+        Some(&false),
+        "单元素：接线事实可读"
+    );
+
+    let mut multi = single.clone();
+    for fqn in ["App.Billing", "App.Order", "App.Pay"] {
+        multi
+            .protocol_rel
+            .insert(fqn.to_owned(), "src/x/lib.i.rs".to_owned());
+        multi.doc_present.insert(fqn.to_owned(), false);
+        multi.wired.insert(fqn.to_owned(), true);
+    }
+    assert_eq!(multi.protocol_rel.len(), 4, "多元素：协议地址表四行");
+    assert_eq!(multi.doc_present.len(), 4, "多元素：文档存在性表四行");
+    assert_eq!(multi.wired.len(), 4, "多元素：接线事实表四行");
+    assert!(
+        single.protocol_rel.len() == 1,
+        "多元素构造不污染单元素快照（值语义克隆）"
+    );
+}
+
+/// 正向：`ArtifactWriter` 纯类型——序列化往返为零值单元体，且 `core/archi` 零写盘
+/// （源码零 `fs::write` / `std::process`）。
+#[test]
+fn ArtifactWriter纯类型与零写盘() {
+    let text = serde_json::to_string(&ArtifactWriter).expect("序列化成功");
+    assert_eq!(text, "null", "单元体序列化为 null");
+    let back: ArtifactWriter = serde_json::from_str("null").expect("反序列化成功");
+    assert_eq!(back, ArtifactWriter, "往返相等");
+
+    for source in [
+        include_str!("mod.rs"),
+        include_str!("format.rs"),
+        include_str!("naming.rs"),
+        include_str!("paths.rs"),
+    ] {
+        for forbidden in [
+            "fs::write",
+            "std::process::Command",
+            "Command::new",
+            "std::fs::",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "`core/archi` 的 api 面零 `{forbidden}`（写盘端口只是类型）"
+            );
+        }
+    }
+}
+
+/// 正向：`GeneratedFile` 两字段（`path` / `content`，含末尾换行）序列化往返逐字。
+#[test]
+fn GeneratedFile两字段往返() {
+    let value = GeneratedFile {
+        path: "src/auth/lib.i.rs".to_owned(),
+        content: "pub trait Ops {}\n".to_owned(),
+    };
+    let json = serde_json::to_value(&value).expect("序列化成功");
+    assert_eq!(json["path"], serde_json::json!("src/auth/lib.i.rs"));
+    assert_eq!(
+        json["content"],
+        serde_json::json!("pub trait Ops {}\n"),
+        "末尾换行逐字保留"
+    );
+    let back: GeneratedFile = serde_json::from_value(json).expect("反序列化成功");
+    assert_eq!(back, value, "两字段往返相等");
+}
+
+/// 正向：`ImportBinding` 三字段（`imported` None ↔ 有值、`namespace` 两态、`specifier`）
+/// 序列化往返。
+#[test]
+fn ImportBinding三字段往返() {
+    let cases = [
+        ImportBinding {
+            imported: Some("alpha".to_owned()),
+            namespace: false,
+            specifier: "./token".to_owned(),
+        },
+        ImportBinding {
+            imported: None,
+            namespace: true,
+            specifier: "../auth/index".to_owned(),
+        },
+    ];
+    for value in cases {
+        let json = serde_json::to_value(&value).expect("序列化成功");
+        for key in ["imported", "namespace", "specifier"] {
+            assert!(json.get(key).is_some(), "键 `{key}` 在场：{json}");
+        }
+        let back: ImportBinding = serde_json::from_value(json).expect("反序列化成功");
+        assert_eq!(back, value, "三字段往返相等");
+    }
+}
+
+/// 正向：`NamedExport` 四字段（`type_only` 两态、`local` / `exported` / `specifier`）往返。
+#[test]
+fn NamedExport四字段往返() {
+    let cases = [
+        NamedExport {
+            local: "alpha".to_owned(),
+            exported: "beta".to_owned(),
+            specifier: "./token".to_owned(),
+            type_only: true,
+        },
+        NamedExport {
+            local: "gamma".to_owned(),
+            exported: "gamma".to_owned(),
+            specifier: "../auth/index".to_owned(),
+            type_only: false,
+        },
+    ];
+    for value in cases {
+        let json = serde_json::to_value(&value).expect("序列化成功");
+        for key in ["local", "exported", "specifier", "type_only"] {
+            assert!(json.get(key).is_some(), "键 `{key}` 在场：{json}");
+        }
+        let back: NamedExport = serde_json::from_value(json).expect("反序列化成功");
+        assert_eq!(back, value, "四字段往返相等");
+    }
+}
+
+/// 正向：`ProtocolReexport` 四字段（`alias` None ↔ 有值）构造与逐字段读取。
+#[test]
+fn ProtocolReexport四字段() {
+    let aliased = ProtocolReexport {
+        name: "Token".to_owned(),
+        alias: Some("AuthToken".to_owned()),
+        target: "crate::auth".to_owned(),
+        line: 3,
+    };
+    assert_eq!(aliased.name, "Token");
+    assert_eq!(aliased.alias.as_deref(), Some("AuthToken"), "别名有值");
+    assert_eq!(aliased.target, "crate::auth");
+    assert_eq!(aliased.line, 3, "声明行 1 起始");
+
+    let bare = ProtocolReexport {
+        name: "Session".to_owned(),
+        alias: None,
+        target: "./auth/index".to_owned(),
+        line: 1,
+    };
+    assert!(bare.alias.is_none(), "无别名 ⇒ None");
+    assert_ne!(bare, aliased, "别名两态可辨");
+}
+
+/// 正向：`StarExport` 二字段（`type_only` 两态）序列化往返。
+#[test]
+fn StarExport二字段往返() {
+    for type_only in [true, false] {
+        let value = StarExport {
+            specifier: "./token".to_owned(),
+            type_only,
+        };
+        let json = serde_json::to_value(&value).expect("序列化成功");
+        assert_eq!(json["specifier"], serde_json::json!("./token"));
+        assert_eq!(json["type_only"], serde_json::json!(type_only));
+        let back: StarExport = serde_json::from_value(json).expect("反序列化成功");
+        assert_eq!(back, value, "二字段往返相等");
+    }
+}
+
+/// 正向：`TypeDecl` 七字段（`is_interface` / `declares_constructor` 两态、`ancestors` /
+/// `members` 空与非空、`type_only` 两态）序列化往返。
+#[test]
+fn TypeDecl七字段往返() {
+    let bare = TypeDecl {
+        name: "Token".to_owned(),
+        line: 4,
+        is_interface: false,
+        declares_constructor: true,
+        ancestors: Vec::new(),
+        members: Vec::new(),
+        type_only: false,
+    };
+    let rich = TypeDecl {
+        name: "Session".to_owned(),
+        line: 9,
+        is_interface: true,
+        declares_constructor: false,
+        ancestors: vec![
+            super::api_gen::Ancestor {
+                namespace: Some("ns".to_owned()),
+                name: "Base".to_owned(),
+            },
+            super::api_gen::Ancestor {
+                namespace: None,
+                name: "Root".to_owned(),
+            },
+        ],
+        members: vec![sample_symbol()],
+        type_only: true,
+    };
+    for value in [bare, rich] {
+        let json = serde_json::to_value(&value).expect("序列化成功");
+        for key in [
+            "name",
+            "line",
+            "is_interface",
+            "declares_constructor",
+            "ancestors",
+            "members",
+            "type_only",
+        ] {
+            assert!(json.get(key).is_some(), "键 `{key}` 在场：{json}");
+        }
+        let back: TypeDecl = serde_json::from_value(json).expect("反序列化成功");
+        assert_eq!(back, value, "七字段往返相等");
+    }
+}
+
+/// 回归：`Position` 三值（位置词汇唯一落点）线格式逐字 + 序列化往返相等；非法线词
+/// （空串 / 未知词 / 大小写错写 / 数字）反序列化 ⇒ `Err`（不静默回落缺省）。
+#[test]
+fn Position三值线格式与往返() {
+    for (value, wire) in [
+        (Position::Param, "Param"),
+        (Position::Return, "Return"),
+        (Position::Field, "Field"),
+    ] {
+        let text = serde_json::to_string(&value).expect("序列化成功");
+        assert_eq!(
+            text,
+            format!("\"{wire}\""),
+            "线格式逐字（PascalCase）：{wire}"
+        );
+        let back: Position = serde_json::from_str(&text).expect("反序列化成功");
+        assert_eq!(back, value, "往返相等：{wire}");
+    }
+    for bad in [
+        "\"\"",
+        "\"param\"",
+        "\"RETURN\"",
+        "\"Field \"",
+        "\"Unknown\"",
+        "0",
+    ] {
+        assert!(
+            serde_json::from_str::<Position>(bad).is_err(),
+            "非法线词 {bad} 反序列化必须 Err"
+        );
+    }
+}
+
+/// 回归：`ExportSurface` 六字段（`symbols` / `named` / `star` / `declarations` /
+/// `imports` / `default_declaration`）——空面与多符号两态、`default_declaration` 两态
+/// 序列化往返逐字段相等。
+#[test]
+fn ExportSurface六字段往返() {
+    let mut imports: BTreeMap<String, ImportBinding> = BTreeMap::new();
+    imports.insert(
+        "Token".to_owned(),
+        ImportBinding {
+            imported: Some("Token".to_owned()),
+            namespace: false,
+            specifier: "./token".to_owned(),
+        },
+    );
+    imports.insert(
+        "ns".to_owned(),
+        ImportBinding {
+            imported: None,
+            namespace: true,
+            specifier: "../auth/index".to_owned(),
+        },
+    );
+
+    let empty = ExportSurface {
+        symbols: Vec::new(),
+        named: Vec::new(),
+        star: Vec::new(),
+        declarations: Vec::new(),
+        imports: BTreeMap::new(),
+        default_declaration: None,
+    };
+    let rich = ExportSurface {
+        symbols: vec![sample_symbol()],
+        named: vec![NamedExport {
+            local: "alpha".to_owned(),
+            exported: "beta".to_owned(),
+            specifier: "./token".to_owned(),
+            type_only: true,
+        }],
+        star: vec![StarExport {
+            specifier: "./session".to_owned(),
+            type_only: false,
+        }],
+        declarations: vec![TypeDecl {
+            name: "Store".to_owned(),
+            line: 12,
+            is_interface: false,
+            declares_constructor: true,
+            ancestors: vec![super::api_gen::Ancestor {
+                namespace: None,
+                name: "Base".to_owned(),
+            }],
+            members: vec![sample_symbol()],
+            type_only: false,
+        }],
+        imports: imports.clone(),
+        default_declaration: Some("Store".to_owned()),
+    };
+
+    let empty_json = serde_json::to_value(&empty).expect("空面序列化成功");
+    assert_eq!(
+        empty_json["symbols"],
+        serde_json::json!([]),
+        "空面 `symbols` 为空数组：{empty_json}"
+    );
+    assert_eq!(
+        empty_json["imports"],
+        serde_json::json!({}),
+        "空面 `imports` 为空表：{empty_json}"
+    );
+    assert_eq!(
+        empty_json["default_declaration"],
+        serde_json::Value::Null,
+        "`default_declaration` 缺席态序列化为 null：{empty_json}"
+    );
+
+    for value in [empty.clone(), rich.clone()] {
+        let json = serde_json::to_value(&value).expect("序列化成功");
+        for key in [
+            "symbols",
+            "named",
+            "star",
+            "declarations",
+            "imports",
+            "default_declaration",
+        ] {
+            assert!(json.get(key).is_some(), "键 `{key}` 在场：{json}");
+        }
+        let back: ExportSurface = serde_json::from_value(json).expect("反序列化成功");
+        assert_eq!(back, value, "六字段往返相等");
+    }
+
+    let rich_json = serde_json::to_value(&rich).expect("多符号面序列化成功");
+    assert_eq!(
+        rich_json["default_declaration"],
+        serde_json::json!("Store"),
+        "`default_declaration` 有值态逐字：{rich_json}"
+    );
+    assert_eq!(
+        rich_json["symbols"].as_array().map(Vec::len),
+        Some(1),
+        "多符号面 `symbols` 一条：{rich_json}"
+    );
+    let back: ExportSurface = serde_json::from_value(rich_json).expect("反序列化成功");
+    assert_eq!(
+        back.default_declaration.as_deref(),
+        Some("Store"),
+        "`default_declaration` 有值态往返保真"
+    );
+    assert_eq!(back.imports.len(), 2, "`imports` 两条绑定往返保真");
+    assert_eq!(back, rich, "多符号面六字段往返相等");
+}
+
+/// 夹具：一个全字段的候选符号（`TypeDecl.members` 与 `ApiSnapshot.symbols` 共用）。
+fn sample_symbol() -> ApiSymbol {
+    ApiSymbol {
+        name: "load".to_owned(),
+        owner: Some("Token".to_owned()),
+        kind: ApiSymbolKind::Function,
+        face: SymbolFace::Value,
+        type_only: false,
+        params: vec![ApiParam {
+            name: "raw".to_owned(),
+            ty: ApiType::Str,
+            optional: false,
+        }],
+        returns: ApiType::Bool,
+        throw: Some(ApiType::Named),
+        is_async: false,
+        line: 7,
+        file: "src/auth/lib.rs".to_owned(),
+        visibility: Visibility::External,
+    }
 }

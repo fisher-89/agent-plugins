@@ -1,0 +1,10 @@
+[element."App.Consumer"]
+kind = "module"
+api = "none"
+entry = "none"
+path = ["./src/consumer/"]
+
+[[relation]]
+from = "App.Consumer"
+to = "App.Mod"
+apis = ["Hidden"]

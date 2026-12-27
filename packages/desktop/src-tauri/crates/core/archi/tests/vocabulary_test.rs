@@ -36,8 +36,7 @@ impl TempDir {
             tag
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join(".dev-team/architecture/graph/model"))
-            .expect("建模型声明目录失败");
+        fs::create_dir_all(dir.join(".dev-team/architecture/models")).expect("建模型声明目录失败");
         TempDir(dir)
     }
 
@@ -45,12 +44,14 @@ impl TempDir {
         &self.0
     }
 
-    fn write_model(&self, name: &str, content: &str) {
-        fs::write(
-            self.0.join(".dev-team/architecture/graph/model").join(name),
-            content,
-        )
-        .expect("写模型文件失败");
+    /// 写一份模型声明：`relative` 取 `<FQN 段链去叶段>/<叶段>.toml`（每元素一份、
+    /// 目录镜像 FQN），落 `<root>/.dev-team/architecture/models/` 之下。
+    fn write_model(&self, relative: &str, content: &str) {
+        let path = self.0.join(".dev-team/architecture/models").join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("建模型分段目录失败");
+        }
+        fs::write(&path, content).expect("写模型文件失败");
     }
 }
 
@@ -62,7 +63,7 @@ impl Drop for TempDir {
 
 /// 封闭词汇全值清单（测试内字面量镜像：多一值或少一值即红）。
 const ELEMENT_KINDS: [&str; 3] = ["package", "module", "composite"];
-const DIAGNOSTIC_KINDS: [&str; 11] = [
+const DIAGNOSTIC_KINDS: [&str; 14] = [
     "syntaxError",
     "missingField",
     "invalidValue",
@@ -74,6 +75,9 @@ const DIAGNOSTIC_KINDS: [&str; 11] = [
     "orphanHierarchy",
     "outsidePath",
     "duplicatePath",
+    "multipleElementsInFile",
+    "misfiledElement",
+    "relationNotOwned",
 ];
 const EDGE_MARKS: [&str; 4] = ["none", "unfulfilled", "crossKind", "exempt"];
 const NODE_MARKS: [&str; 2] = ["none", "unfulfilled"];
@@ -88,66 +92,232 @@ fn line_of<T: serde::Serialize>(value: T) -> String {
         .to_owned()
 }
 
-/// 全词汇语料：十一类结构诊断各一坏点（解析面五 + 图面四 + 装载期停摆二）。
+/// 全词汇语料：十四类结构诊断各一坏点（parser 免费五 + parse 自实现一 + graph
+/// 自实现八）；每元素一份 `<FQN 段链去叶段>/<叶段>.toml`（对位文件零 `misfiledElement`，
+/// 出边住 `from` 自己的文件）。
 fn all_vocabulary_corpus(tag: &str) -> TempDir {
     let temp = TempDir::new(tag);
-    temp.write_model("01-syntax.toml", "[element.\"App]\nkind = \"package\"\n");
-    temp.write_model("02-missing.toml", "[element.\"App.Missing\"]\n");
+    // ① syntaxError（parser 免费五之一）：非法 TOML（表头漏闭合）
     temp.write_model(
-        "03-invalid.toml",
-        "[element.\"App.Invalid\"]\nkind = \"pakage\"\n",
+        "Broken.toml",
+        "[element.\"App]
+kind = \"package\"
+",
+    );
+    // ② missingField：缺必填 `kind`
+    temp.write_model(
+        "App/Missing.toml",
+        "[element.\"App.Missing\"]
+",
+    );
+    // ③ invalidValue：`kind` 不在封闭三值内
+    temp.write_model(
+        "App/Invalid.toml",
+        "[element.\"App.Invalid\"]
+kind = \"pakage\"
+",
+    );
+    // ④ unknownField：拼错的键
+    temp.write_model(
+        "App/Unknown.toml",
+        "[element.\"App.Unknown\"]
+kind = \"module\"
+gatte = \"x\"
+",
+    );
+    // ⑤ duplicateElement：跨文件重复声明同一 FQN（字典序靠后的一份被点名）
+    temp.write_model(
+        "App/Dup.toml",
+        "[element.\"App.Dup\"]
+kind = \"module\"
+",
     );
     temp.write_model(
-        "04-unknown.toml",
-        "[element.\"App.Unknown\"]\nkind = \"module\"\ngatte = \"x\"\n",
+        "App/Dup2.toml",
+        "[element.\"App.Dup\"]
+kind = \"composite\"
+",
     );
-    temp.write_model("05-dup.toml", "[element.\"App.Dup\"]\nkind = \"module\"\n");
+    // ⑥ outsidePath（I4）：入口越界
     temp.write_model(
-        "06-dup.toml",
-        "[element.\"App.Dup\"]\nkind = \"composite\"\n",
-    );
-    // 装载期停摆两判据：入口越界（I4）与重复的根 / 入口（I7 / I8）
-    temp.write_model(
-        "08-entry.toml",
+        "App/Ranged.toml",
         concat!(
-            "[element.\"App.Ranged\"]\nkind = \"module\"\n",
-            "entry = \"crates/y/src/lib.rs\"\npath = [\"crates/x/\"]\n\n",
-            "[element.\"App.DupA\"]\nkind = \"module\"\npath = [\"dup/\"]\n\n",
-            "[element.\"App.DupB\"]\nkind = \"module\"\npath = [\"dup/\"]\n",
+            "[element.\"App.Ranged\"]
+kind = \"module\"
+",
+            "entry = \"crates/y/src/lib.rs\"
+path = [\"crates/x/\"]
+",
+        ),
+    );
+    // ⑦ duplicatePath（I7）：同一归一路径被两个元素声明
+    temp.write_model(
+        "App/DupA.toml",
+        "[element.\"App.DupA\"]
+kind = \"module\"
+path = [\"dup/\"]
+",
+    );
+    temp.write_model(
+        "App/DupB.toml",
+        "[element.\"App.DupB\"]
+kind = \"module\"
+path = [\"dup/\"]
+",
+    );
+    // ⑧ misfiledElement：文件身份错位（`App.Right` 声明在 `App/Wrong.toml`）
+    temp.write_model(
+        "App/Wrong.toml",
+        "[element.\"App.Right\"]
+kind = \"module\"
+",
+    );
+    // ⑨ multipleElementsInFile（parse 自实现一）：单文件两个元素表
+    temp.write_model(
+        "App/Multi.toml",
+        concat!(
+            "[element.\"App.MultiA\"]
+kind = \"module\"
+
+",
+            "[element.\"App.MultiB\"]
+kind = \"module\"
+",
+        ),
+    );
+    // ⑩ relationNotOwned：出边不住 `from` 自己的文件（`App.Owner` 住在 `App/Owner.toml`）
+    temp.write_model(
+        "App/Owner.toml",
+        "[element.\"App.Owner\"]
+kind = \"module\"
+",
+    );
+    temp.write_model(
+        "App/Other.toml",
+        concat!(
+            "[element.\"App.Other\"]
+kind = \"module\"
+
+",
+            "[[relation]]
+from = \"App.Owner\"
+to = \"App.Other\"
+",
+        ),
+    );
+    // ⑪-⑭ 图面四类：cycle / dependsOnAncestor / unknownReference / orphanHierarchy
+    temp.write_model(
+        "App.toml",
+        "[element.\"App\"]
+kind = \"package\"
+",
+    );
+    temp.write_model(
+        "App/Cycle1.toml",
+        concat!(
+            "[element.\"App.Cycle1\"]
+kind = \"module\"
+
+",
+            "[[relation]]
+from = \"App.Cycle1\"
+to = \"App.Cycle2\"
+",
         ),
     );
     temp.write_model(
-        "07-graph.toml",
+        "App/Cycle2.toml",
         concat!(
-            "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Cycle1\"]\nkind = \"module\"\n\n",
-            "[element.\"App.Cycle2\"]\nkind = \"module\"\n\n",
-            "[element.\"App.Ancestor\"]\nkind = \"composite\"\n\n",
-            "[element.\"App.Ref\"]\nkind = \"module\"\n\n",
-            "[element.\"App.Orphan.Child\"]\nkind = \"module\"\n\n",
-            "[[relation]]\nfrom = \"App.Cycle1\"\nto = \"App.Cycle2\"\n\n",
-            "[[relation]]\nfrom = \"App.Cycle2\"\nto = \"App.Cycle1\"\n\n",
-            "[[relation]]\nfrom = \"App.Ancestor\"\nto = \"App\"\n\n",
-            "[[relation]]\nfrom = \"App.Ref\"\nto = \"App.Missing\"\n",
+            "[element.\"App.Cycle2\"]
+kind = \"module\"
+
+",
+            "[[relation]]
+from = \"App.Cycle2\"
+to = \"App.Cycle1\"
+",
         ),
+    );
+    temp.write_model(
+        "App/Ancestor.toml",
+        concat!(
+            "[element.\"App.Ancestor\"]
+kind = \"composite\"
+
+",
+            "[[relation]]
+from = \"App.Ancestor\"
+to = \"App\"
+",
+        ),
+    );
+    temp.write_model(
+        "App/Ref.toml",
+        concat!(
+            "[element.\"App.Ref\"]
+kind = \"module\"
+
+",
+            "[[relation]]
+from = \"App.Ref\"
+to = \"App.Ghost\"
+",
+        ),
+    );
+    temp.write_model(
+        "App/Orphan/Child.toml",
+        "[element.\"App.Orphan.Child\"]
+kind = \"module\"
+",
     );
     temp
 }
 
-/// 健康全值语料：三种元素种类 × 三档 gate × 关系（边 / 节点标记）。
+/// 健康全值语料：三种元素种类 × 关系（边 / 节点标记）；每元素一份对位文件。
 fn healthy_vocabulary_corpus(tag: &str) -> TempDir {
     let temp = TempDir::new(tag);
     temp.write_model(
-        "01-core.toml",
+        "App.toml",
+        "[element.\"App\"]
+kind = \"package\"
+",
+    );
+    temp.write_model(
+        "App/Domain.toml",
+        "[element.\"App.Domain\"]
+kind = \"composite\"
+",
+    );
+    temp.write_model(
+        "App/Domain/Module.toml",
         concat!(
-            "[element.\"App\"]\nkind = \"package\"\n\n",
-            "[element.\"App.Domain\"]\nkind = \"composite\"\n\n",
-            "[element.\"App.Domain.Module\"]\nkind = \"module\"\n\n",
-            "[element.\"App.Domain.Module.Component\"]\nkind = \"module\"\n\n",
-            "[element.\"App.Group\"]\nkind = \"composite\"\n\n",
-            "[element.\"App.Billing\"]\nkind = \"composite\"\n\n",
-            "[[relation]]\nfrom = \"App.Domain.Module\"\nto = \"App.Billing\"\n",
+            "[element.\"App.Domain.Module\"]
+kind = \"module\"
+
+",
+            "[[relation]]
+from = \"App.Domain.Module\"
+to = \"App.Billing\"
+",
         ),
+    );
+    temp.write_model(
+        "App/Domain/Module/Component.toml",
+        "[element.\"App.Domain.Module.Component\"]
+kind = \"module\"
+",
+    );
+    temp.write_model(
+        "App/Group.toml",
+        "[element.\"App.Group\"]
+kind = \"composite\"
+",
+    );
+    temp.write_model(
+        "App/Billing.toml",
+        "[element.\"App.Billing\"]
+kind = \"composite\"
+",
     );
     temp
 }
@@ -225,22 +395,10 @@ fn 三面词汇集相等且缺失即点名() {
         &serde_json::to_value(&graph).expect("序列化成功"),
         &DIAGNOSTIC_KINDS,
     );
-    let mut vocabulary_face: BTreeSet<String> = BTreeSet::new();
-    for kind in [
-        DiagnosticKind::SyntaxError,
-        DiagnosticKind::MissingField,
-        DiagnosticKind::InvalidValue,
-        DiagnosticKind::UnknownField,
-        DiagnosticKind::DuplicateElement,
-        DiagnosticKind::Cycle,
-        DiagnosticKind::DependsOnAncestor,
-        DiagnosticKind::UnknownReference,
-        DiagnosticKind::OrphanHierarchy,
-        DiagnosticKind::OutsidePath,
-        DiagnosticKind::DuplicatePath,
-    ] {
-        vocabulary_face.insert(kind.as_str().to_owned());
-    }
+    let vocabulary_face: BTreeSet<String> = DiagnosticKind::ALL
+        .iter()
+        .map(|kind| kind.as_str().to_owned())
+        .collect();
 
     assert_eq!(
         vocabulary_face.len(),
@@ -252,7 +410,7 @@ fn 三面词汇集相等且缺失即点名() {
     assert_eq!(
         missing_vocabulary(&process_face, &DIAGNOSTIC_KINDS),
         Ok(()),
-        "全词汇语料覆盖十一值"
+        "全词汇语料覆盖十四值"
     );
 }
 
@@ -269,22 +427,10 @@ fn 封闭词汇值域十组() {
     .collect();
     assert_eq!(element_kinds, ELEMENT_KINDS.to_vec());
 
-    let diagnostics: Vec<&str> = [
-        DiagnosticKind::SyntaxError,
-        DiagnosticKind::MissingField,
-        DiagnosticKind::InvalidValue,
-        DiagnosticKind::UnknownField,
-        DiagnosticKind::DuplicateElement,
-        DiagnosticKind::Cycle,
-        DiagnosticKind::DependsOnAncestor,
-        DiagnosticKind::UnknownReference,
-        DiagnosticKind::OrphanHierarchy,
-        DiagnosticKind::OutsidePath,
-        DiagnosticKind::DuplicatePath,
-    ]
-    .into_iter()
-    .map(DiagnosticKind::as_str)
-    .collect();
+    let diagnostics: Vec<&str> = DiagnosticKind::ALL
+        .iter()
+        .map(|kind| DiagnosticKind::as_str(*kind))
+        .collect();
     assert_eq!(diagnostics, DIAGNOSTIC_KINDS.to_vec());
 
     assert_eq!(
@@ -315,7 +461,7 @@ fn 封闭词汇值域十组() {
     );
 }
 
-/// 异常：语料少一类诊断而词表有 11 值 → 集合不等即红，错误消息列出缺失词汇。
+/// 异常：语料少一类诊断而词表有 14 值 → 集合不等即红，错误消息列出缺失词汇。
 #[test]
 fn 新增词汇未同步即点名缺失() {
     let temp = all_vocabulary_corpus("missing-vocab");
@@ -440,7 +586,12 @@ fn 空模型与停摆态可区分() {
     assert!(graph.diagnostics.is_empty(), "空模型零诊断");
 
     let halted = TempDir::new("halted-model");
-    halted.write_model("01.toml", "[element.\"App.Auth\"]\nkind = \"composite\"\n");
+    // 落点镜像 FQN（`models/App/Auth.toml`）：只触发 `orphanHierarchy`（`App` 未声明），
+    // 不因文件身份错位再叠一条 `misfiledElement`（它排在输出序首位）。
+    halted.write_model(
+        "App/Auth.toml",
+        "[element.\"App.Auth\"]\nkind = \"composite\"\n",
+    );
     let graph = dto::graph_view(halted.root()).expect("Ok");
     assert!(graph.elements.is_empty() && graph.relations.is_empty());
     assert!(!graph.diagnostics.is_empty(), "停摆判据 = diagnostics 非空");
@@ -693,7 +844,7 @@ fn 退役词汇组零引用() {
 // 五组封闭词表的长度与序（`ALL` 是知识文本与投影的单一派生源）
 // ---------------------------------------------------------------------------
 
-/// 正向（五组词表）：`ElementKind::ALL` 3 / `DiagnosticKind::ALL` 11 /
+/// 正向（五组词表）：`ElementKind::ALL` 3 / `DiagnosticKind::ALL` 14 /
 /// `ArchiDriftKind::ALL` 10 / `FileTreeMark::ALL` 4 / `EntryAbsence::ALL` 2——长度与
 /// `as_str` 词集长度、serde 线形词集长度三面对拍。
 #[test]
@@ -752,7 +903,11 @@ fn 五组封闭词表长度与三面对拍() {
     );
 
     assert_eq!(ElementKind::ALL.len(), 3, "`domain` 退役后三值");
-    assert_eq!(DiagnosticKind::ALL.len(), 11, "两停摆诊断末位追加");
+    assert_eq!(
+        DiagnosticKind::ALL.len(),
+        14,
+        "三新诊断（multipleElementsInFile / misfiledElement / relationNotOwned）末位追加"
+    );
     assert_eq!(
         ArchiDriftKind::ALL.len(),
         10,
@@ -1019,4 +1174,174 @@ fn 退役判据词在语料零命中() {
             assert!(!text.contains(retired), "语料 {file} 零退役词 `{retired}`");
         }
     }
+}
+
+// ===========================================================================
+// 本变更（AC-2 / AC-6）：结构诊断十四值差、EditErrorKind 二十值差、
+// 非法词汇拒绝与知识文本只承载 kind / api
+// ===========================================================================
+
+/// 正向（AC-2）：`DiagnosticKind::ALL` 恰 14 值；`as_str` 逐值唯一且与语料词一致；
+/// 旧 11 值相对序不变，三新词置末；`entryOutsidePath` 零命中。
+#[test]
+fn 结构诊断十四值差其末位追加() {
+    let all = DiagnosticKind::ALL;
+    assert_eq!(all.len(), 14, "封闭十四值（11 → 14）");
+
+    let words: Vec<&str> = all.iter().map(|kind| kind.as_str()).collect();
+    assert_eq!(
+        words,
+        DIAGNOSTIC_KINDS.to_vec(),
+        "as_str 逐值 == 测试内词表"
+    );
+
+    let unique: BTreeSet<&str> = words.iter().copied().collect();
+    assert_eq!(unique.len(), 14, "十四词两两不等：{words:?}");
+
+    assert_eq!(
+        &words[..11],
+        &DIAGNOSTIC_KINDS[..11],
+        "既有 11 值相对序不变"
+    );
+    assert_eq!(
+        &words[11..],
+        &[
+            "multipleElementsInFile",
+            "misfiledElement",
+            "relationNotOwned"
+        ],
+        "三新词置末（D-4）"
+    );
+    assert!(
+        words.contains(&"outsidePath"),
+        "`outsidePath` 在案：{words:?}"
+    );
+    assert!(
+        !words.contains(&"entryOutsidePath"),
+        "旧词 `entryOutsidePath` 零命中：{words:?}"
+    );
+    // 逐值 serde 线形与 as_str 一致（线面词汇唯一派生源）
+    for kind in all {
+        assert_eq!(
+            line_of(kind),
+            kind.as_str(),
+            "`{}` 的 serde 线形与 as_str 一致",
+            kind.as_str()
+        );
+    }
+}
+
+/// 异常（AC-2）：非法词汇与数字型 JSON 值反序列化一律拒绝（不静默回落缺省）。
+#[test]
+fn 非法词汇与非法枚举值拒绝() {
+    for bad in [
+        "",
+        "unknownKind",
+        "Misfiledelement",
+        "entryOutsidePath",
+        "ambiguousOwner",
+    ] {
+        let parsed: Result<DiagnosticKind, _> = serde_json::from_value(serde_json::json!(bad));
+        assert!(parsed.is_err(), "非法诊断线词拒绝：{bad}");
+    }
+    let numeric: Result<DiagnosticKind, _> = serde_json::from_value(serde_json::json!(3));
+    assert!(numeric.is_err(), "数字型 JSON 值拒绝");
+
+    for bad in ["", "unknown", "Package", "domain"] {
+        let kind: Result<ElementKind, _> = serde_json::from_value(serde_json::json!(bad));
+        assert!(kind.is_err(), "非法元素种类线词拒绝：{bad}");
+    }
+    for bad in ["", "unknown", "None", "ambiguousOwner"] {
+        let mark: Result<EdgeMark, _> = serde_json::from_value(serde_json::json!(bad));
+        assert!(mark.is_err(), "非法边标记线词拒绝：{bad}");
+    }
+    // 反证：合法线词可往返
+    for kind in DiagnosticKind::ALL {
+        let back: DiagnosticKind =
+            serde_json::from_value(serde_json::json!(kind.as_str())).expect("合法线词可反序列化");
+        assert_eq!(back, kind, "十四值往返逐值相等");
+    }
+}
+
+/// 正向（AC-6）：`EditErrorKind::ALL` 恰 20 值、无重复、`criterion()` 逐值非空互异；
+/// 三旧值（`CascadeCrossFile` / `RelationOwnedElsewhere` / `TargetInvalid`）零命中。
+#[test]
+fn 编辑判据二十值差与三旧词零命中() {
+    use archi::edit::EditErrorKind;
+
+    assert_eq!(
+        EditErrorKind::ALL.len(),
+        20,
+        "写面判据封闭二十值（23 → 20）"
+    );
+
+    let unique: BTreeSet<&str> = EditErrorKind::ALL
+        .iter()
+        .map(|kind| kind.criterion())
+        .collect();
+    assert_eq!(unique.len(), 20, "二十条判据句两两不等");
+    for kind in EditErrorKind::ALL {
+        let criterion = kind.criterion();
+        assert!(!criterion.trim().is_empty(), "判据句非空：{criterion}");
+        assert_eq!(criterion, criterion.trim(), "判据句首尾无空白：{criterion}");
+    }
+    assert_eq!(
+        EditErrorKind::DeleteHasRelations.criterion(),
+        "元素仍被入边引用，拒绝删除",
+        "删除阻塞判据句换面为「被入边引用」"
+    );
+
+    // 标识符由片段拼出：断言面自身零命中
+    let retired = [
+        format!("{}CrossFile", "Cascade"),
+        format!("{}OwnedElsewhere", "Relation"),
+        format!("{}Invalid", "Target"),
+    ];
+    for (label, source) in [
+        (
+            "src/edit/messages.rs",
+            include_str!("../src/edit/messages.rs"),
+        ),
+        ("src/edit/mod.rs", include_str!("../src/edit/mod.rs")),
+        ("source_ref 语料", include_str!("../src/lib.rs")),
+    ] {
+        for name in &retired {
+            assert!(!source.contains(name.as_str()), "{label} 零 `{name}`");
+        }
+    }
+}
+
+/// 异常（AC-2 / AC-9）：架构会话知识文本只承载 `kind` 三值与 `api` 三态语义——
+/// 十四结构诊断线词零命中；`domain` / `INDEX.toml` 零命中。
+#[test]
+fn 知识文本只承载kind与api() {
+    let knowledge = include_str!("../../../infra/agent/src/archi-knowledge.md");
+    for word in DIAGNOSTIC_KINDS {
+        assert!(
+            !knowledge.contains(word),
+            "知识文本零结构诊断线词 `{word}`（结构诊断不进模型可见文本）"
+        );
+    }
+    for word in ["domain", "INDEX.toml"] {
+        assert!(!knowledge.contains(word), "知识文本零 `{word}`");
+    }
+    for kind in ELEMENT_KINDS {
+        assert!(knowledge.contains(kind), "知识文本承载 `kind` 值 `{kind}`");
+    }
+    assert!(
+        knowledge.contains("trait Ops {}") && knowledge.contains("export {}"),
+        "知识文本承载 `api` 两态（空协议留白的两语言写法）"
+    );
+    assert!(
+        knowledge.contains("`api` 三态") || knowledge.contains("`api` 是**协议地址指针**（三态）"),
+        "知识文本承载 `api` 三态语义"
+    );
+    assert!(
+        knowledge.contains(".dev-team/architecture/models") || knowledge.contains("models/"),
+        "知识文本的目录方位指向 models/（模型与契约同目录）"
+    );
+    assert!(
+        !knowledge.contains("graph/model"),
+        "知识文本零 `graph/model` 措辞"
+    );
 }

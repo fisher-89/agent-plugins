@@ -1,0 +1,5 @@
+# 不可静态判定语料：动态 import() / require() → unresolved 留痕，errors 为空。
+[element."App"]
+kind = "package"
+entry = "none"
+path = ["./src/"]

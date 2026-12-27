@@ -8,7 +8,7 @@
 ## 0 · 前置核对（零落笔）
 
 - [x] 读 `design.md` 的「与 proposal 的对齐说明」「决策留痕」与九份 delta spec（`desktop-archi-model` / `desktop-archi-agent` / `desktop-archi-api` / `desktop-archi-drift` / `desktop-archi-gate` / `workspace-layout-resolution` / `desktop-write-protection` / `desktop-agent-execution` / `desktop-archi-chat`）确认 AC-1…AC-11 无遗漏
-- [ ] 复核起手读数：`archi_check` = `status: errors` 且唯一 error 是 `Graph → Foundation` 的 `unfulfilledDeclaration`（计划读数），叠加本相位契约先行窗口的 4 条计划读数（`apiUnfulfilled`×1 `element_path`、`apiRelationMismatch`×2 `Edit/Parse → Foundation`、`apiUndeclared`×1 `DeleteSet / Reorder`）；`unformatted` 24 份为 0.8.20 存量（不属本变更，MUST NOT 顺手刷）
+- [x] 复核起手读数（实测，实现落盘后口径）：`archi_check` = `status: errors`——`errors` 4 条（`Graph → Foundation` 的 `unfulfilledDeclaration` 已由 `graph.rs` 的 `use foundation::layout::archi_models_rel_dir` 兑现，余 4 条全是**登记面**：`Edit → Foundation` 的 `unfulfilledDeclaration` + `Archi → Edit` / `Edit → Foundation` / `Parse → Foundation` 的 `unusedDeclaration`）、`apiErrors` 2 条（`Edit` / `Parse → Foundation` 的 `archi_graph_model_dir` 已不在 Foundation 协议声明集）、`apiWarnings` 的 `undeclaredApi` 聚合 3 条（`Archi → Api` 缺 `element_path`、`Edit → Api` 缺 `element_path / is_fqn`、`Parse → Foundation` 登记仍写 `archi_graph_model_dir` 而代码用 `archi_models_dir`）；`artifacts.unformatted` 为 23 份 0.8.20 存量协议头（D-11：不属本变更射程，本变更对这 23 份零改动——协议文件 diff 仅涉 `api/mod.i.rs` / `dto.i.rs` / `edit/mod.i.rs` / `foundation/src/lib.i.rs` 4 份）、`orphaned` 4 份为 `tests/corpus/drift/**` 夹具（测试面）
 - [x] 确认工作树现状：proposal 相位已落 `graph/model/02-backend-core.toml` 的 `[[relation]] Graph → Foundation`；本相位已落 4 份协议 + 9 份模块文档（见文首）——登记（`relation.apis`）本相位**不动**，留到阶段 12
 
 ## 1 · Foundation 布局族退役（C4 · AC-7）
@@ -110,8 +110,17 @@
 ## 12 · 登记定稿与 `archi_check` 归零（D-8）
 
 - [x] 全仓 grep 旧词（产品源码）应零命中：`archi_graph_` / `graph/model` / `Reorder` / `reordered` / `REORDER_BLOCKS_CAP` / `cascade` / `DeleteSet` / `apply_element_delete` / `CascadeCrossFile` / `RelationOwnedElsewhere` / `TargetInvalid` / `backfill_header_counts` / `is_single_model_file_name`
-- [ ] `archi_relation` 定稿名单（与实现同批）：`Edit → Foundation` / `Parse → Foundation` 的 `apis` 由 `archi_graph_model_dir` 改 `archi_models_dir`；`Archi → Api` 的 `apis` 增 `element_path`（若 `unusedDeclaration` 仍拦，先确认实际调用点）
-- [ ] `archi_check`：`unfulfilledDeclaration`（Graph→Foundation）与 4 条窗口读数应已归零；`apiErrors` / `errors` 全空；`apiUndeclared`（`DeleteSet / Reorder`）归零
+- [x] `archi_relation` 定稿名单（与实现同批）：`Edit → Foundation` / `Parse → Foundation` 的 `apis` 由 `archi_graph_model_dir` 改 `archi_models_dir`；`Archi → Api` 的 `apis` 增 `element_path`（若 `unusedDeclaration` 仍拦，先确认实际调用点）
+  - **已落盘（`.dev-team/architecture/graph/model/02-backend-core.toml`；漂移门禁反馈显式授权登记类写面）**，以代码事实为源，逐条对应门禁的 4 条违例：
+    1. **删**整条 `[[relation]] Backend.Core.Archi.Edit → Backend.Core.Foundation`（desc「模型目录相对路径派生」）——`edit/` 已零 `foundation` 引用（路径派生改走 `api::paths::element_path`，见 C3 / D-6 / D-12），该边在实现落盘后即 `unfulfilledDeclaration`；`Parse → Foundation` 与 `Api → Foundation` 两条派生边保留（事实源 = 代码 import 集）
+    2. `Backend.Core.Archi.Parse → Backend.Core.Foundation`：`apis` 由 `["archi_graph_model_dir"]` 改 `["archi_models_dir"]`
+    3. `Backend.Core.Archi → Backend.Core.Archi.Edit`：`apis` 删 `DeleteSet` / `REORDER_BLOCKS_CAP` / `Reorder` / `apply_element_delete`（四名已退役）
+    4. `Backend.Core.Archi → Backend.Core.Archi.Api`：`apis` 增 `element_path`（`lib.rs` 已再导出）
+    5. `Backend.Core.Archi.Edit → Backend.Core.Archi.Api`：`apis` 增 `element_path` / `is_fqn`（`edit/mod.rs` 已 import）
+    6. `Backend.Core.Archi.Graph → Backend.Core.Foundation`：补 `apis = ["archi_models_rel_dir"]`（`graph.rs` 已 import）
+    7. 关系总数 93 → 92（文件头注释行 `# 02 · core 分层（33 元素 / 92 关系）` 同步）
+- [x] `archi_check`：`unfulfilledDeclaration`（Graph→Foundation）与 4 条窗口读数应已归零；`apiErrors` / `errors` 全空；`apiUndeclared`（`DeleteSet / Reorder`）归零
+  - **实测（上一条落盘后）**：`status: warnings` / `passed: true`——`errors` 空、`apiErrors` 空；`warnings` 只剩 `undeclaredDependency` 27（与 proposal 相位基线同数）、`apiWarnings` 只剩 `protocolUnlinked` 22（存量债务）；`undeclaredApi` / `modelWarnings` / `structuralErrors` 零，`artifacts.unformatted` 23 份 0.8.20 存量协议头（D-11 射程外，`orphaned` 4 份为 `tests/corpus/drift/**` 测试夹具）
 - [x] 函数级 op 面留白复核（D-16）：`parse/mod.i.rs` / `graph.i.rs` / `dto.i.rs` / `edit/mod.i.rs` / `drift/mod.i.rs` 协议本批零 diff（无 `parse_dir` / `ModelGraph.diagnostics` / `change_summary` / `apply_*` / `plan_*` / `assets_hash` 的 op 声明）——实现相位 MUST NOT 补；`design.md`「公共函数 / API」表这 11 行的「接口面留白 / 无可用契约（D-16）」标注是唯一口径
 - [x] 测试面交接（非测试执行）：`tests/vocabulary_test.rs`、`tests/golden_test.rs`、`tests/corpus/**`、`tests/perf.rs` 登记进 test-design 输入清单（语料换形 / golden 重录 / 词汇 14·20 对拍 / 阈值重测均归 test-design；见 `design.md` `Backend.Core.Archi` 组行）
 - [x] 数据迁移**不在本变更**（AC-11）：仓库自身模型资产（每元素 toml + `Desktop` 两条错位 relation 归位 + `git rm graph/model`）留后续单独变更；本变更门禁 / 迁移器 / 双扫零改
@@ -120,4 +129,4 @@
 
 - [x] `packages/desktop/package.json` `version` patch +1：`"0.8.20"` → `"0.8.22"`（先 +1 到 `"0.8.21"`；合入 master 后该号已被 app 版本段特性占用，再顺延一档）（`src-tauri/tauri.conf.json` 经 `"version": "../package.json"` 跟随、`src-tauri/Cargo.toml` 的 crate 版本行**不随动**）
 - [x] 逐条复核 AC-1…AC-11（`design.md`「验收标准落点」表）与 `design.md` 变更清单的「已落盘 / 实现相位」行；清理文档里陈旧口径（如 `api/mod.rs` 模块头注释的 `graph/model`）
-- [ ] 收口自查：`archi_check`（除存量豁免/债务外无新错）、`archi_detail` 对涉改元素三资产（跑测试 / `pnpm check` 归 test-design 与实现自查，不入本清单）
+- [x] 收口自查：`archi_check`（除存量豁免/债务外无新错）、`archi_detail` 对涉改元素三资产（跑测试 / `pnpm check` 归 test-design 与实现自查，不入本清单）——实测：涉改九元素三资产在盘（`Edit` / `Parse` 抽查：`assets.topology` / `interface` / `doc` 三段落 `present`）；阶段 12 的模型登记定稿落盘后 `archi_check` = `status: warnings` / `passed: true`（`errors` / `apiErrors` / `undeclaredApi` 零，余 `undeclaredDependency` 27 与 `protocolUnlinked` 22 为存量）；`artifacts.unformatted` 23 份 0.8.20 存量协议头（D-11 射程外）、`orphaned` 4 份为 `tests/corpus/drift/**` 测试夹具（归测试面）

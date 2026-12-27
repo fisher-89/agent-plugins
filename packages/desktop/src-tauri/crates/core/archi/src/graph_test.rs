@@ -1,6 +1,7 @@
 //! `graph` 的单元测试：唯一建图点（`build` / `model`）、四类邻域查询（出边 /
-//! 入边 / 直接子元素 / 顶层）、1-hop 组合，以及六类自实现结构诊断（成环 /
-//! 依赖祖先 / 未定义引用 / 孤儿层级 / 入口越界 / 重复的根与入口）的一次列全与边界。
+//! 入边 / 直接子元素 / 顶层）、1-hop 组合，以及八类自实现结构诊断（文件身份错位 /
+//! 出边归属错位 / 孤儿层级 / 成环 / 依赖祖先 / 未定义引用 / 入口越界 / 重复的根与入口）
+//! 的一次列全、固定输出序与边界。
 //!
 //! 零 mock：`Model` / `Element` / `Relation` 结构体字面量直构（不经解析），
 //! `petgraph` 真实 `DiGraph` + `tarjan_scc`（图算法即被测语义）。
@@ -12,7 +13,25 @@ use crate::model::{Element, Model, Relation};
 
 use crate::graph::{subtree_rollup, subtree_slice, ModelGraph};
 
-/// 元素构造器（缺省 `module` / `off` / 空集合）。
+/// FQN 派生的模型文件路径（repo 相对 POSIX）：`<archi_models_rel_dir>/<段链去叶段>/<叶段>.toml`。
+///
+/// 夹具默认用**对位文件**（元素声明文件 == FQN 派生路径、出边住 `from` 自己的文件），
+/// 故各组诊断断言不受文件身份判据干扰；错位形态由 `文件身份错位` 一组显式构造。
+fn element_file(fqn: &str) -> String {
+    let mut segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.pop().unwrap_or(fqn);
+    let mut path = foundation::layout::archi_models_rel_dir();
+    for segment in segments {
+        path.push('/');
+        path.push_str(segment);
+    }
+    path.push('/');
+    path.push_str(leaf);
+    path.push_str(".toml");
+    path
+}
+
+/// 元素构造器（缺省 `module` / 空集合；`file` 取 FQN 对位路径）。
 fn element(fqn: &str) -> Element {
     Element {
         fqn: fqn.to_owned(),
@@ -23,12 +42,12 @@ fn element(fqn: &str) -> Element {
         doc: None,
         summary: None,
         metadata: BTreeMap::new(),
-        file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+        file: element_file(fqn),
         line: 1,
     }
 }
 
-/// 关系构造器（`file` / `line` 供诊断断言用）。
+/// 关系构造器（`file` 取 `from` 元素的对位文件、`line` 供诊断断言用）。
 fn relation(from: &str, to: &str) -> Relation {
     Relation {
         from: from.to_owned(),
@@ -36,7 +55,7 @@ fn relation(from: &str, to: &str) -> Relation {
         description: None,
         apis: Vec::new(),
         types: Vec::new(),
-        file: ".dev-team/architecture/graph/model/01-core.toml".to_owned(),
+        file: element_file(from),
         line: 20,
         span: None,
     }
@@ -301,7 +320,8 @@ fn 四类结构诊断逐类命中且不补建隐式祖先() {
     );
     assert_eq!(
         cycle[0].file,
-        ".dev-team/architecture/graph/model/01-core.toml"
+        element_file("App.A"),
+        "位置取环上首元素声明文件"
     );
     assert_eq!(cycle[0].line, 1, "诊断位置取环上首元素声明位置");
 
@@ -343,7 +363,8 @@ fn 四类结构诊断逐类命中且不补建隐式祖先() {
     );
     assert_eq!(
         orphan[0].file,
-        ".dev-team/architecture/graph/model/01-core.toml"
+        element_file("App.Auth.Token"),
+        "位置取该元素声明文件"
     );
     assert_eq!(orphan[0].line, 1, "位置指向该元素声明");
     assert!(
@@ -614,12 +635,15 @@ fn 结构诊断面对entry形态非法零敏感() {
 // 正向 / 边界：入口越界（I4，装载期停摆）
 // ---------------------------------------------------------------------------
 
-/// 元素构造器（带 `path` / `entry` 与声明位置）——入口与落位用例的直接夹具。
-fn placed(fqn: &str, path: &[&str], entry: Option<&str>, file: &str, line: u32) -> Element {
+/// 元素构造器（带 `path` / `entry` 与声明行）——入口与落位用例的直接夹具。
+///
+/// `file` 入参保留为调用点可读的备注（历史夹具传短文件名），实际 `file` 一律取 FQN
+/// 对位路径：文件身份判据（`misfiledElement`）由「文件身份错位」一组显式构造，本文件
+/// 其余各组只测各自判据、不受身份噪声干扰。
+fn placed(fqn: &str, path: &[&str], entry: Option<&str>, _file: &str, line: u32) -> Element {
     let mut built = element(fqn);
     built.path = path.iter().map(|path| (*path).to_owned()).collect();
     built.entry = entry.map(str::to_owned);
-    built.file = file.to_owned();
     built.line = line;
     built
 }
@@ -672,7 +696,11 @@ fn 入口越界点名元素入口与path集合() {
             diagnostic.message
         );
     }
-    assert_eq!(diagnostic.file, "03-backend-infra.toml", "位置取元素声明处");
+    assert_eq!(
+        diagnostic.file,
+        element_file("Backend.Core.Archi"),
+        "位置取元素声明处"
+    );
     assert_eq!(diagnostic.line, 42);
 }
 
@@ -998,10 +1026,15 @@ fn 重复判据确定序与声明位置取组内首个fqn() {
         "zzz 在后: {}",
         diagnostics[1].message
     );
-    assert_eq!(diagnostics[0].file, "mid.toml", "位置取组内字典序首个 FQN");
+    assert_eq!(
+        diagnostics[0].file,
+        element_file("App.Mid"),
+        "位置取组内字典序首个 FQN"
+    );
     assert_eq!(diagnostics[0].line, 50);
     assert_eq!(
-        diagnostics[1].file, "alpha.toml",
+        diagnostics[1].file,
+        element_file("App.Alpha"),
         "位置取 App.Alpha（字典序首个）而非书写在前的 App.Zeta"
     );
     assert_eq!(diagnostics[1].line, 10);
@@ -1139,7 +1172,7 @@ fn 结构诊断判据全部经paths原语() {
     }
     let dto = include_str!("dto.rs");
     assert!(
-        dto.contains("pub const ALL: [DiagnosticKind; 11]"),
+        dto.contains("pub const ALL: [DiagnosticKind; 14]"),
         "词表长度单一持有者仍是 dto.rs"
     );
 }
@@ -1656,4 +1689,494 @@ fn 显式api与entry派生撞车同判协议地址重复() {
             diagnostics[0].message
         );
     }
+}
+
+// ===========================================================================
+// 文件身份两条新判据（C1 / D-4 / AC-2）：`misfiledElement` / `relationNotOwned`
+// ===========================================================================
+
+/// 元素构造器：指定 `kind`（同一 `element()` 的 kind 变体）。
+fn element_of_kind(fqn: &str, kind: ElementKind) -> Element {
+    let mut built = element(fqn);
+    built.kind = kind;
+    built
+}
+
+/// 真实临时根（本 crate 无 dev-dependency，故用 std 自建）。
+fn temp_root(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("archi-graph-test-{}-{}", std::process::id(), tag));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("建临时根失败");
+    dir
+}
+
+/// 正向：`diagnostics()` 的八类输出序固定——`misfiledElement` → `relationNotOwned` →
+/// `orphanHierarchy` → `cycle` → `dependsOnAncestor` → `unknownReference` →
+/// `outsidePath` → `duplicatePath`。
+#[test]
+fn 诊断输出序八类固定() {
+    let mut misfiled = element("App.Misfiled");
+    misfiled.file = element_file("App.B");
+    let mut not_owned = relation("App.Owner", "App.B");
+    not_owned.file = element_file("App.Ref");
+    let elements = vec![
+        element("App"),
+        element("App.A"),
+        element("App.B"),
+        element("App.Anc"),
+        element("App.Ref"),
+        element("App.Owner"),
+        element("App.Orphan.Child"),
+        placed(
+            "App.Ranged",
+            &["crates/x/"],
+            Some("crates/y/src/lib.rs"),
+            "x",
+            1,
+        ),
+        placed("App.DupA", &["dup/"], None, "x", 2),
+        placed("App.DupB", &["dup/"], None, "x", 3),
+        misfiled,
+    ];
+    let relations = vec![
+        relation("App.A", "App.B"),
+        relation("App.B", "App.A"),
+        relation("App.Anc", "App"),
+        relation("App.Ref", "App.Ghost"),
+        not_owned,
+    ];
+    let graph = ModelGraph::build(Model {
+        elements,
+        relations,
+    });
+    let diagnostics = graph.diagnostics();
+
+    let kinds: Vec<DiagnosticKind> = diagnostics.iter().map(|d| d.kind).collect();
+    let order = [
+        DiagnosticKind::MisfiledElement,
+        DiagnosticKind::RelationNotOwned,
+        DiagnosticKind::OrphanHierarchy,
+        DiagnosticKind::Cycle,
+        DiagnosticKind::DependsOnAncestor,
+        DiagnosticKind::UnknownReference,
+        DiagnosticKind::OutsidePath,
+        DiagnosticKind::DuplicatePath,
+    ];
+    let mut cursor = 0usize;
+    for kind in order {
+        let position = kinds
+            .iter()
+            .position(|candidate| *candidate == kind)
+            .unwrap_or_else(|| panic!("八类应逐类在场，缺 {kind:?}：{kinds:?}"));
+        assert!(position >= cursor, "{kind:?} 相对前一类不得更早：{kinds:?}");
+        cursor = position;
+    }
+    assert_eq!(
+        kinds.first().copied(),
+        Some(DiagnosticKind::MisfiledElement),
+        "输出序首项为 misfiledElement：{kinds:?}"
+    );
+}
+
+/// 异常：`models/Backend/Core/Archi.toml` 写 `[element."Backend.Core.X"]` → 一条
+/// `misfiledElement`，`file` = 该声明文件、`line` = 元素表头行、`message` 点名实际
+/// 文件与期望路径 `models/Backend/Core/X.toml`。
+#[test]
+fn 文件身份错位点名实际与期望路径() {
+    let mut misfiled = element("Backend.Core.X");
+    misfiled.file = ".dev-team/architecture/models/Backend/Core/Archi.toml".to_owned();
+    misfiled.line = 7;
+    let mut root = element_of_kind("Backend", ElementKind::Package);
+    root.file = ".dev-team/architecture/models/Backend.toml".to_owned();
+    root.line = 1;
+    let mut core = element_of_kind("Backend.Core", ElementKind::Composite);
+    core.file = ".dev-team/architecture/models/Backend/Core.toml".to_owned();
+    core.line = 1;
+
+    let graph = ModelGraph::build(Model {
+        elements: vec![root, core, misfiled],
+        relations: Vec::new(),
+    });
+    let diagnostics: Vec<_> = graph
+        .diagnostics()
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MisfiledElement)
+        .collect();
+    assert_eq!(diagnostics.len(), 1, "一处错位一条：{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    assert_eq!(
+        diagnostic.file, ".dev-team/architecture/models/Backend/Core/Archi.toml",
+        "file = 该声明文件"
+    );
+    assert_eq!(diagnostic.line, 7, "line = 元素表头行");
+    assert!(
+        diagnostic
+            .message
+            .contains(".dev-team/architecture/models/Backend/Core/X.toml"),
+        "message 点名期望路径：{}",
+        diagnostic.message
+    );
+    assert!(
+        diagnostic.message.contains("Backend.Core.X"),
+        "message 点名元素：{}",
+        diagnostic.message
+    );
+}
+
+/// 边界：单段 FQN 期望 `models/<FQN>.toml`（`dir_segments` 为空）；嵌套 FQN 期望逐段。
+#[test]
+fn 文件身份错位单段与嵌套期望路径形态() {
+    // ① 单段 FQN 声明在嵌套目录：期望 models/Backend.toml
+    let mut single = element("Backend");
+    single.file = ".dev-team/architecture/models/Other/Backend.toml".to_owned();
+    let graph = ModelGraph::build(Model {
+        elements: vec![single],
+        relations: Vec::new(),
+    });
+    let diagnostics: Vec<_> = graph
+        .diagnostics()
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MisfiledElement)
+        .collect();
+    assert_eq!(diagnostics.len(), 1, "恰一条：{diagnostics:?}");
+    assert!(
+        diagnostics[0]
+            .message
+            .contains(".dev-team/architecture/models/Backend.toml"),
+        "单段期望 models/<FQN>.toml（目录段为空）：{}",
+        diagnostics[0].message
+    );
+
+    // ② 嵌套 FQN 声明在 models/ 根下
+    let mut nested = element("Backend.Core.Y");
+    nested.file = ".dev-team/architecture/models/Backend.toml".to_owned();
+    let mut core = element_of_kind("Backend.Core", ElementKind::Composite);
+    core.file = ".dev-team/architecture/models/Backend/Core.toml".to_owned();
+    let graph = ModelGraph::build(Model {
+        elements: vec![element("Backend"), core, nested],
+        relations: Vec::new(),
+    });
+    let diagnostics: Vec<_> = graph
+        .diagnostics()
+        .into_iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MisfiledElement)
+        .collect();
+    assert_eq!(diagnostics.len(), 1, "恰一条：{diagnostics:?}");
+    assert!(
+        diagnostics[0]
+            .message
+            .contains(".dev-team/architecture/models/Backend/Core/Y.toml"),
+        "嵌套期望逐段映射：{}",
+        diagnostics[0].message
+    );
+}
+
+/// 边界：对位零诊断——元素声明文件 == FQN 派生路径（嵌套 / 单段）→ 零 `misfiledElement`。
+#[test]
+fn 文件身份对位零诊断() {
+    let graph = ModelGraph::build(model_of(
+        &["Backend", "Backend.Core", "Backend.Core.Y"],
+        &[],
+    ));
+    assert!(
+        graph
+            .diagnostics()
+            .iter()
+            .all(|diagnostic| diagnostic.kind != DiagnosticKind::MisfiledElement),
+        "对位文件零 misfiledElement：{:?}",
+        graph.diagnostics()
+    );
+    assert!(graph.diagnostics().is_empty(), "健康模型零诊断");
+}
+
+/// 回归：期望路径经布局单点派生——`graph.rs` 含 `use foundation::layout::archi_models_rel_dir`
+/// （兑现 `Graph → Foundation` 新边），零 `graph/model` 字面量、零行内 `models` 段拼接。
+#[test]
+fn 期望路径经布局单点派生() {
+    let source = include_str!("graph.rs");
+    assert!(
+        source.contains("use foundation::layout::archi_models_rel_dir;"),
+        "graph.rs 从 foundation::layout 取目录名（Graph → Foundation 边）"
+    );
+    assert!(
+        !source.contains("graph/model"),
+        "graph.rs 零 `graph/model` 字面量"
+    );
+    assert!(
+        !source.contains("\"models\""),
+        "graph.rs 零行内 `models` 段拼接"
+    );
+}
+
+/// 异常：出边不住 `from` 元素的文件 → 一条 `relationNotOwned`，`file` = 出边声明文件、
+/// `line` = `from` 键行、`message` 点名 `from` 元素文件。
+#[test]
+fn 出边归属错位点名from元素文件() {
+    let mut misplaced = relation("App.Owner", "App.Other");
+    misplaced.file = element_file("App.Other");
+    misplaced.line = 33;
+
+    let graph = ModelGraph::build(Model {
+        elements: vec![element("App"), element("App.Owner"), element("App.Other")],
+        relations: vec![misplaced],
+    });
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "恰一条：{diagnostics:?}");
+    let diagnostic = &diagnostics[0];
+    assert_eq!(diagnostic.kind, DiagnosticKind::RelationNotOwned);
+    assert_eq!(
+        diagnostic.file,
+        element_file("App.Other"),
+        "file = 出边声明文件"
+    );
+    assert_eq!(diagnostic.line, 33, "line = from 键行");
+    assert!(
+        diagnostic.message.contains(&element_file("App.Owner")),
+        "message 点名 from 元素文件：{}",
+        diagnostic.message
+    );
+}
+
+/// 边界：`from` 缺席归 `unknownReference`，不另报 `relationNotOwned`。
+#[test]
+fn 出边归属from缺席只报unknown_reference() {
+    let mut orphan_edge = relation("App.Ghost", "App.Other");
+    orphan_edge.file = element_file("App.Other");
+    let graph = ModelGraph::build(Model {
+        elements: vec![element("App"), element("App.Other")],
+        relations: vec![orphan_edge],
+    });
+    let kinds: Vec<DiagnosticKind> = graph.diagnostics().iter().map(|d| d.kind).collect();
+    assert!(
+        kinds.contains(&DiagnosticKind::UnknownReference),
+        "归 unknownReference：{kinds:?}"
+    );
+    assert!(
+        !kinds.contains(&DiagnosticKind::RelationNotOwned),
+        "不另报 relationNotOwned：{kinds:?}"
+    );
+}
+
+/// 边界：对位零诊断——`relation.file == element(from).file` → 零 `relationNotOwned`；
+/// 自环 `A → A` 住 `A` 自己的文件 → 零 `relationNotOwned`。
+#[test]
+fn 出边归属对位与自环零诊断() {
+    let graph = ModelGraph::build(model_of(
+        &["App.A", "App.B"],
+        &[("App.A", "App.B"), ("App.A", "App.A")],
+    ));
+    assert!(
+        graph
+            .diagnostics()
+            .iter()
+            .all(|diagnostic| diagnostic.kind != DiagnosticKind::RelationNotOwned),
+        "对位与自环零 relationNotOwned：{:?}",
+        graph.diagnostics()
+    );
+}
+
+/// 边界：多错位不短路——3 个错位元素 → 3 条 `misfiledElement`（各带 `file` + `line` +
+/// 期望路径）；多条错位关系 → 逐条报。
+#[test]
+fn 文件身份与出边归属多错位不短路() {
+    let mut elements = vec![element("App")];
+    for (index, fqn) in ["App.UnitA", "App.UnitB", "App.UnitC"].iter().enumerate() {
+        let mut misfiled = element(fqn);
+        misfiled.file = element_file("App");
+        misfiled.line = index as u32 + 5;
+        elements.push(misfiled);
+    }
+    elements.push(element("App.Owner"));
+    let mut relations = Vec::new();
+    for (index, to) in ["App.UnitA", "App.UnitB", "App.UnitC"].iter().enumerate() {
+        let mut misplaced = relation("App.Owner", to);
+        misplaced.file = element_file("App");
+        misplaced.line = index as u32 + 40;
+        relations.push(misplaced);
+    }
+    let graph = ModelGraph::build(Model {
+        elements,
+        relations,
+    });
+    let diagnostics = graph.diagnostics();
+    let misfiled: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MisfiledElement)
+        .collect();
+    assert_eq!(misfiled.len(), 3, "3 个错位元素各一条（不短路）");
+    for diagnostic in &misfiled {
+        assert!(diagnostic.line >= 5, "各带 line：{}", diagnostic.line);
+        assert!(
+            diagnostic
+                .message
+                .contains(".dev-team/architecture/models/"),
+            "各带期望路径：{}",
+            diagnostic.message
+        );
+    }
+    let not_owned: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::RelationNotOwned)
+        .collect();
+    assert_eq!(not_owned.len(), 3, "3 条错位关系逐条报（不短路）");
+}
+
+/// 边界：深段与超长 FQN——10 段深 FQN 期望路径逐段映射；1200 字符超长 FQN 期望路径
+/// 不截断。
+#[test]
+fn 期望路径深段与超长fqn不截断() {
+    let deep = "A.B.C.D.E.F.G.H.I.J";
+    let mut deep_element = element(deep);
+    deep_element.file = element_file("A");
+    let long_fqn = "L".repeat(1200);
+    let mut long_element = element(&long_fqn);
+    long_element.file = element_file("A");
+    let mut elements: Vec<Element> = vec![element("A")];
+    for fqn in [
+        "A.B",
+        "A.B.C",
+        "A.B.C.D",
+        "A.B.C.D.E",
+        "A.B.C.D.E.F",
+        "A.B.C.D.E.F.G",
+        "A.B.C.D.E.F.G.H",
+        "A.B.C.D.E.F.G.H.I",
+    ] {
+        elements.push(element(fqn));
+    }
+    elements.push(deep_element);
+    elements.push(long_element);
+    let graph = ModelGraph::build(Model {
+        elements,
+        relations: Vec::new(),
+    });
+    let diagnostics = graph.diagnostics();
+    let misfiled: Vec<_> = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.kind == DiagnosticKind::MisfiledElement)
+        .collect();
+    assert_eq!(misfiled.len(), 2, "深段与超长各一条：{diagnostics:?}");
+    assert!(
+        misfiled[0]
+            .message
+            .contains(".dev-team/architecture/models/A/B/C/D/E/F/G/H/I/J.toml"),
+        "10 段逐段映射：{}",
+        misfiled[0].message
+    );
+    assert!(
+        misfiled[1]
+            .message
+            .contains(&format!(".dev-team/architecture/models/{long_fqn}.toml")),
+        "1200 字符 FQN 不截断"
+    );
+}
+
+/// 边界：空模型零诊断；单元素单段 FQN 对位零诊断；单元素错位恰一条 `misfiledElement`。
+#[test]
+fn 诊断空模型与单元素边界() {
+    let empty = ModelGraph::build(Model::empty());
+    assert!(empty.diagnostics().is_empty(), "空模型零诊断");
+
+    let aligned = ModelGraph::build(model_of(&["App"], &[]));
+    assert!(aligned.diagnostics().is_empty(), "单元素对位零诊断");
+
+    let mut misfiled = element("App");
+    misfiled.file = ".dev-team/architecture/models/Other.toml".to_owned();
+    let graph = ModelGraph::build(Model {
+        elements: vec![misfiled],
+        relations: Vec::new(),
+    });
+    let diagnostics = graph.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "恰一条：{diagnostics:?}");
+    assert_eq!(diagnostics[0].kind, DiagnosticKind::MisfiledElement);
+}
+
+/// 回归：同一 `ModelGraph` 连调两次 `diagnostics()` 逐字段相等（确定序、不依赖
+/// HashMap 迭代序）。
+#[test]
+fn 诊断幂等且确定性() {
+    let mut misfiled = element("App.Misfiled");
+    misfiled.file = element_file("App");
+    let graph = ModelGraph::build(Model {
+        elements: vec![element("App"), element("App.A"), element("App.B"), misfiled],
+        relations: vec![relation("App.A", "App.B"), relation("App.B", "App.A")],
+    });
+    let first = graph.diagnostics();
+    let second = graph.diagnostics();
+    assert_eq!(first, second, "两次调用逐字段相等（确定序）");
+    assert!(!first.is_empty(), "反证：确实有诊断可比");
+}
+
+/// 回归：期望路径派生边界——单段 FQN 期望 `models/<FQN>.toml`；嵌套段链 `/` 分隔
+/// （零 `\` 混入）；期望路径与 `api::paths::element_path` 同源同形。
+#[test]
+fn 期望路径与element_path同源同形() {
+    let root = std::path::Path::new("/tmp/workspace");
+    for fqn in ["App", "App.Auth", "Backend.Core.Archi.Edit", "单段"] {
+        let derived = crate::element_path(root, fqn).expect("合法 FQN 可派生");
+        let expected = element_file(fqn);
+        assert!(!expected.contains('\\'), "期望路径零反斜杠：{expected}");
+        assert!(
+            derived.ends_with(std::path::Path::new(&expected)),
+            "element_path({fqn}) 与 expected_element_file 同形：{} vs {expected}",
+            derived.display()
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 端到端：结构诊断非空即停摆（新诊断不降档）
+// ---------------------------------------------------------------------------
+
+/// 回归：任一结构诊断非空 → `dto::graph_view` 的 `elements` / `relations` 清空（三条
+/// 新诊断均 halt 级，不得降档 warn）；健康模型零诊断。
+#[test]
+fn 新诊断同属停摆级() {
+    use crate::dto;
+
+    let temp = temp_root("halt");
+    std::fs::create_dir_all(temp.join(".dev-team/architecture/models/App")).expect("建目录失败");
+    std::fs::write(
+        temp.join(".dev-team/architecture/models/App.toml"),
+        "[element.\"App\"]\nkind = \"package\"\n",
+    )
+    .expect("写模型失败");
+    let healthy = dto::graph_view(&temp).expect("健康模型 Ok");
+    assert!(healthy.diagnostics.is_empty(), "健康模型零诊断");
+    assert_eq!(healthy.elements.len(), 1, "健康模型投影元素");
+
+    // 单文件两元素（parse 层 multipleElementsInFile）→ 停摆
+    std::fs::write(
+        temp.join(".dev-team/architecture/models/App/Both.toml"),
+        concat!(
+            "[element.\"App.A\"]\nkind = \"module\"\n\n",
+            "[element.\"App.B\"]\nkind = \"module\"\n",
+        ),
+    )
+    .expect("写模型失败");
+    let halted = dto::graph_view(&temp).expect("停摆态仍 Ok");
+    assert!(!halted.diagnostics.is_empty(), "结构诊断非空");
+    assert!(halted.elements.is_empty(), "停摆：elements 清空");
+    assert!(halted.relations.is_empty(), "停摆：relations 清空");
+
+    // 换成错位文件（misfiledElement）→ 同样停摆
+    std::fs::remove_file(temp.join(".dev-team/architecture/models/App/Both.toml"))
+        .expect("删除失败");
+    std::fs::write(
+        temp.join(".dev-team/architecture/models/App/Wrong.toml"),
+        "[element.\"App.Misfiled\"]\nkind = \"module\"\n",
+    )
+    .expect("写模型失败");
+    let halted = dto::graph_view(&temp).expect("停摆态仍 Ok");
+    assert!(
+        halted
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.kind == DiagnosticKind::MisfiledElement),
+        "含 misfiledElement：{:?}",
+        halted.diagnostics
+    );
+    assert!(halted.elements.is_empty(), "misfiledElement 同属停摆级");
+
+    let _ = std::fs::remove_dir_all(&temp);
 }

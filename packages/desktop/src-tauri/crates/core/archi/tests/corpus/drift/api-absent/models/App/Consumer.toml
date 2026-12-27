@@ -1,0 +1,8 @@
+[element."App.Consumer"]
+kind = "module"
+entry = "src/consumer/x.ts"
+path = ["./src/consumer/"]
+
+[[relation]]
+from = "App.Consumer"
+to = "App.Api"

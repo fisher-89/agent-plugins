@@ -1176,11 +1176,15 @@ const OTHER_SHARED_ROOT: &str = concat!(
 /// 由合成源构建全模型（真实解析器，零手搓）。
 fn model_of(source: &str) -> Model {
     let outcome = TomlParser::parse(source);
-    assert!(
-        outcome.diagnostics.is_empty(),
-        "合成源应零诊断：{:?}",
-        outcome.diagnostics
-    );
+    // 夹具是手改多元素残留形态（写面已禁）；「文件即身份」的结构诊断与合成源无关，
+    // 其余诊断仍必须为零（断言面不变）。
+    let blocking: Vec<&crate::dto::DiagnosticKind> = outcome
+        .diagnostics
+        .iter()
+        .map(|diagnostic| &diagnostic.kind)
+        .filter(|kind| **kind != crate::dto::DiagnosticKind::MultipleElementsInFile)
+        .collect();
+    assert!(blocking.is_empty(), "合成源应零诊断：{blocking:?}");
     outcome.model
 }
 

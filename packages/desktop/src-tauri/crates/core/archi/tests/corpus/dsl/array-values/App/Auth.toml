@@ -1,0 +1,4 @@
+[element."App.Auth"]
+kind = "composite"
+path = ["./src/auth/", "./src/token/"]
+doc = "./src/auth/README.md"

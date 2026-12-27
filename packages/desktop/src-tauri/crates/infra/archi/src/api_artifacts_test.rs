@@ -200,12 +200,17 @@ fn write_artifacts父目录自动创建() {
 fn write_artifacts应写集来自format计划() {
     let temp = new_temp();
     let root = temp.path();
-    let model = root.join(".dev-team/architecture/graph/model/01-test.toml");
-    fs::create_dir_all(model.parent().expect("模型目录")).expect("建模型目录失败");
+    // 每元素一份 toml：`App` 与 `App.Core` 各落一份（路径由 FQN 派生）
+    let models = root.join(".dev-team/architecture/models");
+    fs::create_dir_all(models.join("App")).expect("建模型目录失败");
     fs::write(
-        &model,
-        "[element.\"App\"]\nkind = \"package\"\n\n\
-         [element.\"App.Core\"]\nkind = \"module\"\nentry = \"src/core/lib.rs\"\n\
+        models.join("App.toml"),
+        "[element.\"App\"]\nkind = \"package\"\n",
+    )
+    .expect("写模型失败");
+    fs::write(
+        models.join("App").join("Core.toml"),
+        "[element.\"App.Core\"]\nkind = \"module\"\nentry = \"src/core/lib.rs\"\n\
          path = [\"./src/core/\"]\n",
     )
     .expect("写模型失败");

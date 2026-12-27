@@ -206,30 +206,30 @@ fn 零结构诊断可执行词() {
 // 体量门限
 // ---------------------------------------------------------------------------
 
-/// 边界（矩阵 2 数）：骨架 8145 B ≤ 8166 B、全文 8365 B ≤ 8386 B，两值同批重冻
-/// （抬锚须显式豁免并同批更新四数）。
+/// 边界（矩阵 2 数）：骨架 8099 B ≤ 8120 B、全文 8309 B ≤ 8330 B，两值同批重冻
+/// （目录方位并成一段后体量回落；抬锚须显式豁免并同批更新四数）。
 #[test]
 fn 骨架与全文双门限冻结() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     assert_eq!(
-        skeleton_bytes, 8145,
-        "骨架体量实测 8145 B（LF 归一，换面后重冻）已冻结；抬锚须显式豁免并同批\
+        skeleton_bytes, 8099,
+        "骨架体量实测 8099 B（LF 归一，方位并段后重冻）已冻结；抬锚须显式豁免并同批\
          更新本值与全文锚"
     );
     assert!(
-        skeleton_bytes <= 8166,
-        "骨架体量 {skeleton_bytes} B 超过门限 8166 B"
+        skeleton_bytes <= 8120,
+        "骨架体量 {skeleton_bytes} B 超过门限 8120 B"
     );
 
     let full_bytes = lf_bytes(&text());
     assert_eq!(
-        full_bytes, 8365,
-        "全文体量实测 8365 B（LF 归一，骨架 8145 + 派生段 220）已冻结；抬锚须显式豁免并同批\
+        full_bytes, 8309,
+        "全文体量实测 8309 B（LF 归一，骨架 8099 + 派生段 210）已冻结；抬锚须显式豁免并同批\
          更新本值与骨架锚"
     );
     assert!(
-        full_bytes <= 8386,
-        "全文体量 {full_bytes} B 超过门限 8386 B"
+        full_bytes <= 8330,
+        "全文体量 {full_bytes} B 超过门限 8330 B"
     );
 }
 
@@ -246,20 +246,21 @@ fn 派生段零改动() {
     assert!(
         suffix.contains(&format!(
             "模型目录：{}",
-            foundation::layout::archi_graph_model_rel_dir()
-        )),
-        "模型声明目录经 layout 派生：{suffix}"
-    );
-    assert!(
-        suffix.contains(&format!(
-            "资产目录：{}/<分层目录…>/<叶段>.md（理由）",
             foundation::layout::archi_models_rel_dir()
         )),
-        "资产目录经 layout 派生：{suffix}"
+        "模型目录经 layout 派生：{suffix}"
     );
     assert!(
-        suffix.contains("协议文件落实现入口同级的 <入口主干>.i.<ext>（手写真相）"),
+        suffix.contains("<叶段>.toml") && suffix.contains("<叶段>.md"),
+        "同目录伴生句在派生段（toml 与 md 同目录）：{suffix}"
+    );
+    assert!(
+        suffix.contains("协议文件落实现入口同级") && suffix.contains("<入口主干>.i.<ext>"),
         "协议落点句在派生段：{suffix}"
+    );
+    assert!(
+        !suffix.contains("资产目录："),
+        "旧「两段方位」措辞零命中（方位并成一段）：{suffix}"
     );
     assert!(
         !suffix.contains("INDEX.toml"),
@@ -279,10 +280,10 @@ fn 知识冷启动句在场且句内零目录字面量() {
     let source = skeleton();
     for needle in [
         "**冷启动**",
-        "无模型（模型声明目录为空）",
-        "`archi_element(upsert, 单段 FQN, kind, file, create=true)`",
+        "无模型（`models/` 无 toml）",
+        "`archi_element(upsert, 单段 FQN, kind)`",
         "声明第一个元素",
-        "首元素只能单段 FQN + 显式 `file`",
+        "落点由 FQN 派生",
     ] {
         assert!(source.contains(needle), "冷启动句缺「{needle}」");
     }
@@ -297,7 +298,7 @@ fn 知识冷启动句在场且句内零目录字面量() {
     );
 
     assert!(
-        !source.contains(&foundation::layout::archi_graph_model_rel_dir()),
+        !source.contains(&foundation::layout::archi_models_rel_dir()),
         "骨架全文零模型目录字面量（目录方位只在 `knowledge()` 派生段）"
     );
     assert!(
@@ -307,7 +308,7 @@ fn 知识冷启动句在场且句内零目录字面量() {
     assert!(
         text().contains(&format!(
             "模型目录：{}",
-            foundation::layout::archi_graph_model_rel_dir()
+            foundation::layout::archi_models_rel_dir()
         )),
         "目录方位仍由 `knowledge()` 派生段承载"
     );
@@ -571,9 +572,10 @@ fn 拼装与降级语义不变() {
         "真实骨架不降级"
     );
     assert!(
-        text().contains("模型目录：") && text().contains("资产目录："),
-        "全文恒含派生两段"
+        text().contains("模型目录：") && text().contains("<叶段>.md"),
+        "全文恒含派生方位段（toml 与 md 同目录伴生）"
     );
+    assert!(!text().contains("资产目录："), "旧「两段方位」措辞零命中");
 }
 
 /// 边界（既有维持）：拼装前缀不变——以骨架 `trim_end` 为前缀、派生段为纯追加
@@ -658,12 +660,12 @@ fn 增量全在骨架() {
     let suffix = &full[head.len()..];
     let suffix_bytes = lf_bytes(suffix);
     assert_eq!(
-        suffix_bytes, 220,
-        "派生段体量 220 B 已冻结（两条 layout 目录 + 固定文案）；骨架的任何增量都使全文等量增长"
+        suffix_bytes, 210,
+        "派生段体量 210 B 已冻结（一条 layout 目录 + 固定文案）；骨架的任何增量都使全文等量增长"
     );
     assert_eq!(
         lf_bytes(&full) - lf_bytes(head),
-        220,
+        210,
         "全文增量 == 骨架增量（增量全在骨架）"
     );
 }
@@ -824,21 +826,21 @@ fn 生成物指路零死指代且契约不被说成生成物() {
 // 本次：知识文本扩写（`mutates` + 内部定义），门限随实测同步（余量 16 B）
 // ---------------------------------------------------------------------------
 
-/// 正向：骨架字节数按 LF 归一后 `<= 8166`、全文 `<= 8386`；两处**精确断言**按实测值重冻
-/// （门限随实测同步）：实测 8145 / 8365（派生段恒 220 B；门限留 21 B 余量）。
+/// 正向：骨架字节数按 LF 归一后 `<= 8120`、全文 `<= 8330`；两处**精确断言**按实测值重冻
+/// （门限随实测同步）：实测 8099 / 8309（派生段恒 210 B；门限留 21 B 余量）。
 #[test]
 fn 体量冻结重冻实测值与门限一致() {
     let skeleton_bytes = lf_bytes(skeleton().trim_end());
     let full_bytes = lf_bytes(&text());
-    assert_eq!(skeleton_bytes, 8145, "骨架实测值重冻为 8145 B");
-    assert_eq!(full_bytes, 8365, "全文实测值重冻为 8365 B");
+    assert_eq!(skeleton_bytes, 8099, "骨架实测值重冻为 8099 B");
+    assert_eq!(full_bytes, 8309, "全文实测值重冻为 8309 B");
     assert_eq!(
         full_bytes - skeleton_bytes,
-        220,
-        "增量全在骨架之外（派生段体量固定 220 B）"
+        210,
+        "增量全在骨架之外（派生段体量固定 210 B）"
     );
-    assert!(skeleton_bytes <= 8166, "骨架在重冻门限内");
-    assert!(full_bytes <= 8386, "全文在重冻门限内");
+    assert!(skeleton_bytes <= 8120, "骨架在重冻门限内");
+    assert!(full_bytes <= 8330, "全文在重冻门限内");
 }
 
 /// 边界：派生段仍为追加（`full[..head.len()] == head.trim_end()` 且 `full.len() > head.len()`）；
@@ -849,7 +851,7 @@ fn 体量冻结派生段追加且行尾归一() {
     let head = skeleton().trim_end();
     assert!(full.starts_with(head), "全文以骨架 trim_end 起手");
     assert!(full.len() > head.len(), "派生段确为追加");
-    assert_eq!(lf_bytes(&full), 8365, "全文按 LF 归一的体量与冻结值一致");
+    assert_eq!(lf_bytes(&full), 8309, "全文按 LF 归一的体量与冻结值一致");
 
     // CRLF 检出等价：同一文本的 CRLF 形态归一后与 LF 形态同值
     let crlf = skeleton().replace('\n', "\r\n");
@@ -866,11 +868,11 @@ fn 体量冻结派生段追加且行尾归一() {
 fn 体量冻结超限文案如实且结构未动() {
     let tests = include_str!("archi_knowledge_test.rs");
     assert!(
-        tests.contains("超过门限 8166 B") && tests.contains("超过门限 8386 B"),
+        tests.contains("超过门限 8120 B") && tests.contains("超过门限 8330 B"),
         "超限断言文案如实报门限值"
     );
     assert!(
-        tests.contains("骨架体量实测 8145 B") && tests.contains("全文体量实测 8365 B"),
+        tests.contains("骨架体量实测 8099 B") && tests.contains("全文体量实测 8309 B"),
         "重冻实测值写进失败文案"
     );
 

@@ -1,0 +1,4 @@
+# 文件身份错位坏点（graph 自实现 `misfiledElement`）：`App.Auth` 的派生落点是
+# `models/App/Auth.toml`，本元素却声明在 `models/App/Wrong.toml`。
+[element."App.Auth"]
+kind = "module"

@@ -905,7 +905,7 @@ fn 会话规则插在内置之后用户之前() {
         loader,
         Some(&[session_rule(&format!(
             "**/{}/**",
-            layout::archi_graph_model_rel_dir()
+            layout::archi_models_rel_dir()
         ))]),
     );
     let at = rules::builtin_rules().len();

@@ -1,0 +1,4 @@
+[element."App.Api"]
+kind = "module"
+entry = "src/api/index.ts"
+path = ["./src/api/"]

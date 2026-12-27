@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use foundation::layout::archi_graph_model_dir;
+use foundation::layout::archi_models_dir;
 use store::{Store, WorkspaceStores};
 use tauri::{App, Manager, State};
 use workflow::state::{ChangeStateRecord, ChangeStatus};
@@ -68,12 +68,16 @@ impl TempDir {
         path
     }
 
-    fn write_model(&self, name: &str, content: &str) -> PathBuf {
-        let dir = archi_graph_model_dir(&self.0);
-        fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-        let path = dir.join(name);
-        fs::write(&path, content).expect("写模型文件失败");
-        path
+    /// 落模型：按元素拆分到「每元素一份 toml」形态，回首个落点的绝对路径。
+    fn write_model(&self, _name: &str, content: &str) -> PathBuf {
+        let mut first: Option<PathBuf> = None;
+        for (fqn, body) in split_model_source(content) {
+            let path = write_element_model(&self.0, &fqn, &body);
+            if first.is_none() {
+                first = Some(path);
+            }
+        }
+        first.unwrap_or_else(|| self.0.join(".dev-team/architecture/models/untouched.toml"))
     }
 }
 
@@ -310,7 +314,7 @@ async fn 七命令root校验四形态一律err() {
 
     // 写命令零写入：非法 root 下目标文件不存在即证明未落盘
     assert!(
-        !archi_graph_model_dir(&file_root).exists(),
+        !archi_models_dir(&file_root).exists(),
         "非法 root 下不产生任何模型声明目录（写命令零写入）"
     );
 }
@@ -589,7 +593,7 @@ fn change_summary子目录workspace_改动侧为执行根() {
     let host = TempDir::new("summary-exec-host");
     let exec_root = host.path().join("packages").join("desktop");
     main.write_model("01.toml", "[element.\"App\"]\nkind = \"package\"\n");
-    let exec_model_dir = archi_graph_model_dir(&exec_root);
+    let exec_model_dir = archi_models_dir(&exec_root);
     fs::create_dir_all(&exec_model_dir).expect("创建执行根模型目录失败");
     fs::write(
         exec_model_dir.join("01.toml"),
@@ -676,7 +680,7 @@ fn change_summary归档_exec_root在场仍回落主仓根() {
         "01.toml",
         "[element.\"App\"]\nkind = \"package\"\n\n[element.\"App.Host\"]\nkind = \"module\"\n",
     );
-    let exec_model_dir = archi_graph_model_dir(&exec_root);
+    let exec_model_dir = archi_models_dir(&exec_root);
     fs::create_dir_all(&exec_model_dir).expect("创建执行根模型目录失败");
     fs::write(
         exec_model_dir.join("01.toml"),
@@ -1661,7 +1665,7 @@ async fn archi_file_tree空模型返回ok且全无主() {
     for tag in ["file-tree-models-absent", "file-tree-models-empty"] {
         let temp = TempDir::new(tag);
         if tag.ends_with("empty") {
-            fs::create_dir_all(archi_graph_model_dir(temp.path())).expect("建空模型声明目录");
+            fs::create_dir_all(archi_models_dir(temp.path())).expect("建空模型声明目录");
         }
         temp.write("src/a.ts", "export const a = 1;\n");
 
@@ -2301,7 +2305,7 @@ fn module出参带fileHash() {
         "`detail` 十字段且 assets / reading 在声明序末位"
     );
 
-    let file = archi_graph_model_dir(temp.path()).join("01-core.toml");
+    let file = archi_models_dir(temp.path()).join("App").join("Auth.toml");
     let expected = archi::drift::file_hash(&file);
     assert_eq!(
         value["detail"]["fileHash"].as_str(),
@@ -2876,4 +2880,82 @@ fn 命令面零archi_api_generate且format在位() {
         7,
         "`all_commands!` archi 段仍 7 条"
     );
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单
+/// ——「每元素一份 toml」形态（关系归其 `from` 元素的文件）。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
+}
+
+/// 按 FQN 落一份元素模型文件（`<archi_models_dir>/<段链去叶段>/<叶段>.toml`）。
+fn write_element_model(root: &Path, fqn: &str, body: &str) -> PathBuf {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut dir = foundation::layout::archi_models_dir(root);
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        dir = dir.join(segment);
+    }
+    std::fs::create_dir_all(&dir).expect("创建模型分段目录失败");
+    let path = dir.join(format!("{leaf}.toml"));
+    std::fs::write(&path, body).expect("写模型文件失败");
+    path
 }

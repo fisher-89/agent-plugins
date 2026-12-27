@@ -1,0 +1,9 @@
+[element."App.Auth"]
+kind = "composite"
+entry = "src/auth/token.ts"
+path = ["./src/auth/"]
+
+[[relation]]
+from = "App.Auth"
+to = "App"
+desc = "认证属于核心包"

@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "api-class-missing",
-  "modelHash": "sha256:f9df8f75c94a1eb730a741ab95c515e916bfdef3f9c642ff26c74fb1ba59c9bc",
+  "modelHash": "sha256:9ea1d2ed0796739cd5acfc071516b4d143f3fd1538e148da03e4fb3af8bb5241",
   "model": {
     "elements": 2,
     "relations": 0,

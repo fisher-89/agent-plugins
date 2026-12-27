@@ -1,0 +1,9 @@
+[element."App.Billing"]
+kind = "module"
+entry = "src/billing/x.ts"
+path = ["./src/billing/"]
+
+[[relation]]
+from = "App.Billing"
+to = "App.Auth"
+desc = "账单读认证令牌"

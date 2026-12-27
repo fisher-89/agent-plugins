@@ -1433,10 +1433,7 @@ fn archi_graph_族全包零命中() {
         let mut hits: Vec<PathBuf> = Vec::new();
         scan_for_symbol(&src_tauri.join("crates"), name.as_str(), &mut hits);
         scan_for_symbol(&src_tauri.join("src"), name.as_str(), &mut hits);
-        assert!(
-            hits.is_empty(),
-            "全包产品 `.rs` 内零 `{name}`：{hits:?}"
-        );
+        assert!(hits.is_empty(), "全包产品 `.rs` 内零 `{name}`：{hits:?}");
     }
 }
 

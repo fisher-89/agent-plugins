@@ -281,7 +281,7 @@ fn session_lock_template四要素齐备() {
     for piece in [
         "%s",
         "%t",
-        "架构模型在本会话相位不可写",
+        "架构模型与契约资产在本会话相位不可写",
         "design.md",
         "tasks.md",
         "并停止对该路径的写入尝试",
@@ -376,23 +376,18 @@ fn deny_reason_session无占位符原样返回() {
 }
 
 // ===========================================================================
-// 本变更：契约资产相位锁串（`contract_lock_template`）—— 第二个会话类模板实例
+// 本变更：模型与契约同目录同锁——相位锁单模板覆盖两者
 // ===========================================================================
-
-/// 契约规则载体（`deny_reason` 的显式入参）。
-fn contract_reason() -> ReasonKind {
-    ReasonKind::Session(reason::contract_lock_template().to_owned())
-}
 
 /// 中性入参（断言面只用这两值，模板零架构域路径字面量）。
 const CONTRACT_PATH: &str = "/repo/archi/models/App/Auth.schema.json";
 const CONTRACT_TOOL: &str = "edit";
 
 /// 正向（AC-7）：以中性路径与工具名展开后四要素逐个在场——① 事实串（相位锁 + 路径原文 +
-/// 工具名）；② 政策（架构契约资产在本会话相位不可写）；③ **三条出路**；④ 不得绕过。
+/// 工具名）；② 政策（架构模型与契约资产在本会话相位不可写）；③ 三条出路；④ 不得绕过。
 #[test]
-fn 契约锁模板四要素齐备() {
-    let text = reason::deny_reason(&contract_reason(), CONTRACT_PATH, CONTRACT_TOOL);
+fn 相位锁单模板四要素齐备() {
+    let text = reason::deny_reason(&session_reason(), CONTRACT_PATH, CONTRACT_TOOL);
 
     // ① 事实串
     assert!(text.contains("相位锁"), "事实串点明相位锁：{text}");
@@ -400,9 +395,10 @@ fn 契约锁模板四要素齐备() {
     assert!(text.contains(CONTRACT_TOOL), "工具名替换到位：{text}");
 
     // ② 政策
-    for piece in ["架构契约资产（模块文档 .md）", "在本会话相位不可写"] {
-        assert!(text.contains(piece), "政策句含 `{piece}`：{text}");
-    }
+    assert!(
+        text.contains("架构模型与契约资产在本会话相位不可写"),
+        "政策句在场：{text}"
+    );
 
     // ③ 三条出路
     for piece in [
@@ -420,17 +416,15 @@ fn 契约锁模板四要素齐备() {
 /// 边界：`%s` / `%t` **全量**替换——模板内占位计数与展开后的替换次数一致；展开后零残留
 /// 占位符；空路径 / 空工具名两边界仍产出完整四要素串（零 panic）。
 #[test]
-fn 契约锁模板占位全量替换四形态() {
-    let template = reason::contract_lock_template();
+fn 相位锁单模板占位全量替换四形态() {
+    let template = reason::session_lock_template();
     let path_slots = template.matches("%s").count();
     let tool_slots = template.matches("%t").count();
     assert_eq!(path_slots, 1, "模板内 `%s` 占位恰一处");
     assert_eq!(tool_slots, 1, "模板内 `%t` 占位恰一处");
 
-    // 路径正文含 `%s` 字面：插入不重扫，故路径原样在场且恰出现一次（替换次数 = 模板占位
-    // 数，不被路径内容放大）
     let tricky = "/repo/%s/a.schema.json";
-    let text = reason::deny_reason(&contract_reason(), tricky, CONTRACT_TOOL);
+    let text = reason::deny_reason(&session_reason(), tricky, CONTRACT_TOOL);
     assert_eq!(
         text.matches(tricky).count(),
         1,
@@ -451,7 +445,7 @@ fn 契约锁模板占位全量替换四形态() {
         ("空工具名", CONTRACT_PATH, ""),
         ("两空", "", ""),
     ] {
-        let text = reason::deny_reason(&contract_reason(), path, tool);
+        let text = reason::deny_reason(&session_reason(), path, tool);
         assert!(
             !text.contains("%s") && !text.contains("%t"),
             "{label}：占位零残留：{text}"
@@ -463,33 +457,11 @@ fn 契约锁模板占位全量替换四形态() {
     }
 }
 
-/// 异常：与模型串逐字不同（`assert_ne!`）；契约串零「架构模型 / 元素与关系 / 写进 design.md
-/// 或 tasks.md」措辞（复用了就是三重误导），模型串零「.schema.json / 契约」措辞。
+/// 回归：内置串 / 会话锁串 / 用户带 reason / 用户无 reason 回落四态逐字不变；
+/// `session_lock_template()` 同值两次调用返回同一 `&'static str`（单一出口，装配层不再
+/// 抄一份文案）。
 #[test]
-fn 契约锁模板与模型锁模板逐字不同且措辞不串味() {
-    let contract = reason::contract_lock_template();
-    let model = reason::session_lock_template();
-    assert_ne!(contract, model, "两份模板逐字不同（不得复用一份）");
-
-    for stray in ["架构模型", "元素与关系", "design.md", "tasks.md"] {
-        assert!(
-            !contract.contains(stray),
-            "契约串零模型面措辞 `{stray}`：{contract}"
-        );
-    }
-    for stray in [".schema.json", "契约"] {
-        assert!(
-            !model.contains(stray),
-            "模型串零契约面措辞 `{stray}`：{model}"
-        );
-    }
-}
-
-/// 回归：内置串 / 会话模型串 / 用户带 reason / 用户无 reason 回落四态逐字不变；
-/// `contract_lock_template()` 返回值与 `CONTRACT_LOCK_TEMPLATE` 常量为同一 `&'static str`
-/// （单一出口，装配层不再抄一份文案）。
-#[test]
-fn 既有四串零改动且契约模板单点出口() {
+fn 既有四串零改动且相位锁模板单点出口() {
     let builtin = reason::deny_reason(&ReasonKind::BuiltinConfig, "/repo/x.json", "write");
     assert!(builtin.contains("配置权威"), "内置串语义不变");
     let session = reason::deny_reason(&session_reason(), "/repo/m.toml", "edit");
@@ -501,59 +473,49 @@ fn 既有四串零改动且契约模板单点出口() {
 
     assert!(
         std::ptr::eq(
-            reason::contract_lock_template(),
-            reason::contract_lock_template()
+            reason::session_lock_template(),
+            reason::session_lock_template()
         ),
         "同值两次调用返回同一 `&'static str`（单点出口）"
     );
 }
 
-/// 回归边界：`ReasonKind::Session(template)` 对两份模板同款处理（模型串与契约串各展开一次，
-/// 行为同构）；`substitute` 对两份模板的替换语义一致。
+/// 回归边界：`ReasonKind::Session(template)` 与 `substitute` 同一条替换链。
 #[test]
-fn 两模板经同一条替换链() {
-    for template in [
-        reason::session_lock_template(),
-        reason::contract_lock_template(),
-    ] {
-        let via_session = reason::deny_reason(
-            &ReasonKind::Session(template.to_owned()),
-            "/repo/a/b.md",
-            "write",
-        );
-        let via_substitute = reason::substitute(template, "/repo/a/b.md", "write");
-        assert_eq!(
-            via_session, via_substitute,
-            "Session 臂与 substitute 同一条替换链：{template}"
-        );
-        assert!(
-            !via_session.contains("%s") && !via_session.contains("%t"),
-            "全量替换零残留：{via_session}"
-        );
-    }
+fn 相位锁模板经同一条替换链() {
+    let template = reason::session_lock_template();
+    let via_session = reason::deny_reason(
+        &ReasonKind::Session(template.to_owned()),
+        "/repo/a/b.md",
+        "write",
+    );
+    let via_substitute = reason::substitute(template, "/repo/a/b.md", "write");
+    assert_eq!(
+        via_session, via_substitute,
+        "Session 臂与 substitute 同一条替换链：{template}"
+    );
+    assert!(
+        !via_session.contains("%s") && !via_session.contains("%t"),
+        "全量替换零残留：{via_session}"
+    );
 }
 
-/// 异常（源码锚）：模块头「五类文案形态」计数句仍在（契约串是会话类模板的第二个实例，不
-/// 新增 `ReasonKind` 变体）；`contract_lock_template` 函数体只返常量（零格式化、零参数）。
+/// 异常（源码锚）：模块头「五类文案形态」计数句仍在（单模板覆盖模型与契约，不新增
+/// `ReasonKind` 变体）；`session_lock_template` 函数体只返常量（零格式化、零参数）。
 #[test]
-fn 契约模板源码锚_五类计数不变且函数体只返常量() {
+fn 相位锁模板源码锚_五类计数不变且函数体只返常量() {
     let source = include_str!("reason.rs");
     assert!(source.contains("五类文案形态"), "模块头五类计数句仍在");
-    assert!(
-        source.contains("第二个实例"),
-        "契约串被记为会话类的第二个实例（不新增变体）"
-    );
 
     let start = source
-        .find("pub(crate) fn contract_lock_template()")
+        .find("pub(crate) fn session_lock_template()")
         .expect("模板出口在案");
-    let body = source[start..]
-        .lines()
-        .take(4)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let body = source[start..].lines().take(4).collect::<Vec<_>>().join(
+        "
+",
+    );
     assert!(
-        body.contains("CONTRACT_LOCK_TEMPLATE"),
+        body.contains("SESSION_LOCK_TEMPLATE"),
         "函数体只返常量：{body}"
     );
     assert!(

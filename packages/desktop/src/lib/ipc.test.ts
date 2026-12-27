@@ -1855,10 +1855,84 @@ describe('ipc 生成绑定面：两种退役类型零定义', () => {
       'none',
     ]);
     const structural = zodLiteralsOf(source, 'ArchiDiagnosticKind');
-    expect(structural).toHaveLength(11);
-    expect(structural.slice(9)).toEqual(['outsidePath', 'duplicatePath']);
+    expect(structural).toHaveLength(14);
+    expect(structural.slice(9, 11)).toEqual(['outsidePath', 'duplicatePath']);
+    expect(structural.slice(11)).toEqual([
+      'multipleElementsInFile',
+      'misfiledElement',
+      'relationNotOwned',
+    ]);
     expect(source).not.toContain('"domain"');
     expect(source).not.toContain('"ambiguous"');
+  });
+
+  it('生成物的 ArchiDiagnosticKind union 十四值有序且旧词零命中', () => {
+    const types = generatedSource('src/types/generated/bindings.ts');
+    const union = unionLiteralsOf(types, 'ArchiDiagnosticKind');
+
+    expect(new Set(union).size).toBe(14);
+    expect(union).toHaveLength(14);
+    expect(union.slice(0, 11)).toEqual([
+      'syntaxError',
+      'missingField',
+      'invalidValue',
+      'unknownField',
+      'duplicateElement',
+      'cycle',
+      'dependsOnAncestor',
+      'unknownReference',
+      'orphanHierarchy',
+      'outsidePath',
+      'duplicatePath',
+    ]);
+    expect(union.slice(11)).toEqual([
+      'multipleElementsInFile',
+      'misfiledElement',
+      'relationNotOwned',
+    ]);
+    for (const retired of ['entryOutsidePath', 'ambiguousOwner', 'domain']) {
+      expect(union).not.toContain(retired);
+    }
+    // 十四个字面量皆非空小写驼峰串（首字符小写、零分隔符）
+    for (const word of union) {
+      expect(word.length).toBeGreaterThan(0);
+      expect(/^[a-z][a-zA-Z]*$/.test(word), `线词形态 ${word}`).toBe(true);
+    }
+  });
+
+  it('生成物的 ArchiDiagnosticKind 双面同源（union 序 == zod literal 序）', () => {
+    const union = unionLiteralsOf(
+      generatedSource('src/types/generated/bindings.ts'),
+      'ArchiDiagnosticKind',
+    );
+    const literals = zodLiteralsOf(
+      generatedSource('src/types/generated/bindings.zod.ts'),
+      'ArchiDiagnosticKind',
+    );
+
+    expect(literals).toEqual(union);
+    expect(new Set(literals).size).toBe(literals.length);
+  });
+
+  it('生成物的 ArchiDiagnosticKindSchema 拒绝未知词 / 空串 / 大小写错写 / 旧词', () => {
+    const literals = zodLiteralsOf(
+      generatedSource('src/types/generated/bindings.zod.ts'),
+      'ArchiDiagnosticKind',
+    );
+
+    for (const bad of [
+      '',
+      'unknownKind',
+      'Misfiledelement',
+      'entryOutsidePath',
+      'ambiguousOwner',
+    ]) {
+      expect(literals, `${bad} 不在 union 内`).not.toContain(bad);
+    }
+    for (const word of literals) {
+      expect(word.trim()).toBe(word);
+      expect(word.length).toBeGreaterThan(0);
+    }
   });
 
   it('生成物的 EntryAbsence 两值且 ArchiResolvedEntry 三字段（`via` 零命中）', () => {

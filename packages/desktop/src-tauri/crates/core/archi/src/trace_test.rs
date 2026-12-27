@@ -53,10 +53,10 @@ impl TempDir {
         fs::write(&path, content).expect("写文件失败");
     }
 
-    fn write_model(&self, name: &str, content: &str) {
-        let dir = archi_models_dir(&self.0);
-        fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-        fs::write(dir.join(name), content).expect("写模型文件失败");
+    fn write_model(&self, _name: &str, content: &str) {
+        for (fqn, body) in split_model_source(content) {
+            write_element_model(&self.0, &fqn, &body);
+        }
     }
 }
 
@@ -248,7 +248,51 @@ fn edge_dir(tag: &str) -> TempDir {
 /// `frontier` 给出达上限仍有未展开边的节点，`counts` 与三数组长度对拍。
 #[test]
 fn trace_expand本仓语料两跳入向() {
-    let root = repo_root_str();
+    // 合成语料（本仓模型数据仍为旧格式，按发布门控另行迁移）：两跳入向 + 收敛点出入度
+    let temp = TempDir::new("expand-two-hop");
+    let mut source = String::from(concat!(
+        "[element.\"Backend\"]\n",
+        "kind = \"package\"\n",
+        "path = [\"crates/\"]\n",
+        "\n",
+        "[element.\"Backend.Core\"]\n",
+        "kind = \"composite\"\n",
+        "path = [\"crates/core/\"]\n",
+        "\n",
+        "[element.\"Backend.Core.Archi\"]\n",
+        "kind = \"package\"\n",
+        "path = [\"crates/core/archi/\"]\n",
+        "\n",
+        "[element.\"Mid\"]\n",
+        "kind = \"module\"\n",
+        "path = [\"crates/mid/\"]\n",
+        "\n",
+        "[element.\"Backend.Shell\"]\n",
+        "kind = \"package\"\n",
+        "path = [\"crates/shell/\"]\n",
+        "\n",
+        "[element.\"Up\"]\n",
+        "kind = \"module\"\n",
+        "path = [\"crates/up/\"]\n",
+        "\n",
+    ));
+    for index in 0..18 {
+        source.push_str(&format!(
+            "[element.\"Leaf{index:02}\"]\nkind = \"module\"\npath = [\"crates/leaf{index:02}/\"]\n\n"
+        ));
+    }
+    source.push_str(
+        "[[relation]]\nfrom = \"Mid\"\nto = \"Backend.Core.Archi\"\n\n\
+         [[relation]]\nfrom = \"Backend.Shell\"\nto = \"Mid\"\n\n\
+         [[relation]]\nfrom = \"Up\"\nto = \"Backend.Shell\"\n\n",
+    );
+    for index in 0..18 {
+        source.push_str(&format!(
+            "[[relation]]\nfrom = \"Backend.Shell\"\nto = \"Leaf{index:02}\"\n\n"
+        ));
+    }
+    temp.write_model("01-model.toml", &source);
+    let root = root_of(&temp);
     let report = expand(&root, "Backend.Core.Archi", TraceDirection::In, 2);
 
     assert_eq!(report.root, "Backend.Core.Archi", "root 回显起点");
@@ -599,7 +643,7 @@ fn trace_edge已声明与零扫描面() {
     assert!(declared.types.is_empty(), "未写 types ⇒ 空数组");
     assert_eq!(
         declared.model_file,
-        ".dev-team/architecture/graph/model/01-edge.toml"
+        ".dev-team/architecture/models/App/A.toml"
     );
     assert!(declared.model_line > 0, "声明行号 1 起始");
     assert!(report.used.is_empty(), "from 侧无 import ⇒ 事实名空");
@@ -994,4 +1038,80 @@ fn trace_四op边界口径回归与零配置() {
         code.iter().all(|line| !line.contains("fn subtree_slice")),
         "trace.rs 零第二份成员判定 / 分桶实现"
     );
+}
+
+/// 把一份（可能多元素、含 `[[relation]]`）的模型源拆成 `(FQN, 该元素文件全文)` 清单
+/// ——「每元素一份 toml」形态（关系归其 `from` 元素的文件）。
+fn split_model_source(content: &str) -> Vec<(String, String)> {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.") {
+            let Some(fqn) = rest
+                .trim_start_matches('"')
+                .split('"')
+                .next()
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let body = format!("[element.\"{fqn}\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        } else if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = ") {
+                from.push_str(rest.trim_matches('"'));
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    for (from, body) in relations {
+        if let Some((_, element_body)) = elements.iter_mut().find(|(fqn, _)| *fqn == from) {
+            element_body.push('\n');
+            element_body.push_str(&body);
+        }
+    }
+    elements
+}
+
+/// 按 FQN 落一份元素模型文件（`<archi_models_dir>/<段链去叶段>/<叶段>.toml`）。
+fn write_element_model(root: &Path, fqn: &str, body: &str) {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut dir = foundation::layout::archi_models_dir(root);
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        dir = dir.join(segment);
+    }
+    std::fs::create_dir_all(&dir).expect("创建模型分段目录失败");
+    std::fs::write(dir.join(format!("{leaf}.toml")), body).expect("写模型文件失败");
 }

@@ -5387,18 +5387,26 @@ fn session_tool_surface命令签名与出线类型() {
 // change 通用会话读写 archi：落点 = 会话 cwd（worktree 执行根），不触主仓基线
 // ---------------------------------------------------------------------------
 
-/// 写一份工作区模型声明（`<root>/.dev-team/architecture/graph/model/01-core.toml`）。
+/// 写一份工作区模型声明（每元素一份 toml：`models/App.toml` + `models/App/Auth.toml`）。
 fn write_archi_model(root: &std::path::Path, summary: &str) {
-    let dir = foundation::layout::archi_graph_model_dir(root);
-    fs::create_dir_all(&dir).expect("创建模型目录失败");
-    let content = format!(
-        "# core\n[element.\"App\"]\nkind = \"package\"\n\n[element.\"App.Auth\"]\nkind = \"module\"\nsummary = \"{summary}\"\n"
-    );
-    fs::write(dir.join("01-core.toml"), content).expect("写模型文件失败");
+    let dir = foundation::layout::archi_models_dir(root);
+    fs::create_dir_all(dir.join("App")).expect("创建模型目录失败");
+    fs::write(
+        dir.join("App.toml"),
+        "# core\n[element.\"App\"]\nkind = \"package\"\n",
+    )
+    .expect("写模型文件失败");
+    fs::write(
+        dir.join("App").join("Auth.toml"),
+        format!("# App.Auth\n[element.\"App.Auth\"]\nkind = \"module\"\nsummary = \"{summary}\"\n"),
+    )
+    .expect("写模型文件失败");
 }
 
 fn read_archi_model(root: &std::path::Path) -> String {
-    let path = foundation::layout::archi_graph_model_dir(root).join("01-core.toml");
+    let path = foundation::layout::archi_models_dir(root)
+        .join("App")
+        .join("Auth.toml");
     fs::read_to_string(&path).expect("读模型文件失败")
 }
 

@@ -80,7 +80,7 @@ fn is_change_chat(provenance: &SessionProvenance) -> bool {
 ///
 /// `protect` 位由单点 [`model_write_lock`] 逐臂置位（模型与契约资产的相位锁；判定矩阵
 /// 归 `desktop-write-protection`）：archi 臂与三处写权相位 `None`（不挂锁），其余一切
-/// `Some(两条：模型 + 契约)`。
+/// `Some(一条：模型与契约同目录的相位锁)`。
 ///
 /// `before_done` 位（收口前钩子档位）只由 archi 臂置位 `Some(ArchiPreclose)`——
 /// 自检装配的判据是**来源**，与 `preamble`（知识，尽力增强项）及工具名清单解耦；

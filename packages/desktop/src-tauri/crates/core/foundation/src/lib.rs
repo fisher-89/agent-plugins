@@ -22,6 +22,8 @@ mod cancel_test;
 #[cfg(test)]
 mod identity_test;
 #[cfg(test)]
+mod lib_test;
+#[cfg(test)]
 mod prune_test;
 #[cfg(test)]
 mod windows_name_test;

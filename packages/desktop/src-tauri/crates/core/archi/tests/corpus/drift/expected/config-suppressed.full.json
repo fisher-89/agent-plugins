@@ -3,7 +3,7 @@
   "timestamp": "<timestamp>",
   "root": "<root>",
   "change": "config-suppressed",
-  "modelHash": "sha256:c1d40ac6c9082916933fc8d772dcadc70407d2744ea38699686d5cb1b8d5d9b4",
+  "modelHash": "sha256:5520d179c99c72266f39a782a1ca6acf27c50fcd70f243bfc6f3f192fc6d1727",
   "model": {
     "elements": 3,
     "relations": 0,

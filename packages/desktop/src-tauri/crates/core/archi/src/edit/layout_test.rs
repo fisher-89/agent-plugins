@@ -38,13 +38,21 @@ fn assert_fast_path(source: &str) {
     assert_eq!(rendered, source, "健康文件应逐字节相等：{source:?}");
 }
 
-/// 重解析（零诊断）——序断言与解析层同源。
+/// 重解析（除「一文件多元素」残留诊断外零诊断）——序断言与解析层同源。
+///
+/// 夹具含多元素残留源（手改形态，写面已禁）：那条结构诊断与被测的序无关，其余诊断
+/// 仍必须为零（断言面不变）。
 fn reparsed(rendered: &str) -> Model {
     let outcome = TomlParser::parse(rendered);
+    let blocking: Vec<&crate::dto::DiagnosticKind> = outcome
+        .diagnostics
+        .iter()
+        .map(|diagnostic| &diagnostic.kind)
+        .filter(|kind| **kind != crate::dto::DiagnosticKind::MultipleElementsInFile)
+        .collect();
     assert!(
-        outcome.diagnostics.is_empty(),
-        "规范化产出应零诊断：{:?}\n{rendered}",
-        outcome.diagnostics
+        blocking.is_empty(),
+        "规范化产出应零诊断：{blocking:?}\n{rendered}"
     );
     outcome.model
 }
@@ -533,7 +541,6 @@ fn 子树错位最小移动只报一块且全文逐字() {
     assert_invariants(&rendered);
 }
 
-
 /// 正向（AC-1 / D-5）：新建元素（表尾 append、`position` 缺省）落在父子树中段 ⇒
 /// 渲染文本收成子树连续、`moved = 1` 且块名为新 FQN；落在文件尾则零搬迁。
 #[test]
@@ -865,8 +872,6 @@ fn 多后代与多段各归一块() {
 // 边界：`Reorder` 口径（cap 与零值线面）
 // ---------------------------------------------------------------------------
 
-
-
 // ---------------------------------------------------------------------------
 // 边界：射程（表形态 / 显式表头 / 内联表 / 空文档 / 极值 FQN）
 // ---------------------------------------------------------------------------
@@ -955,7 +960,6 @@ fn 空与退化文档零重排不建空数组() {
     assert_eq!(rendered, without_relation);
 }
 
-
 // ---------------------------------------------------------------------------
 // 异常：零 `Err` 臂 / 零依赖面
 // ---------------------------------------------------------------------------
@@ -1006,4 +1010,3 @@ fn 形态异常恒返回搬迁块不panic() {
         "元素面照常收成子树连续：\n{rendered}"
     );
 }
-

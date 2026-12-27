@@ -1,0 +1,6 @@
+# 配置豁免语料：架构域配置的元素对豁免 → 不报并进 suppressed[]
+# （via = config，file / line 双 null）。
+[element."App"]
+kind = "package"
+entry = "none"
+path = ["./src/"]

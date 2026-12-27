@@ -19,7 +19,10 @@ use crate::dto::{self, DiagnosticKind};
 use crate::edit::{EditErrorKind, ElementSpec, RelationSpec, WriteAction};
 use crate::model::{Model, ParseOutcome, Relation};
 use crate::parse::{SourceParser, TomlParser, ELEMENT_FIELD_NAMES};
-use crate::{apply_element_spec, apply_relation_upsert, is_fqn, plan_relation_upsert};
+use crate::{
+    apply_element_spec, apply_relation_upsert, is_fqn, plan_element_delete, plan_element_upsert,
+    plan_relation_delete, plan_relation_upsert,
+};
 
 // ---------------------------------------------------------------------------
 // 解析 / 断言 helper
@@ -136,14 +139,107 @@ impl TempDir {
         &self.0
     }
 
-    /// 落一个模型文件并返回其绝对路径。
-    fn write_model(&self, name: &str, content: &str) -> PathBuf {
-        let dir = archi_models_dir(&self.0);
-        fs::create_dir_all(&dir).expect("创建模型声明目录失败");
-        let path = dir.join(name);
-        fs::write(&path, content).expect("写模型文件失败");
-        path
+    /// 落模型：把夹具源**按元素拆分**为每元素一份
+    /// `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（出边归其 `from` 元素的文件）
+    /// ——「文件即身份」形态；调用点的源文本形态零改。返回首元素（无元素则首关系所属
+    /// 元素）的文件路径。
+    fn write_model(&self, _name: &str, content: &str) -> PathBuf {
+        let (elements, relations) = split_model_source(content);
+        let mut first: Option<PathBuf> = None;
+        for (fqn, body) in &elements {
+            let path = self.element_file(fqn);
+            fs::create_dir_all(path.parent().expect("模型文件父目录"))
+                .expect("创建模型分段目录失败");
+            fs::write(&path, body).expect("写模型文件失败");
+            if first.is_none() {
+                first = Some(path);
+            }
+        }
+        for (from, body) in &relations {
+            let path = self.element_file(from);
+            fs::create_dir_all(path.parent().expect("模型文件父目录"))
+                .expect("创建模型分段目录失败");
+            let mut text = fs::read_to_string(&path).unwrap_or_default();
+            if !text.is_empty() {
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push('\n');
+            }
+            text.push_str(body);
+            fs::write(&path, text).expect("续写出边失败");
+            if first.is_none() {
+                first = Some(path);
+            }
+        }
+        first.unwrap_or_else(|| archi_models_dir(&self.0))
     }
+
+    /// 元素模型文件路径（`<archi_models_dir>/<段链去叶段>/<叶段>.toml` 镜像 FQN）。
+    fn element_file(&self, fqn: &str) -> PathBuf {
+        let segments: Vec<&str> = fqn.split('.').collect();
+        let leaf = segments.last().copied().unwrap_or(fqn);
+        let mut path = archi_models_dir(&self.0);
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            path = path.join(segment);
+        }
+        path.join(format!("{leaf}.toml"))
+    }
+}
+
+/// 把一份（可能多元素的）模型源拆成 `(元素清单, 出边清单)`：元素表归属自身，关系条目
+/// 归属其 `from` 元素（出边住 `from` 自己的文件）。
+fn split_model_source(content: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let mut elements: Vec<(String, String)> = Vec::new();
+    let mut relations: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    let mut current_relation: Option<(String, String)> = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("[element.\"") {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            let fqn = rest.split('"').next().unwrap_or_default().to_owned();
+            let mut body = String::from("[element.\"");
+            body.push_str(&fqn);
+            body.push_str("\"]\n");
+            current = Some((fqn, body));
+            continue;
+        }
+        if trimmed == "[[relation]]" {
+            if let Some(done) = current.take() {
+                elements.push(done);
+            }
+            if let Some(done) = current_relation.take() {
+                relations.push(done);
+            }
+            current_relation = Some((String::new(), String::from("[[relation]]\n")));
+            continue;
+        }
+        if let Some((from, body)) = current_relation.as_mut() {
+            if let Some(rest) = trimmed.strip_prefix("from = \"") {
+                from.push_str(rest.split('"').next().unwrap_or_default());
+            }
+            body.push_str(line);
+            body.push('\n');
+            continue;
+        }
+        if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if let Some(done) = current.take() {
+        elements.push(done);
+    }
+    if let Some(done) = current_relation.take() {
+        relations.push(done);
+    }
+    (elements, relations)
 }
 
 impl Drop for TempDir {
@@ -643,9 +739,9 @@ fn graph_view三段同源() {
 // 写面：`RelationSpec.types` 三态、键序、`changed` 子集与幂等
 // ---------------------------------------------------------------------------
 
+/// 出边 `App.Auth -> App.Billing` 的声明文件（`from` 元素自己那份；`types` 已声明）。
 const WRITE_SOURCE: &str = concat!(
     "[element.\"App.Auth\"]\nkind = \"module\"\n\n",
-    "[element.\"App.Billing\"]\nkind = \"module\"\n\n",
     "[[relation]]\nfrom = \"App.Auth\"\nto = \"App.Billing\"\napis = [\"Token\"]\n",
     "types = [\"TypeA\"]\n",
 );
@@ -653,9 +749,8 @@ const WRITE_SOURCE: &str = concat!(
 /// 正向：`types = None` ⇒ 既有键与值原地不动。
 #[test]
 fn 写面types为None时原地不动() {
-    let content =
-        apply_relation_upsert(WRITE_SOURCE, "App.Auth", "App.Billing", None, None, None)
-            .expect("只读三态写应成功");
+    let content = apply_relation_upsert(WRITE_SOURCE, "App.Auth", "App.Billing", None, None, None)
+        .expect("只读三态写应成功");
     assert!(
         content.contains("types = [\"TypeA\"]"),
         "None 不动该键：\n{content}"
@@ -729,10 +824,7 @@ fn 写面types设值回读逐项相等() {
 /// 正向：新建关系的键序 == `from` / `to` / `desc` / `apis` / `types`。
 #[test]
 fn 写面新建关系键序五键() {
-    let source = concat!(
-        "[element.\"App.Auth\"]\nkind = \"module\"\n\n",
-        "[element.\"App.Billing\"]\nkind = \"module\"\n",
-    );
+    let source = "[element.\"App.Auth\"]\nkind = \"module\"\n";
     let apis = vec!["ApiX".to_owned()];
     let types = vec!["TypeA".to_owned()];
     let content = apply_relation_upsert(
@@ -911,7 +1003,8 @@ fn 写面types同值重放即幂等() {
     assert!(second.changed.is_empty(), "重放 ⇒ changed 仍空");
     assert_eq!(second.relations.unchanged, 1, "unchanged 仍一条");
     assert_eq!(
-        second.write.as_ref().expect("写回").content, first.write.as_ref().expect("写回").content,
+        second.write.as_ref().expect("写回").content,
+        first.write.as_ref().expect("写回").content,
         "文本逐字节相等（键序不重排）"
     );
     assert_eq!(
@@ -938,7 +1031,11 @@ fn 写面types同值重放即幂等() {
         Some(&types),
     )
     .expect("同值纯函数面应成功");
-    assert_eq!(again, first.write.as_ref().expect("写回").content, "纯函数面幂等");
+    assert_eq!(
+        again,
+        first.write.as_ref().expect("写回").content,
+        "纯函数面幂等"
+    );
 }
 
 /// 异常：形态越界只由写后重解析自证（写面零第二份形态判据）。
@@ -1808,7 +1905,7 @@ fn 契约资产同源容器口径与ArchiInterfaceAsset描述() {
         "pub mod api;",
         "pub use api::naming::verify_protocol;",
         "pub use api::format::{",
-        "pub use api::paths::{api_path, api_rel, is_fqn};",
+        "pub use api::paths::{api_path, api_rel, element_path, is_fqn};",
     ] {
         assert!(
             lib_source.contains(needle),
@@ -2092,4 +2189,535 @@ fn edge_facts零契约投影分支且直判单点() {
     let entry: fn(&str, &str, &str) -> Result<crate::PairFacts, String> =
         crate::relation::edge_facts;
     let _ = entry;
+}
+
+// ===========================================================================
+// 本变更（C3 / C9 / AC-3 / AC-4 / AC-5）：crate 根出口面随动
+// ===========================================================================
+
+/// 正向（AC-3）：`element_path` 在根出口在位且可命名调用。
+#[test]
+fn 根出口element_path在位且可命名调用() {
+    let source = include_str!("lib.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        code.iter()
+            .filter(|row| row.trim()
+                == "pub use api::paths::{api_path, api_rel, element_path, is_fqn};")
+            .count(),
+        1,
+        "根出口逐字含 `element_path`（与 `api_path` / `api_rel` / `is_fqn` 同块）"
+    );
+
+    let root = Path::new("/tmp/workspace");
+    let path = crate::element_path(root, "Backend.Core.Auth").expect("根出口可命名调用");
+    assert_eq!(
+        path,
+        archi_models_dir(root)
+            .join("Backend")
+            .join("Core")
+            .join("Auth.toml"),
+        "根出口与 api::paths::element_path 同值"
+    );
+    assert_eq!(
+        crate::element_path(root, "Backend.Core.Auth"),
+        crate::api::paths::element_path(root, "Backend.Core.Auth"),
+        "根出口与模块内单点同值"
+    );
+    assert_eq!(
+        crate::element_path(root, "App/Auth"),
+        None,
+        "非法 FQN 在根出口同样返回 None"
+    );
+}
+
+/// 异常（AC-4 / AC-5）：根出口退役名零命中——`apply_element_delete` / `DeleteSet` /
+/// `Reorder` / `REORDER_BLOCKS_CAP` 在 `lib.rs` 出口面与源码零命中。
+#[test]
+fn 根出口退役名零命中() {
+    let source = include_str!("lib.rs");
+    let code: Vec<&str> = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let joined = code.join("\n");
+    let retired = [
+        format!("apply_element_{}", "delete"),
+        format!("{}Set", "Delete"),
+        "Reorder".to_owned(),
+        "REORDER_BLOCKS_CAP".to_owned(),
+        format!("archi_graph_{}", "model_dir"),
+    ];
+    for name in &retired {
+        assert!(
+            !joined.contains(name.as_str()),
+            "lib.rs 出口面零 `{name}`（已退役）"
+        );
+    }
+
+    // `pub use edit::{…}` 块逐名断言
+    let edit_block = joined
+        .split("pub use edit::{")
+        .nth(1)
+        .expect("edit 根导出块在场")
+        .split("};")
+        .next()
+        .expect("edit 根导出块收口");
+    for kept in [
+        "apply_element_spec",
+        "apply_relation_delete",
+        "apply_relation_upsert",
+        "plan_element_delete",
+        "plan_element_upsert",
+        "plan_relation_delete",
+        "plan_relation_upsert",
+        "EditError",
+        "EditErrorKind",
+        "ElementSpec",
+        "WriteOutcome",
+    ] {
+        assert!(
+            edit_block.contains(kept),
+            "edit 根导出块含 `{kept}`：{edit_block}"
+        );
+    }
+    for retired in &retired {
+        assert!(
+            !edit_block.contains(retired.as_str()),
+            "edit 根导出块零 `{retired}`：{edit_block}"
+        );
+    }
+}
+
+/// 正向（AC-3 / AC-4）：`apply_*` 根出口返回 `Result<String, EditError>`（去 `Reorder`
+/// 元组）——三函数的编译期类型锚定。
+#[test]
+fn 根出口apply三函数返回文本结果() {
+    let source = "element.\"App\" placeholder";
+    let _ = source;
+    let text = concat!("[element.\"App\"]\n", "kind = \"package\"\n");
+
+    let applied: Result<String, crate::EditError> = crate::apply_element_spec(
+        text,
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            summary: Some(Some("摘要".to_owned())),
+            ..Default::default()
+        },
+    );
+    let written = applied.expect("既有元素改写应成功");
+    assert!(
+        written.contains("summary = \"摘要\""),
+        "写回产物为文本（非元组）：{written}"
+    );
+
+    let upserted: Result<String, crate::EditError> =
+        crate::apply_relation_upsert(text, "App", "App", None, None, None);
+    assert!(
+        upserted.is_ok(),
+        "关系 upsert 返回 `Result<String, EditError>`"
+    );
+
+    let deleted: Result<String, crate::EditError> =
+        crate::apply_relation_delete(text, "App", "App");
+    assert!(deleted.is_err(), "关系缺席归 EditError（不是元组 / panic）");
+}
+
+/// 异常（AC-3）：`apply_*` 根出口空源与坏源边界——源 `""` / 仅空白 → 新建臂可从空源起
+/// 步；无 `[element]` 表的既有臂 → `ElementNotFound` / `ElementTableMissing`；超长源逐行
+/// 保留。
+#[test]
+fn 根出口apply空源与坏源边界() {
+    // 空源 + 新建（kind 有值）→ 可产出新表
+    let created = crate::apply_element_spec(
+        "",
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            kind: Some(crate::dto::ElementKind::Package),
+            ..Default::default()
+        },
+    )
+    .expect("空源新建应成功");
+    assert!(
+        created.contains("[element.App]"),
+        "空源新建产出元素表（单段 FQN 渲染为点号表头）：{created}"
+    );
+
+    // 仅空白源 + 新建 → 同样可产出
+    let blank = crate::apply_element_spec(
+        "   \n\n",
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            kind: Some(crate::dto::ElementKind::Package),
+            ..Default::default()
+        },
+    )
+    .expect("仅空白源新建应成功");
+    assert!(blank.contains("kind = \"package\""), "字段写出：{blank}");
+
+    // 空源 + 既有臂（无 kind）→ ElementKindMissing（无 `[element]` 表 ⇒ 视为新建）
+    let failure = crate::apply_element_spec(
+        "",
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            ..Default::default()
+        },
+    )
+    .expect_err("空源既有臂应拒");
+    assert_eq!(
+        failure.kind,
+        EditErrorKind::ElementKindMissing,
+        "空源 + 缺 kind 归 ElementKindMissing"
+    );
+
+    // 坏源（不可解析）→ SourceParseFailed，零文本产出
+    let failure = crate::apply_element_spec(
+        "[element.\"App]\nkind = \"package\"\n",
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            summary: Some(Some("摘要".to_owned())),
+            ..Default::default()
+        },
+    )
+    .expect_err("坏源应拒");
+    assert_eq!(
+        failure.kind,
+        EditErrorKind::SourceParseFailed,
+        "坏源归 SourceParseFailed"
+    );
+
+    // 超长源（>1000 行注释 + 表）：写回逐行保留
+    let mut long = String::new();
+    for index in 0..1000 {
+        long.push_str(&format!("# 注释行 {index}\n"));
+    }
+    long.push_str("[element.\"App\"]\nkind = \"package\"\n");
+    let written = crate::apply_element_spec(
+        &long,
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            summary: Some(Some("摘要".to_owned())),
+            ..Default::default()
+        },
+    )
+    .expect("超长源写回应成功");
+    for index in [0, 500, 999] {
+        assert!(
+            written.contains(&format!("# 注释行 {index}")),
+            "第 {index} 行注释逐行保留"
+        );
+    }
+    assert!(written.contains("summary = \"摘要\""), "写回生效");
+}
+
+/// 回归（AC-3 / AC-4）：四个 `plan_*` 的根出口签名——`plan_element_delete` 三参形态
+/// （去 `cascade`）；其余三函数既有签名逐参在位。
+#[test]
+fn 根出口plan四函数签名回归() {
+    let delete_fn: fn(&Path, &str, Option<&str>) -> Result<crate::WriteOutcome, crate::EditError> =
+        plan_element_delete;
+    let upsert_element: fn(&Path, &ElementSpec) -> Result<crate::WriteOutcome, crate::EditError> =
+        plan_element_upsert;
+    let upsert_relation: fn(
+        &Path,
+        &str,
+        &str,
+        Option<Option<&str>>,
+        Option<&[String]>,
+        Option<&[String]>,
+        Option<&str>,
+    ) -> Result<crate::WriteOutcome, crate::EditError> = plan_relation_upsert;
+    let delete_relation: fn(
+        &Path,
+        &str,
+        &str,
+        Option<&str>,
+    ) -> Result<crate::WriteOutcome, crate::EditError> = plan_relation_delete;
+
+    // 四函数可命名即签名成立（编译期锚）；下列调用只为使用绑定
+    let root = Path::new("/tmp/不存在的工作区-π");
+    for result in [
+        delete_fn(root, "App", None),
+        upsert_element(
+            root,
+            &ElementSpec {
+                fqn: "App".to_owned(),
+                kind: Some(crate::dto::ElementKind::Package),
+                ..Default::default()
+            },
+        ),
+        upsert_relation(root, "App", "App", None, None, None, None),
+        delete_relation(root, "App", "App", None),
+    ] {
+        // 空模型上：删除臂 ElementNotFound、新建臂可成（根不存在但纯推导）、关系臂端点缺席
+        let _ = result;
+    }
+}
+
+/// 边界（AC-3 / AC-4）：`plan_*` 根出口字符串与可选值边界——`fqn = ""`（删除臂
+/// `ElementNotFound`、新建臂 `FqnInvalid`）；`from` / `to` = `""` →
+/// `RelationEndpointMissing`；`expect = Some("")` / `Some("错值")` → `ExpectMismatch`，
+/// `None` 不校验；`relations = []` → 四计数全 0。
+#[test]
+fn 根出口plan字符串与可选值边界() {
+    let temp = TempDir::new("root-plan-boundaries");
+    fs::create_dir_all(archi_models_dir(temp.root())).expect("建模型目录失败");
+    fs::write(
+        archi_models_dir(temp.root()).join("App.toml"),
+        concat!("[element.\"App\"]\n", "kind = \"package\"\n"),
+    )
+    .expect("写模型失败");
+    let root = temp.root();
+
+    // 删除臂：空 FQN → ElementNotFound
+    let failure = plan_element_delete(root, "", None).expect_err("空 FQN 删除应拒");
+    assert_eq!(
+        failure.kind,
+        EditErrorKind::ElementNotFound,
+        "删除臂空 FQN 归 ElementNotFound"
+    );
+
+    // 新建臂：空 FQN → FqnInvalid
+    let failure = plan_element_upsert(
+        root,
+        &ElementSpec {
+            fqn: String::new(),
+            kind: Some(crate::dto::ElementKind::Package),
+            ..Default::default()
+        },
+    )
+    .expect_err("空 FQN 新建应拒");
+    assert_eq!(
+        failure.kind,
+        EditErrorKind::FqnInvalid,
+        "新建臂空 FQN 归 FqnInvalid"
+    );
+
+    // 关系臂：from / to 为空 → RelationEndpointMissing
+    for (from, to) in [("", "App"), ("App", "")] {
+        let failure =
+            plan_relation_upsert(root, from, to, None, None, None, None).expect_err("端点为空应拒");
+        assert_eq!(
+            failure.kind,
+            EditErrorKind::RelationEndpointMissing,
+            "关系端点缺席（from = {from:?} / to = {to:?}）"
+        );
+    }
+
+    // expect 四态：None 不校验 / Some(当前值) 通过 / 空串与错值均拒
+    let current = crate::file_hash(&archi_models_dir(root).join("App.toml"));
+    assert!(
+        plan_element_upsert(
+            root,
+            &ElementSpec {
+                fqn: "App".to_owned(),
+                summary: Some(Some("摘要".to_owned())),
+                expect: Some(current),
+                ..Default::default()
+            },
+        )
+        .is_ok(),
+        "当前摘要放行"
+    );
+    for wrong in ["", "sha256:错值"] {
+        let failure = plan_element_upsert(
+            root,
+            &ElementSpec {
+                fqn: "App".to_owned(),
+                summary: Some(Some("摘要".to_owned())),
+                expect: Some(wrong.to_owned()),
+                ..Default::default()
+            },
+        )
+        .expect_err("错摘要应拒");
+        assert_eq!(
+            failure.kind,
+            EditErrorKind::ExpectMismatch,
+            "归 ExpectMismatch"
+        );
+    }
+
+    // relations = [] → 四计数全 0
+    let plan = plan_element_upsert(
+        root,
+        &ElementSpec {
+            fqn: "App".to_owned(),
+            summary: Some(Some("总结".to_owned())),
+            relations: Vec::new(),
+            ..Default::default()
+        },
+    )
+    .expect("空 relations 应成功");
+    assert_eq!(plan.relations.created, 0, "created 0");
+    assert_eq!(plan.relations.updated, 0, "updated 0");
+    assert_eq!(plan.relations.deleted, 0, "deleted 0");
+    assert_eq!(plan.relations.unchanged, 0, "unchanged 0");
+}
+
+/// 回归：`lib.i.rs` 零改自证——只余 `GeneratedFile` reexport + 空 `Ops`；`lib.rs` 的
+/// `#[path = "lib.i.rs"]` 接线与 `pub use api_gen::*;` 逐字在位。
+#[test]
+fn 协议零改且接线两行在位() {
+    let protocol = include_str!("lib.i.rs");
+    let code: Vec<&str> = protocol
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let joined = code.join("\n");
+    assert!(
+        !joined.contains("fn "),
+        "lib.i.rs 零 op 声明（`trait Ops {{}}` 空）：{joined}"
+    );
+    assert!(
+        !joined.contains("pub struct ") && !joined.contains("pub enum "),
+        "lib.i.rs 零具名类型声明：{joined}"
+    );
+    assert!(
+        joined.contains("pub use crate::api::api_gen::GeneratedFile;"),
+        "lib.i.rs 仅 reexport `GeneratedFile`"
+    );
+    assert!(
+        joined.contains("trait Ops {}"),
+        "lib.i.rs 空见证 `trait Ops {{}}` 在位"
+    );
+
+    let entry = include_str!("lib.rs");
+    let entry_code: Vec<&str> = entry
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    for line in [
+        "#[path = \"lib.i.rs\"]",
+        "mod api_gen;",
+        "pub use api_gen::*;",
+    ] {
+        assert_eq!(
+            entry_code.iter().filter(|row| row.trim() == line).count(),
+            1,
+            "接线行逐字在位：{line}"
+        );
+    }
+}
+
+/// 边界（AC-3）：1200 字符合法 FQN 落盘路径逐段映射（不截断）；含 emoji / 空格 FQN
+/// 新建臂放行（`is_fqn` 三条判据）；含 `\n` / 引号 / 方括号 / `#` → `FqnInvalid` 零落盘。
+#[test]
+fn 根出口超长与特殊字符边界() {
+    let temp = TempDir::new("root-special-fqn");
+    fs::create_dir_all(archi_models_dir(temp.root())).expect("建目录失败");
+    fs::write(
+        archi_models_dir(temp.root()).join("App.toml"),
+        concat!("[element.\"App\"]\n", "kind = \"package\"\n"),
+    )
+    .expect("写模型失败");
+    let root = temp.root();
+    let before = fs::read_dir(archi_models_dir(root))
+        .expect("读目录失败")
+        .count();
+
+    // 1200 字符单段 FQN：路径不截断
+    let long_fqn = "L".repeat(1200);
+    let plan = plan_element_upsert(
+        root,
+        &ElementSpec {
+            fqn: long_fqn.clone(),
+            kind: Some(crate::dto::ElementKind::Package),
+            ..Default::default()
+        },
+    )
+    .expect("超长单段 FQN 应放行");
+    assert_eq!(
+        plan.file,
+        crate::element_path(root, &long_fqn).expect("派生"),
+        "1200 字符 FQN 路径逐段映射不截断"
+    );
+
+    // emoji / 空格 FQN：is_fqn 放行
+    for good in ["App.🚀Auth", "App.Space Auth"] {
+        let _ = plan_element_upsert(
+            root,
+            &ElementSpec {
+                fqn: good.to_owned(),
+                kind: Some(crate::dto::ElementKind::Module),
+                ..Default::default()
+            },
+        );
+    }
+
+    // 非法字符 → FqnInvalid 零落盘
+    for bad in ["App.\"Auth", "App.[Auth]", "App.#Auth", "App.Auth\nX"] {
+        let failure = plan_element_upsert(
+            root,
+            &ElementSpec {
+                fqn: bad.to_owned(),
+                kind: Some(crate::dto::ElementKind::Module),
+                ..Default::default()
+            },
+        )
+        .expect_err("非法 FQN 应拒");
+        assert_eq!(failure.kind, EditErrorKind::FqnInvalid, "归 FqnInvalid");
+    }
+    assert_eq!(
+        fs::read_dir(archi_models_dir(root))
+            .expect("读目录失败")
+            .count(),
+        before,
+        "非法 FQN 零落盘（目录条目数不变）"
+    );
+}
+
+/// 回归（AC-2 / AC-4 / AC-7）：契约资产读盘核对——9 份模块文档在盘且措辞已随动。
+#[test]
+fn 契约资产九份模块文档读盘核对() {
+    let root = repo_root().join(".dev-team/architecture/models");
+    let cases: [(&str, &[&str], &[&str]); 9] = [
+        (
+            "Backend/Core/Archi.md",
+            &["十四", "每元素一份"],
+            &["十一类"],
+        ),
+        (
+            "Backend/Core/Archi/Api.md",
+            &["element_path"],
+            &["graph/model"],
+        ),
+        (
+            "Backend/Core/Archi/Parse.md",
+            &["递归", "multipleElementsInFile"],
+            &["graph/model"],
+        ),
+        (
+            "Backend/Core/Archi/Graph.md",
+            &["misfiledElement", "relationNotOwned"],
+            &["十一类"],
+        ),
+        (
+            "Backend/Core/Archi/Edit.md",
+            &["落点由 FQN 派生", "element_path", "真删文件"],
+            &["REORDER_BLOCKS_CAP", "cascade"],
+        ),
+        ("Backend/Core/Archi/Drift.md", &["models"], &["graph/model"]),
+        ("Backend/Core/Archi/Model.md", &["十四"], &["十一类"]),
+        ("Backend/Core/Foundation.md", &["models"], &["graph_model"]),
+        (
+            "Backend/Infra/AgentRuntime.md",
+            &["models"],
+            &["graph/model"],
+        ),
+    ];
+    for (relative, required, forbidden) in cases {
+        let path = root.join(relative);
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("模块文档应在盘（{}）：{error}", path.display()));
+        assert!(!text.trim().is_empty(), "{} 非空", relative);
+        for needle in required {
+            assert!(text.contains(needle), "{relative} 含措辞 `{needle}`");
+        }
+        for needle in forbidden {
+            assert!(!text.contains(needle), "{relative} 零旧措辞 `{needle}`");
+        }
+    }
 }

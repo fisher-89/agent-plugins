@@ -1,0 +1,15 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=1 ===
+[32m23:19:14 (8052) INFO ProjectReader[39m No incremental result file found at D:/Projects/_worktrees/wps-claude-plugin/archi-model-per-element-toml/openspec/changes/archi-model-per-element-toml/reports/test/packages_desktop_vite-plus/mutation/stryker-incremental.json, a full mutation testing run will be performed.
+[32m23:19:14 (8052) INFO ProjectReader[39m Found 1 of 358 file(s) to be mutated.
+[32m23:19:14 (8052) INFO Instrumenter[39m Instrumented 1 source file(s) with 105 mutant(s)
+[32m23:19:15 (8052) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m23:19:20 (8052) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m23:22:17 (8052) INFO DryRunExecutor[39m Initial test run succeeded. Ran 2872 tests in 2 minutes and 56 seconds (net 85636.57559999962 ms, overhead 90824.42440000038 ms).
+[32m23:26:59 (8052) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/archi-model-per-element-toml/openspec/changes/archi-model-per-element-toml/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m23:26:59 (8052) INFO MutationTestExecutor[39m Done in 7 minutes and 45 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=200 ===
+Found 2 mutants to test
+2 mutants tested in 52s: 2 unviable
+ WARN No mutants were viable: perhaps there is a problem with building in a scratch directory. Look in mutants.out/log/* for more information.

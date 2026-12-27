@@ -902,7 +902,7 @@ fn 类型面_clone判定等价与空规则集恒放行() {
 /// 会话级规则（模型写权锁）：glob 由 layout 派生、reason 取文案单点。
 fn session_lock_rule() -> agent::SessionProtectRule {
     agent::SessionProtectRule {
-        glob: format!("**/{}/**", layout::archi_graph_model_rel_dir()),
+        glob: format!("**/{}/**", layout::archi_models_rel_dir()),
         reason: super::session_lock_template().to_owned(),
     }
 }
@@ -911,7 +911,7 @@ fn session_lock_rule() -> agent::SessionProtectRule {
 fn model_path_in(root: &Path) -> String {
     rules::resolve(
         root,
-        &format!("{}/01-core.toml", layout::archi_graph_model_rel_dir()),
+        &format!("{}/01-core.toml", layout::archi_models_rel_dir()),
     )
     .expect("绝对路径可归一")
 }
@@ -976,7 +976,7 @@ fn with_session位次在内置之后用户之前() {
             "write_protection": {
                 "files": [
                     { "glob": config_relative, "reason": "用户自定义理由" },
-                    { "glob": format!("**/{}/**", layout::archi_graph_model_rel_dir()), "reason": "用户自定义理由" }
+                    { "glob": format!("**/{}/**", layout::archi_models_rel_dir()), "reason": "用户自定义理由" }
                 ]
             }
         }),
@@ -1059,7 +1059,7 @@ fn with_session相对与绝对glob均命中() {
     let absolute_rule = agent::SessionProtectRule {
         glob: format!(
             "{}/**",
-            rules::resolve(root.path(), &layout::archi_graph_model_rel_dir()).expect("可归一")
+            rules::resolve(root.path(), &layout::archi_models_rel_dir()).expect("可归一")
         ),
         reason: super::session_lock_template().to_owned(),
     };
@@ -1244,12 +1244,12 @@ fn written_paths不可解析目标跳过() {
 fn written_paths与保护闸同源() {
     let root = tempdir("written-same-source");
     let rules = ProtectRules::load(Some(root.path())).with_session(Some(vec![session_lock_rule()]));
-    let command = format!("cat > {}/01-core.toml", layout::archi_graph_model_rel_dir());
+    let command = format!("cat > {}/01-core.toml", layout::archi_models_rel_dir());
     let paths = super::written_paths(&command, root.path());
     assert!(
         paths.iter().any(|path| path.ends_with(&format!(
             "{}/01-core.toml",
-            layout::archi_graph_model_rel_dir()
+            layout::archi_models_rel_dir()
         ))),
         "写面提取命中模型目录：{paths:?}"
     );

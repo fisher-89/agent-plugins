@@ -1,0 +1,3 @@
+# 跨文件重复声明的第二份（字典序靠后 → `duplicateElement` 指向本文件）
+[element."App"]
+kind = "module"

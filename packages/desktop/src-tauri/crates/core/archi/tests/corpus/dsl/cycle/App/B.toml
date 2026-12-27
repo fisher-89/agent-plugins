@@ -1,0 +1,6 @@
+[element."App.B"]
+kind = "module"
+
+[[relation]]
+from = "App.B"
+to = "App.A"

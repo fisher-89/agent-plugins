@@ -1,0 +1,4 @@
+[element."App.Billing"]
+kind = "module"
+entry = "src/billing/f0.ts"
+path = ["./src/billing/"]

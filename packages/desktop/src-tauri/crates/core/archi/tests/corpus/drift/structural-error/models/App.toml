@@ -1,0 +1,6 @@
+# 结构错语料：`App.Auth -> App` 为「下游依赖祖先」形态 → dependsOnAncestor，
+# status = errors（结构错不进 errors[]）。
+[element."App"]
+kind = "package"
+entry = "none"
+path = ["./src/"]

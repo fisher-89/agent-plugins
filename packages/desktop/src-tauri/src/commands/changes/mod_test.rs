@@ -4847,9 +4847,9 @@ fn 测试报告_变更集与模块归属回填() {
         );
     };
     // 模型 + 已跟踪源文件（先提交基线，再改动进编辑集）
-    fs::create_dir_all(root.join(".dev-team/architecture/graph/model")).expect("建模型目录");
+    fs::create_dir_all(root.join(".dev-team/architecture/models")).expect("建模型目录");
     fs::write(
-        root.join(".dev-team/architecture/graph/model/01-app.toml"),
+        root.join(".dev-team/architecture/models/App.toml"),
         "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\nentry = \"none\"\n",
     )
     .expect("写模型");
