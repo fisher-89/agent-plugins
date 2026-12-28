@@ -1,0 +1,156 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\notification)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\infra\checks)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\infra\agent)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\infra\archi)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\core\workflow)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\infra\store)
+warning: constant `TWO_ELEMENTS_SOURCE` is never used
+   --> crates\core\archi\src\edit\mod_test.rs:363:7
+    |
+363 | const TWO_ELEMENTS_SOURCE: &str = concat!(
+    |       ^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `SPLIT_FROM_SOURCE` is never used
+   --> crates\core\archi\src\edit\mod_test.rs:380:7
+    |
+380 | const SPLIT_FROM_SOURCE: &str = concat!(
+    |       ^^^^^^^^^^^^^^^^^
+
+warning: constant `SPLIT_RELATION_SOURCE` is never used
+   --> crates\core\archi\src\edit\mod_test.rs:387:7
+    |
+387 | const SPLIT_RELATION_SOURCE: &str = concat!(
+    |       ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `DUPLICATED_FRONTEND_SOURCE` is never used
+   --> crates\core\archi\src\edit\mod_test.rs:432:7
+    |
+432 | const DUPLICATED_FRONTEND_SOURCE: &str = "[[relation]]\nfrom = \"A\"\nto = \"B\"\n";
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `SPLIT_GROUP_SOURCE` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3165:7
+     |
+3165 | const SPLIT_GROUP_SOURCE: &str = concat!(
+     |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `SPLIT_BOTH_GROUPS_SOURCE` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3196:7
+     |
+3196 | const SPLIT_BOTH_GROUPS_SOURCE: &str = concat!(
+     |       ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `ROOT_PLAN_SOURCE` is never used
+    --> crates\core\archi\src\edit\mod_test.rs:3363:7
+     |
+3363 | const ROOT_PLAN_SOURCE: &str = concat!(
+     |       ^^^^^^^^^^^^^^^^
+
+warning: function `line_at` is never used
+   --> crates\core\archi\src\dto_test.rs:213:4
+    |
+213 | fn line_at(source: &str, needle: &str) -> u32 {
+    |    ^^^^^^^
+
+warning: function `repo_root` is never used
+   --> crates\core\archi\src\resolve_test.rs:103:4
+    |
+103 | fn repo_root() -> PathBuf {
+    |    ^^^^^^^^^
+
+warning: function `assert_repo_corpus` is never used
+   --> crates\core\archi\src\resolve_test.rs:111:4
+    |
+111 | fn assert_repo_corpus(root: &Path) {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `copy_dir` is never used
+   --> crates\core\archi\src\resolve_test.rs:120:4
+    |
+120 | fn copy_dir(from: &Path, to: &Path) {
+    |    ^^^^^^^^
+
+warning: function `corpus_root` is never used
+   --> crates\core\archi\src\resolve_test.rs:138:4
+    |
+138 | fn corpus_root(tag: &str) -> TempDir {
+    |    ^^^^^^^^^^^
+
+warning: function `repo_root` is never used
+  --> crates\core\archi\src\trace_test.rs:78:4
+   |
+78 | fn repo_root() -> PathBuf {
+   |    ^^^^^^^^^
+
+warning: function `repo_root_str` is never used
+  --> crates\core\archi\src\trace_test.rs:86:4
+   |
+86 | fn repo_root_str() -> String {
+   |    ^^^^^^^^^^^^^
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates\core\archi\src\dto_test.rs:121:41
+    |
+121 | fn split_model_source(content: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#type_complexity
+    = note: `#[warn(clippy::type_complexity)]` on by default
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+   --> crates\core\archi\src\lib_test.rs:192:41
+    |
+192 | fn split_model_source(content: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#type_complexity
+
+warning: very complex type used. Consider factoring parts into `type` definitions
+    --> crates\core\archi\src\lib_test.rs:2424:26
+     |
+2424 |       let upsert_relation: fn(
+     |  __________________________^
+2425 | |         &Path,
+2426 | |         &str,
+2427 | |         &str,
+...    |
+2431 | |         Option<&str>,
+2432 | |     ) -> Result<crate::WriteOutcome, crate::EditError> = plan_relation_upsert;
+     | |______________________________________________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#type_complexity
+
+warning: `archi` (lib test) generated 17 warnings
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri)
+    Checking export-bindings v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-mutation-score-invisible\packages\desktop\src-tauri\crates\tools\export-bindings)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 08s
+$ cargo run --quiet -p export-bindings --manifest-path src-tauri/Cargo.toml && pnpm run bindings:zod-check
+[zod-bindings] degraded: agentStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: agentSessionWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowStart.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: changeFlowWatch.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: createChange.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: promoteExplore.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: watchSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: notificationSubscribe.onEvent — channel: 非 JSON 可表达，跳过值校验
+[zod-bindings] degraded: updateDownload.onEvent — channel: 非 JSON 可表达，跳过值校验
+$ tsc --noEmit -p tsconfig.zod.json
+$ vp check --fix && knip
+[1m[94mpass:[39m[0m Formatting completed for checked files [2m(4.8s)[0m
+[1m[94mpass:[39m[0m Found no warnings, lint errors, or type errors in 296 files [2m(2.4s, 16 threads)[0m
+Configuration hints (1)
+src/**/*.i.ts    knip.json  Remove from ignore

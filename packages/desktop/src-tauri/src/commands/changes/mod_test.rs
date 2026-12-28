@@ -4749,32 +4749,28 @@ fn 测试报告_执行根记录按id寻址命中() {
 fn 测试报告_归档目录按id寻址命中() {
     let env = Env::new("test-report-archive");
     let app = app_with(&env);
-    let store = store_of(&app, &env.root());
-    seed_archived(store.as_ref(), "arch-report");
+    {
+        let store = store_of(&app, &env.root());
+        seed_archived(store.as_ref(), "arch-report");
+    }
     // 归档记录无 worktree → 主仓 archive 树（日期前缀目录）
     let archived_dir = env.archive_dir().join("2026-12-11-arch-report");
     fs::create_dir_all(&archived_dir).expect("建归档目录失败");
-    let reports = foundation::layout::change_test_reports_in(&archived_dir);
-    fs::create_dir_all(reports.join("rust")).expect("建报告目录失败");
-    fs::write(
-        reports.join("summary.json"),
-        r#"{"phase":"test-execution","command":"c","timestamp":"2026-12-11T07:49:32Z",
-            "duration_seconds":1.0,"total":0,"passed":0,"failed":0,"skipped":0,
-            "conclusion":"pass","problems":[],
-            "plans":[{"id":"rust","framework":"rust","root":"src-tauri","path":"reports/test/rust"}],
-            "findings":[]}"#,
-    )
-    .expect("写 summary 失败");
-    fs::write(
-        reports.join("rust/report.json"),
-        r#"{"framework":"rust","root":"src-tauri","timestamp":"2026-12-11T07:49:32Z",
-            "exit_code":0,"duration_ms":1.0,
-            "summary":{"total":0,"passed":0,"failed":0,"skipped":0},
-            "error_cases":[],"test_files":[],"source_files":[],
-            "coverage":{"pass":true,"measured":{"lines":100.0,"branches":null,"functions":null},
-            "thresholds":{"lines":85.0,"branches":75.0,"functions":80.0}}}"#,
-    )
-    .expect("写 report 失败");
+    write_summary(&archived_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &archived_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":100.0}},{"file":"src/b.ts","coverage":{"lines":50.0}}"#,
+    );
+    write_mutation(
+        &archived_dir,
+        "rust",
+        r#"{"outcomes":[{"scenario":{"Mutant":{"file":"src/c.ts"}},"summary":"CaughtMutant"}]}"#,
+        r#"{"pass":true,"score":100.0,"threshold":60.0,"measured":{"killed":1,"survived":0,
+            "timeout":0,"noCoverage":0,"compileError":0,"runtimeError":0,"ignored":0,
+            "total":1,"detected":1,"undetected":0}}"#,
+    );
 
     let report = get_change_test_report(
         app.state::<WorkspaceStores>(),
@@ -4784,6 +4780,17 @@ fn 测试报告_归档目录按id寻址命中() {
     .expect("读取应成功")
     .expect("归档报告应命中");
     assert_eq!(report.plans.len(), 1);
+    let files = &report.plans[0].files;
+    let names: Vec<&str> = files.iter().map(|file| file.file.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["src/a.ts", "src/b.ts", "src/c.ts"],
+        "归档 → 全量并集可见（覆盖 ∪ 突变，不因主仓此刻 diff 过滤）"
+    );
+    assert!(
+        files.iter().all(|file| file.changed.is_none()),
+        "归档 → changed 全 None（不误判 Some(false)）"
+    );
 }
 
 #[test]
@@ -4909,4 +4916,790 @@ fn 测试报告_变更集与模块归属回填() {
         .expect("命中 other.ts");
     assert_eq!(other.changed, Some(false), "未改动文件在变更集外");
     assert_eq!(other.module.as_deref(), Some("App"));
+    let names: Vec<&str> = files.iter().map(|file| file.file.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["src/a.ts", "src/other.ts"],
+        "报告内相对路径按执行根基准原样（相对路径不改写）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 归档短路（desktop-test-report-view · AC-1 / AC-2 / AC-3 / AC-4）：归档 change
+// 读报告 MUST NOT 调 `change_edit_set`（主仓 `.git/info/exclude` 零写入）→
+// `changed` 整列 `None`（并集全量可见）；active 仍走编辑集原路（三态语义不变）。
+// 装置仍为零替身：mock_app + 真实 WorkspaceStores + tempdir 报告树 + 真实 git 仓。
+// ---------------------------------------------------------------------------
+
+/// 写文件（自动建父目录）。
+fn write_file(path: &Path, content: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("建父目录失败");
+    }
+    fs::write(path, content).expect("写文件失败");
+}
+
+/// 真实 git 子进程（测试环境 PATH 可达，与产品硬依赖同口径）。
+fn git_run(root: &Path, args: &[&str]) {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .expect("git 拉起失败");
+    assert!(
+        output.status.success(),
+        "git {} 失败: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Stryker 段报告夹具：单文件 `mutants` 计数面（Killed / Survived / Timeout 序列）。
+fn stryker_seg(file: &str, killed: usize, survived: usize, timeout: usize) -> String {
+    let mut mutants: Vec<String> = Vec::new();
+    for (status, count) in [
+        ("Killed", killed),
+        ("Survived", survived),
+        ("Timeout", timeout),
+    ] {
+        for _ in 0..count {
+            mutants.push(format!(r#"{{"status":"{status}"}}"#));
+        }
+    }
+    format!(
+        r#"{{"files":{{"{file}":{{"mutants":[{}]}}}}}}"#,
+        mutants.join(",")
+    )
+}
+
+/// 报告树汇总夹具：`plans` 为 `(id, framework, root)` 三元组。
+fn write_summary(change_dir: &Path, plans: &[(&str, &str, &str)]) {
+    let plans_json: Vec<String> = plans
+        .iter()
+        .map(|(id, framework, root)| {
+            format!(
+                r#"{{"id":"{id}","framework":"{framework}","root":"{root}","path":"reports/test/{id}"}}"#
+            )
+        })
+        .collect();
+    let reports = foundation::layout::change_test_reports_in(change_dir);
+    fs::create_dir_all(&reports).expect("建报告目录失败");
+    fs::write(
+        reports.join("summary.json"),
+        format!(
+            r#"{{"phase":"test-execution","command":"c","timestamp":"2026-12-11T07:49:32Z",
+                "duration_seconds":12.0,"total":1,"passed":1,"failed":0,"skipped":0,
+                "conclusion":"pass","problems":[],"plans":[{}],"findings":[]}}"#,
+            plans_json.join(",")
+        ),
+    )
+    .expect("写 summary 失败");
+}
+
+/// 子报告夹具：单 suite 的 `report.json`（`source_files` 由调用方给 JSON 片段）。
+fn write_sub_report(change_dir: &Path, plan_id: &str, plan_root: &str, source_files: &str) {
+    let reports = foundation::layout::change_test_reports_in(change_dir);
+    fs::create_dir_all(reports.join(plan_id)).expect("建 suite 报告目录失败");
+    fs::write(
+        reports.join(plan_id).join("report.json"),
+        format!(
+            r#"{{"framework":"vite-plus","root":"{plan_root}",
+                "timestamp":"2026-12-11T07:44:12Z","exit_code":0,"duration_ms":1.0,
+                "summary":{{"total":1,"passed":1,"failed":0,"skipped":0}},
+                "error_cases":[],"test_files":[],
+                "source_files":[{source_files}],
+                "coverage":{{"pass":false,"measured":{{"lines":22.0}},
+                "thresholds":{{"lines":90.0,"branches":80.0,"functions":85.0}}}}}}"#
+        ),
+    )
+    .expect("写 report.json 失败");
+}
+
+/// 突变面夹具：`mutation-seg-0.json` 逐文件段 + `mutation.json` 归并块。
+fn write_mutation(change_dir: &Path, plan_id: &str, seg: &str, block: &str) {
+    let mutation = foundation::layout::change_test_reports_in(change_dir)
+        .join(plan_id)
+        .join("mutation");
+    fs::create_dir_all(&mutation).expect("建 mutation 目录失败");
+    fs::write(mutation.join("mutation-seg-0.json"), seg).expect("写 mutation 段失败");
+    fs::write(mutation.join("mutation.json"), block).expect("写 mutation 归并块失败");
+}
+
+/// 存量归档行夹具（D-1 信号一）：`status = Archived` 但 `worktree` 列仍携路径。
+fn seed_archived_with_worktree(store: &Store, id: &str, name: &str, worktree: &Path) {
+    store
+        .create_change_record(ChangeStateRecord {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            title: name.to_owned(),
+            workflow_type: "requirement".to_owned(),
+            created_at: CREATED_AT,
+            status: ChangeStatus::Archived,
+            archived_at: Some(ARCHIVED_AT),
+            active_phase: None,
+            worktree: Some(worktree.to_string_lossy().into_owned()),
+            exec_root: None,
+            base_commit: None,
+        })
+        .expect("存量归档记录 fixture 应成功");
+}
+
+/// 正向（AC-1 / AC-3 / AC-4 组合样本回归）：归档 change 且 suite root 为多级子目录，
+/// `source_files` 1579 行，Stryker 段 329 mutants ⇒ 并集 1579 行（同键不重复）、
+/// `perfLog.ts` 行覆盖与突变同列并列、`changed` 整列 `None`。
+#[test]
+fn 测试报告_归档组合样本_并集1579行且突变分可见且changed整列缺席() {
+    let env = Env::new("test-report-archive-sample");
+    let app = app_with(&env);
+    {
+        let store = store_of(&app, &env.root());
+        seed_archived(store.as_ref(), "sample-archived");
+    }
+    // 归档记录无 worktree / exec_root → 主仓 archive 树（日期前缀目录）
+    let archived_dir = env.archive_dir().join("2026-12-11-sample-archived");
+    fs::create_dir_all(&archived_dir).expect("建归档目录失败");
+
+    let plan_root = "applications/spreadsheet/core/app";
+    let gone = "/gone/wt";
+    let mut rows: Vec<String> = (0..1578)
+        .map(|index| {
+            format!(
+                r#"{{"file":"{gone}/{plan_root}/f{index:04}.ts","coverage":{{"lines":100.0}}}}"#
+            )
+        })
+        .collect();
+    rows.push(format!(
+        r#"{{"file":"{gone}/{plan_root}/perfLog.ts","coverage":{{"lines":22.0,"branches":null,"functions":64.0,"total_lines":50,"covered_lines":11,"total_branches":null,"covered_branches":null,"total_functions":25,"covered_functions":16}}}}"#
+    ));
+    assert_eq!(rows.len(), 1579, "source_files 样本规模 1579 行");
+
+    write_summary(&archived_dir, &[("app_js", "vite-plus", plan_root)]);
+    write_sub_report(&archived_dir, "app_js", plan_root, &rows.join(","));
+    write_mutation(
+        &archived_dir,
+        "app_js",
+        &stryker_seg(&format!("{plan_root}/perfLog.ts"), 304, 17, 8),
+        r#"{"pass":true,"score":94.83,"threshold":60.0,"measured":{"killed":304,
+            "survived":17,"timeout":8,"noCoverage":0,"compileError":0,"runtimeError":0,
+            "ignored":0,"total":329,"detected":312,"undetected":17}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "sample-archived".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("归档报告应命中");
+
+    let files = &report.plans[0].files;
+    assert_eq!(
+        files.len(),
+        1579,
+        "并集同键不重复计行（不是 1580、不是 2、不是 0）"
+    );
+    let perf_log = files
+        .iter()
+        .find(|file| file.file == "applications/spreadsheet/core/app/perfLog.ts")
+        .expect("perfLog.ts 行在位（执行根相对形态，未剥成裸文件名）");
+    assert_eq!(
+        perf_log.coverage.as_ref().and_then(|block| block.lines),
+        Some(22.0)
+    );
+    assert_eq!(perf_log.mutation_score, Some(94.83));
+    let counts = perf_log.mutation_counts.as_ref().expect("突变计数在场");
+    assert_eq!(
+        (counts.killed, counts.survived, counts.timeout, counts.total),
+        (304, 17, 8, 329)
+    );
+    assert!(
+        files.iter().all(|file| file.changed.is_none()),
+        "归档 → changed 整列 None（不误判 Some(false) / Some(true)）"
+    );
+}
+
+/// 边界（D-1 信号之一）：记录 `status = Archived` 但 `worktree` 列仍携路径（存量
+/// 归档行）且 worktree 树下仍有 change 目录（`locate_change` 返回 `Active`）⇒ 仍
+/// 短路：`changed` 全 `None`、不取主仓编辑集。
+#[test]
+fn 测试报告_状态已归档但worktree树仍在时仍短路() {
+    let env = Env::new("test-report-legacy-archived");
+    env.as_git_repo();
+    let app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    {
+        let store = store_of(&app, &env.root());
+        seed_archived_with_worktree(store.as_ref(), "legacy-archived", "legacy-archived", &repo);
+    }
+    // 存量归档行：worktree 树下仍有 change 目录 → locate_change 返回 Active
+    let change_dir = env.change_dir("legacy-archived");
+    write_summary(&change_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &change_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "legacy-archived".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    assert!(
+        report.plans[0]
+            .files
+            .iter()
+            .all(|file| file.changed.is_none()),
+        "status = Archived 单独即足以短路（locate_change 返回 Active 也不取编辑集）"
+    );
+}
+
+/// 边界（D-1 信号之二）：记录 `status = Active` 但 active 树无目录、仅归档树日期
+/// 前缀目录命中（`locate_change` 返回 `Archive`）⇒ 短路：`changed` 全 `None`。
+#[test]
+fn 测试报告_仅归档树定位时仍短路() {
+    let env = Env::new("test-report-archive-source-only");
+    env.as_git_repo();
+    let app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    write_file(&repo.join("src/a.ts"), "export const a = 1;\n");
+    git_run(&repo, &["add", "-A"]);
+    git_run(&repo, &["commit", "-m", "baseline"]);
+    write_file(&repo.join("src/a.ts"), "export const a = 2;\n");
+
+    {
+        let store = store_of(&app, &env.root());
+        seed_active(store.as_ref(), "archive-source");
+    }
+    let archived_dir = env.archive_dir().join("2026-12-11-archive-source");
+    fs::create_dir_all(&archived_dir).expect("建归档目录失败");
+    write_summary(&archived_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &archived_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "archive-source".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("归档树报告应命中");
+    assert_eq!(
+        report.plans[0].files[0].changed, None,
+        "location.source = Archive → 短路（主仓此刻 diff 不被当编辑集）"
+    );
+}
+
+/// 正向（归档短路反证）：主仓为真实 git 仓且存在与报告文件同名的未提交改动 ⇒
+/// 归档读取后该行 `changed` 仍为 `None`（不是 `Some(true)`）。
+#[test]
+fn 测试报告_归档短路反证_主仓未提交改动不进编辑集() {
+    let env = Env::new("test-report-archive-counterproof");
+    env.as_git_repo();
+    let app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    write_file(&repo.join("src/a.ts"), "export const a = 1;\n");
+    git_run(&repo, &["add", "-A"]);
+    git_run(&repo, &["commit", "-m", "baseline"]);
+    write_file(&repo.join("src/a.ts"), "export const a = 2;\n");
+
+    {
+        let store = store_of(&app, &env.root());
+        seed_archived(store.as_ref(), "arch-counterproof");
+    }
+    let archived_dir = env.archive_dir().join("2026-12-11-arch-counterproof");
+    fs::create_dir_all(&archived_dir).expect("建归档目录失败");
+    write_summary(&archived_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &archived_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "arch-counterproof".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    assert_eq!(
+        report.plans[0].files[0].changed, None,
+        "主仓 src/a.ts 的未提交改动不进归档读面的编辑集（不是 Some(true)）"
+    );
+}
+
+/// 边界（AC-1 · delta 场景「归档读面零 git 写副作用」）：归档读取前后主仓
+/// `.git/info/exclude` 字节逐字相同；对照组（同 fixture 的 active change）读取后
+/// exclude 被 ensure 追加同样四条 —— 证明断言有牙。
+#[test]
+fn 测试报告_归档读路径零git写副作用且active对照组被追加() {
+    let env = Env::new("test-report-zero-git-write");
+    env.as_git_repo();
+    let app = app_with(&env);
+    let exclude_path = env.ws_root.path().join(".git/info/exclude");
+    let baseline = fs::read(&exclude_path).expect("读 git 默认 exclude");
+    assert!(
+        !String::from_utf8_lossy(&baseline).contains("_stryker-tmp/"),
+        "夹具起点为 git init 默认内容"
+    );
+
+    {
+        let store = store_of(&app, &env.root());
+        seed_archived(store.as_ref(), "arch-zero-write");
+    }
+    let archived_dir = env.archive_dir().join("2026-12-11-arch-zero-write");
+    fs::create_dir_all(&archived_dir).expect("建归档目录失败");
+    write_summary(&archived_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &archived_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "arch-zero-write".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    assert!(report.plans[0]
+        .files
+        .iter()
+        .all(|file| file.changed.is_none()));
+    assert_eq!(
+        baseline,
+        fs::read(&exclude_path).expect("读 exclude"),
+        "归档读取前后 .git/info/exclude 字节逐字相同（零 git 写副作用）"
+    );
+
+    // 对照组：同 fixture 的 active change 读取后 exclude 被 ensure 追加四条
+    {
+        let store = store_of(&app, &env.root());
+        seed_active(store.as_ref(), "live-zero-write");
+    }
+    let live_dir = env.change_dir("live-zero-write");
+    write_summary(&live_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &live_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+    let live = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "live-zero-write".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    assert!(
+        live.plans[0]
+            .files
+            .iter()
+            .all(|file| file.changed.is_some()),
+        "active 走编辑集取数（三态语义不变）"
+    );
+    let after_live =
+        String::from_utf8_lossy(&fs::read(&exclude_path).expect("读 exclude")).into_owned();
+    for pattern in [
+        "_stryker-tmp/",
+        "mutation-stryker-seg-*.conf.json",
+        "mutation-stryker-seg-*.pin.cjs",
+        "stryker-incremental.json",
+    ] {
+        assert!(
+            after_live.contains(pattern),
+            "active 读取后 exclude 含 `{pattern}`，实际: {after_live}"
+        );
+    }
+    assert_ne!(
+        String::from_utf8_lossy(&baseline).into_owned(),
+        after_live,
+        "对照组证明 exclude 断言有牙"
+    );
+}
+
+/// 正向（D-2）：归属回填不被归档短路 —— 归档 change + 主仓 archi 模型把 `src/`
+/// 归到 `App` ⇒ `changed` 全 `None` 且 `module = Some("App")` 照常（归档回落主仓根）。
+#[test]
+fn 测试报告_归档短路下归属回填照常() {
+    let env = Env::new("test-report-archive-owner");
+    let app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    write_file(
+        &repo.join(".dev-team/architecture/models/App.toml"),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\nentry = \"none\"\n",
+    );
+    {
+        let store = store_of(&app, &env.root());
+        seed_archived(store.as_ref(), "arch-owner");
+    }
+    let archived_dir = env.archive_dir().join("2026-12-11-arch-owner");
+    fs::create_dir_all(&archived_dir).expect("建归档目录失败");
+    write_summary(&archived_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &archived_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "arch-owner".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    let file = &report.plans[0].files[0];
+    assert_eq!(file.changed, None, "归档 → 编辑集短路");
+    assert_eq!(
+        file.module.as_deref(),
+        Some("App"),
+        "归属回填照常（anchor = exec_root.unwrap_or(root) 回落主仓根）"
+    );
+}
+
+/// 回归（delta 场景「按模块分组」的后端可观察面）：模型含两元素 + 一个无主文件 ⇒
+/// 文件行 `module` 各归其 FQN、无主文件 `module = None`。
+#[test]
+fn 测试报告_按模块分组回填面_两元素各归其FQN且无主文件为None() {
+    let env = Env::new("test-report-module-groups");
+    let app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    write_file(
+        &repo.join(".dev-team/architecture/models/App.toml"),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\nentry = \"none\"\n",
+    );
+    write_file(
+        &repo.join(".dev-team/architecture/models/Web.toml"),
+        "[element.\"Web\"]\nkind = \"package\"\npath = [\"./web/\"]\nentry = \"none\"\n",
+    );
+    {
+        let store = store_of(&app, &env.root());
+        seed_active(store.as_ref(), "grouped");
+    }
+    let change_dir = env.change_dir("grouped");
+    write_summary(&change_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &change_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":100.0}},{"file":"web/b.tsx","coverage":{"lines":90.0}},{"file":"misc/x.txt","coverage":{"lines":10.0}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "grouped".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    let files = &report.plans[0].files;
+    let module_of = |name: &str| -> Option<String> {
+        files
+            .iter()
+            .find(|file| file.file == name)
+            .unwrap_or_else(|| panic!("{name} 行在位"))
+            .module
+            .clone()
+    };
+    assert_eq!(module_of("src/a.ts").as_deref(), Some("App"));
+    assert_eq!(module_of("web/b.tsx").as_deref(), Some("Web"));
+    assert_eq!(
+        module_of("misc/x.txt"),
+        None,
+        "无主文件落末组（module = None）"
+    );
+    assert_eq!(files.len(), 3, "无主文件不丢行");
+}
+
+/// 正向（AC-2）：active + 子目录执行根 —— exec 根内改动 `src/a.ts`（相对执行根）
+/// 与报告覆盖绝对路径 `<exec_root>/src/a.ts`（执行根前缀剥离 = `src/a.ts`）逐字
+/// 相等 ⇒ `changed = Some(true)`；未改文件 `Some(false)`。
+#[test]
+fn 测试报告_active子目录执行根_编辑集与报告键逐字相等() {
+    let env = Env::new("test-report-exec-root-active");
+    env.as_git_repo();
+    let app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    let exec_root = repo.join("packages").join("desktop");
+    write_file(&exec_root.join("src/a.ts"), "export const a = 1;\n");
+    write_file(&exec_root.join("src/other.ts"), "export const other = 1;\n");
+    git_run(&repo, &["add", "-A"]);
+    git_run(&repo, &["commit", "-m", "desktop baseline"]);
+    write_file(&exec_root.join("src/a.ts"), "export const a = 2;\n");
+
+    {
+        let store = store_of(&app, &env.root());
+        store
+            .create_change_record(ChangeStateRecord {
+                id: "id-exec-root-active".to_owned(),
+                name: "exec-root-active".to_owned(),
+                title: "exec-root-active".to_owned(),
+                workflow_type: "requirement".to_owned(),
+                created_at: CREATED_AT,
+                status: ChangeStatus::Active,
+                archived_at: None,
+                active_phase: None,
+                worktree: Some(repo.to_string_lossy().into_owned()),
+                exec_root: Some(exec_root.to_string_lossy().into_owned()),
+                base_commit: None,
+            })
+            .expect("双根建档 fixture 应成功");
+    }
+    let change_dir = resolve(&repo).changes_root.join("exec-root-active");
+    fs::create_dir_all(&change_dir).expect("建 change 目录失败");
+    let abs = |rel: &str| format!("{}/{}", exec_root.to_string_lossy().replace('\\', "/"), rel);
+    write_summary(&change_dir, &[("app_js", "vite-plus", "packages/desktop")]);
+    write_sub_report(
+        &change_dir,
+        "app_js",
+        "packages/desktop",
+        &format!(
+            r#"{{"file":"{}","coverage":{{"lines":100.0}}}},{{"file":"{}","coverage":{{"lines":50.0}}}}"#,
+            abs("src/a.ts"),
+            abs("src/other.ts"),
+        ),
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "id-exec-root-active".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    let files = &report.plans[0].files;
+    let changed = files
+        .iter()
+        .find(|file| file.file == "src/a.ts")
+        .expect("执行根相对键 src/a.ts 在位");
+    assert_eq!(
+        changed.changed,
+        Some(true),
+        "编辑集（相对执行根）与报告键（执行根前缀剥离）逐字相等"
+    );
+    let other = files
+        .iter()
+        .find(|file| file.file == "src/other.ts")
+        .expect("执行根相对键 src/other.ts 在位");
+    assert_eq!(other.changed, Some(false), "执行根内未改文件落在编辑集外");
+}
+
+/// 正向（delta 场景「只留变更文件」的数据面）：报告 10 个文件、编辑集只触及其中
+/// 2 个 ⇒ 返回 10 行中 2 行 `Some(true)`、8 行 `Some(false)`。
+#[test]
+fn 测试报告_active只留变更文件的数据面_两行命中八行未命中() {
+    let env = Env::new("test-report-changed-only");
+    env.as_git_repo();
+    let app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    for index in 0..10 {
+        write_file(
+            &repo.join("src").join(format!("f{index}.ts")),
+            "export const v = 1;\n",
+        );
+    }
+    git_run(&repo, &["add", "-A"]);
+    git_run(&repo, &["commit", "-m", "baseline"]);
+    write_file(&repo.join("src/f0.ts"), "export const v = 2;\n");
+    write_file(&repo.join("src/f1.ts"), "export const v = 2;\n");
+
+    {
+        let store = store_of(&app, &env.root());
+        seed_active(store.as_ref(), "changed-only");
+    }
+    let change_dir = env.change_dir("changed-only");
+    let rows: Vec<String> = (0..10)
+        .map(|index| format!(r#"{{"file":"src/f{index}.ts","coverage":{{"lines":100.0}}}}"#))
+        .collect();
+    write_summary(&change_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(&change_dir, "rust", "src-tauri", &rows.join(","));
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "changed-only".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    let files = &report.plans[0].files;
+    assert_eq!(files.len(), 10, "返回全量并集行（收窄呈现在前端）");
+    let hit: Vec<&str> = files
+        .iter()
+        .filter(|file| file.changed == Some(true))
+        .map(|file| file.file.as_str())
+        .collect();
+    assert_eq!(hit, vec!["src/f0.ts", "src/f1.ts"], "编辑集只触及 2 个");
+    assert_eq!(
+        files
+            .iter()
+            .filter(|file| file.changed == Some(false))
+            .count(),
+        8,
+        "其余 8 行 Some(false)"
+    );
+}
+
+/// 异常（AC-2 · delta 场景「变更范围不可知」）：active change 但编辑集取数失败（主
+/// 仓非 git 仓）⇒ `change_edit_set(...).ok()` 降级 `None` ⇒ `changed` 全 `None`；
+/// 命令仍返回 `Ok(Some(report))` 不报错。
+#[test]
+fn 测试报告_active编辑集取数失败降级为变更缺席且不报错() {
+    let env = Env::new("test-report-edit-set-unavailable");
+    let app = app_with(&env);
+    {
+        let store = store_of(&app, &env.root());
+        seed_active(store.as_ref(), "no-git");
+    }
+    // 不调 as_git_repo：主仓为普通目录 → git diff 取数失败
+    let change_dir = env.change_dir("no-git");
+    write_summary(&change_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &change_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "no-git".to_owned(),
+    )
+    .expect("取数失败降级不报错")
+    .expect("报告在位");
+    assert!(
+        report.plans[0]
+            .files
+            .iter()
+            .all(|file| file.changed.is_none()),
+        "编辑集取数失败 → changed 全 None（页面退全量并集 + 提示）"
+    );
+}
+
+/// 边界（AC-2）：active + 空编辑集（干净仓 `Some([])`）⇒ 所有行 `changed =
+/// Some(false)`（与 `None` 语义可辨）。
+#[test]
+fn 测试报告_active空编辑集全判未变更() {
+    let env = Env::new("test-report-empty-edit-set");
+    env.as_git_repo();
+    let app = app_with(&env);
+    // 报告树所在的 openspec/ 写进 exclude → untracked 面不入编辑集，编辑集恰为空集
+    let exclude_path = env.ws_root.path().join(".git/info/exclude");
+    let mut exclude = fs::read_to_string(&exclude_path).unwrap_or_default();
+    if !exclude.is_empty() && !exclude.ends_with('\n') {
+        exclude.push('\n');
+    }
+    exclude.push_str("openspec/\n");
+    fs::write(&exclude_path, exclude).expect("写 exclude 失败");
+
+    {
+        let store = store_of(&app, &env.root());
+        seed_active(store.as_ref(), "clean-repo");
+    }
+    let change_dir = env.change_dir("clean-repo");
+    write_summary(&change_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &change_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":50.0}}"#,
+    );
+
+    let report = get_change_test_report(
+        app.state::<WorkspaceStores>(),
+        env.root(),
+        "clean-repo".to_owned(),
+    )
+    .expect("读取应成功")
+    .expect("报告在位");
+    assert!(
+        report.plans[0]
+            .files
+            .iter()
+            .all(|file| file.changed == Some(false)),
+        "空编辑集 → 全 Some(false)（≠ None）"
+    );
+}
+
+/// 回归（私有装配面 `annotate_report`）：`archived = true` 时不产生
+/// `change_edit_set` 副作用；active 分支原样 `change_edit_set(anchor, "HEAD").ok()`；
+/// 归属回填经 `archi::dto::graph_view(anchor)` + `OwnerIndex` 照常。
+#[test]
+fn annotate_report_归档短路零编辑集副作用且active分支原样() {
+    let env = Env::new("test-report-annotate-report");
+    env.as_git_repo();
+    let _app = app_with(&env);
+    let repo = env.ws_root.path().to_path_buf();
+    let repo_text = repo.to_string_lossy().into_owned();
+    write_file(&repo.join("src/a.ts"), "export const a = 1;\n");
+    git_run(&repo, &["add", "-A"]);
+    git_run(&repo, &["commit", "-m", "baseline"]);
+    write_file(&repo.join("src/a.ts"), "export const a = 2;\n");
+    write_file(
+        &repo.join(".dev-team/architecture/models/App.toml"),
+        "[element.\"App\"]\nkind = \"package\"\npath = [\"./src/\"]\nentry = \"none\"\n",
+    );
+
+    let change_dir = env.change_dir("annotate-report");
+    write_summary(&change_dir, &[("rust", "rust", "src-tauri")]);
+    write_sub_report(
+        &change_dir,
+        "rust",
+        "src-tauri",
+        r#"{"file":"src/a.ts","coverage":{"lines":100.0}},{"file":"src/other.ts","coverage":{"lines":50.0}}"#,
+    );
+    let mut report = checks_runtime::report_view::read_change_test_report(&change_dir, Some(&repo))
+        .expect("读取应成功")
+        .expect("报告在位");
+
+    let exclude_path = repo.join(".git/info/exclude");
+    let before = fs::read(&exclude_path).expect("读 exclude");
+    super::annotate_report(&mut report, &repo_text, Some(&repo), true);
+    assert_eq!(
+        before,
+        fs::read(&exclude_path).expect("读 exclude"),
+        "archived = true 零 git 写副作用（不调 change_edit_set）"
+    );
+    assert!(report.plans[0]
+        .files
+        .iter()
+        .all(|file| file.changed.is_none()));
+    assert_eq!(
+        report.plans[0].files[0].module.as_deref(),
+        Some("App"),
+        "归属回填不变（graph_view + OwnerIndex）"
+    );
+
+    super::annotate_report(&mut report, &repo_text, Some(&repo), false);
+    assert_ne!(
+        before,
+        fs::read(&exclude_path).expect("读 exclude"),
+        "active 分支走 change_edit_set（exclude 被 ensure 追加）"
+    );
+    let a = report.plans[0]
+        .files
+        .iter()
+        .find(|file| file.file == "src/a.ts")
+        .expect("a.ts 行在位");
+    assert_eq!(a.changed, Some(true), "active 分支编辑集命中");
+    let other = report.plans[0]
+        .files
+        .iter()
+        .find(|file| file.file == "src/other.ts")
+        .expect("other.ts 行在位");
+    assert_eq!(other.changed, Some(false));
 }

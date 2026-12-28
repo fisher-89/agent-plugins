@@ -1,0 +1,1245 @@
+{
+  "outcomes": [
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:242:5: replace read_plan -> PlanTestReport with Default::default()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "read_plan",
+            "return_type": "-> PlanTestReport",
+            "span": {
+              "start": {
+                "line": 234,
+                "column": 1
+              },
+              "end": {
+                "line": 277,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 242,
+              "column": 5
+            },
+            "end": {
+              "line": 276,
+              "column": 6
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_242_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_242_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 81.6623104,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:417:5: replace normalize_path -> String with String::new()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "normalize_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 410,
+                "column": 1
+              },
+              "end": {
+                "line": 432,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 417,
+              "column": 5
+            },
+            "end": {
+              "line": 431,
+              "column": 10
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_417_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_417_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 90.3491756,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 28.362293,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:417:5: replace normalize_path -> String with \"xyzzy\".into()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "normalize_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 410,
+                "column": 1
+              },
+              "end": {
+                "line": 432,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 417,
+              "column": 5
+            },
+            "end": {
+              "line": 431,
+              "column": 10
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_417_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_417_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 90.2319476,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 31.7141971,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:425:30: replace && with || in normalize_path",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "normalize_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 410,
+                "column": 1
+              },
+              "end": {
+                "line": 432,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 425,
+              "column": 30
+            },
+            "end": {
+              "line": 425,
+              "column": 32
+            }
+          },
+          "replacement": "||",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_425_col_30.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_425_col_30.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 91.0669814,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 31.8805893,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:425:8: delete ! in normalize_path",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "normalize_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 410,
+                "column": 1
+              },
+              "end": {
+                "line": 432,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 425,
+              "column": 8
+            },
+            "end": {
+              "line": 425,
+              "column": 9
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_425_col_8.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_425_col_8.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 16.3546435,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 26.7154476,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:425:43: replace != with == in normalize_path",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "normalize_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 410,
+                "column": 1
+              },
+              "end": {
+                "line": 432,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 425,
+              "column": 43
+            },
+            "end": {
+              "line": 425,
+              "column": 45
+            }
+          },
+          "replacement": "==",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_425_col_43.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_425_col_43.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 10.7670582,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 19.3615772,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:428:32: replace + with * in normalize_path",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "normalize_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 410,
+                "column": 1
+              },
+              "end": {
+                "line": 432,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 428,
+              "column": 32
+            },
+            "end": {
+              "line": 428,
+              "column": 33
+            }
+          },
+          "replacement": "*",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_428_col_32_001.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_428_col_32_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 13.011066,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 29.7100592,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:428:32: replace + with - in normalize_path",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "normalize_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 410,
+                "column": 1
+              },
+              "end": {
+                "line": 432,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 428,
+              "column": 32
+            },
+            "end": {
+              "line": 428,
+              "column": 33
+            }
+          },
+          "replacement": "-",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_428_col_32.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_428_col_32.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 13.5782558,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 30.1672533,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:444:5: replace find_substring_ignore_case -> Option<usize> with None",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "find_substring_ignore_case",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 441,
+                "column": 1
+              },
+              "end": {
+                "line": 453,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 444,
+              "column": 5
+            },
+            "end": {
+              "line": 452,
+              "column": 7
+            }
+          },
+          "replacement": "None",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_444_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_444_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.8181708,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 29.8093117,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:444:5: replace find_substring_ignore_case -> Option<usize> with Some(0)",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "find_substring_ignore_case",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 441,
+                "column": 1
+              },
+              "end": {
+                "line": 453,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 444,
+              "column": 5
+            },
+            "end": {
+              "line": 452,
+              "column": 7
+            }
+          },
+          "replacement": "Some(0)",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_444_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_444_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 16.021195,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 24.4537791,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:449:31: replace + with * in find_substring_ignore_case",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "find_substring_ignore_case",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 441,
+                "column": 1
+              },
+              "end": {
+                "line": 453,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 449,
+              "column": 31
+            },
+            "end": {
+              "line": 449,
+              "column": 32
+            }
+          },
+          "replacement": "*",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_449_col_31_001.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_449_col_31_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 15.6499193,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 44.3581118,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:444:5: replace find_substring_ignore_case -> Option<usize> with Some(1)",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "find_substring_ignore_case",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 441,
+                "column": 1
+              },
+              "end": {
+                "line": 453,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 444,
+              "column": 5
+            },
+            "end": {
+              "line": 452,
+              "column": 7
+            }
+          },
+          "replacement": "Some(1)",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_444_col_5_002.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_444_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 15.7221443,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 44.7369462,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/report_view.rs:449:31: replace + with - in find_substring_ignore_case",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/report_view.rs",
+          "function": {
+            "function_name": "find_substring_ignore_case",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 441,
+                "column": 1
+              },
+              "end": {
+                "line": 453,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 449,
+              "column": 31
+            },
+            "end": {
+              "line": 449,
+              "column": 32
+            }
+          },
+          "replacement": "-",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__report_view.rs_line_449_col_31.log",
+      "diff_path": "diff/crates__infra__checks__src__report_view.rs_line_449_col_31.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 15.6157758,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 44.854445,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/changes/mod.rs:490:5: replace get_change_test_report_inner -> Result<Option<checks_runtime::report_view::ChangeTestReport>, String> with Ok(None)",
+          "package": "dev-team",
+          "file": "src/commands/changes/mod.rs",
+          "function": {
+            "function_name": "get_change_test_report_inner",
+            "return_type": "-> Result<Option<checks_runtime::report_view::ChangeTestReport>, String>",
+            "span": {
+              "start": {
+                "line": 484,
+                "column": 1
+              },
+              "end": {
+                "line": 514,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 490,
+              "column": 5
+            },
+            "end": {
+              "line": 513,
+              "column": 21
+            }
+          },
+          "replacement": "Ok(None)",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__changes__mod.rs_line_490_col_5.log",
+      "diff_path": "diff/src__commands__changes__mod.rs_line_490_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 37.9313346,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/changes/mod.rs:490:5: replace get_change_test_report_inner -> Result<Option<checks_runtime::report_view::ChangeTestReport>, String> with Ok(Some(Default::default()))",
+          "package": "dev-team",
+          "file": "src/commands/changes/mod.rs",
+          "function": {
+            "function_name": "get_change_test_report_inner",
+            "return_type": "-> Result<Option<checks_runtime::report_view::ChangeTestReport>, String>",
+            "span": {
+              "start": {
+                "line": 484,
+                "column": 1
+              },
+              "end": {
+                "line": 514,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 490,
+              "column": 5
+            },
+            "end": {
+              "line": 513,
+              "column": 21
+            }
+          },
+          "replacement": "Ok(Some(Default::default()))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__changes__mod.rs_line_490_col_5_001.log",
+      "diff_path": "diff/src__commands__changes__mod.rs_line_490_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 123.9743379,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/changes/mod.rs:530:5: replace annotate_report with ()",
+          "package": "dev-team",
+          "file": "src/commands/changes/mod.rs",
+          "function": {
+            "function_name": "annotate_report",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 516,
+                "column": 1
+              },
+              "end": {
+                "line": 548,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 530,
+              "column": 5
+            },
+            "end": {
+              "line": 547,
+              "column": 8
+            }
+          },
+          "replacement": "()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__changes__mod.rs_line_530_col_5.log",
+      "diff_path": "diff/src__commands__changes__mod.rs_line_530_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 9.478000399999999,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/changes/mod.rs:506:28: replace == with != in get_change_test_report_inner",
+          "package": "dev-team",
+          "file": "src/commands/changes/mod.rs",
+          "function": {
+            "function_name": "get_change_test_report_inner",
+            "return_type": "-> Result<Option<checks_runtime::report_view::ChangeTestReport>, String>",
+            "span": {
+              "start": {
+                "line": 484,
+                "column": 1
+              },
+              "end": {
+                "line": 514,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 506,
+              "column": 28
+            },
+            "end": {
+              "line": 506,
+              "column": 30
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__changes__mod.rs_line_506_col_28.log",
+      "diff_path": "diff/src__commands__changes__mod.rs_line_506_col_28.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 132.4498059,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/changes/mod.rs:506:9: replace || with && in get_change_test_report_inner",
+          "package": "dev-team",
+          "file": "src/commands/changes/mod.rs",
+          "function": {
+            "function_name": "get_change_test_report_inner",
+            "return_type": "-> Result<Option<checks_runtime::report_view::ChangeTestReport>, String>",
+            "span": {
+              "start": {
+                "line": 484,
+                "column": 1
+              },
+              "end": {
+                "line": 514,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 506,
+              "column": 9
+            },
+            "end": {
+              "line": 506,
+              "column": 11
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__changes__mod.rs_line_506_col_9.log",
+      "diff_path": "diff/src__commands__changes__mod.rs_line_506_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 149.5100021,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "src/commands/changes/mod.rs:505:34: replace == with != in get_change_test_report_inner",
+          "package": "dev-team",
+          "file": "src/commands/changes/mod.rs",
+          "function": {
+            "function_name": "get_change_test_report_inner",
+            "return_type": "-> Result<Option<checks_runtime::report_view::ChangeTestReport>, String>",
+            "span": {
+              "start": {
+                "line": 484,
+                "column": 1
+              },
+              "end": {
+                "line": 514,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 505,
+              "column": 34
+            },
+            "end": {
+              "line": 505,
+              "column": 36
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/src__commands__changes__mod.rs_line_505_col_34.log",
+      "diff_path": "diff/src__commands__changes__mod.rs_line_505_col_34.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 151.5063323,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=dev-team@0.1.0"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_mutants": 19,
+  "missed": 0,
+  "caught": 12,
+  "timeout": 0,
+  "unviable": 7,
+  "success": 0,
+  "start_time": "2026-12-28T06:57:24.5992731Z",
+  "end_time": "2026-12-28T07:03:49.2017308Z",
+  "cargo_mutants_version": "27.1.0"
+}

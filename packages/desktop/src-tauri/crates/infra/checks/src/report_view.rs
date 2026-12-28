@@ -7,7 +7,8 @@
 //! 逐文件突变只能回到工具原始报告（`mutation-seg-*.json`）——归并块只有汇总。
 //!
 //! 路径归一：覆盖侧是绝对路径（可能指向已删除的 worktree），突变侧是工具报告
-//! 基准下的相对路径；两侧都归一到「工作区相对 POSIX 路径」后按文件合并。
+//! 基准下的相对路径；两侧都归一到「执行根相对 POSIX 路径」后按文件合并——
+//! 与编辑集、突变键同基准，字符串直接可比。
 
 use std::path::{Path, PathBuf};
 
@@ -166,7 +167,7 @@ pub struct ChangeTestReport {
 /// 正常空态，不是错误）。`summary.json` 非法 → `Err`（读失败不伪装成空态）。
 ///
 /// `exec_root` 是 run 的执行根（worktree / 工作区根），用于把报告里的绝对路径
-/// 归一到工作区相对路径。
+/// 归一到执行根相对路径。
 pub fn read_change_test_report(
     change_dir: &Path,
     exec_root: Option<&Path>,
@@ -211,9 +212,9 @@ fn conclusion_word(conclusion: Conclusion) -> String {
 impl ChangeTestReport {
     /// 回填「是否本次变更」与「归属模块」两列。
     ///
-    /// `changed` 是变更编辑集（工作区相对 POSIX 路径）；缺席表示取不到（归档
-    /// 主仓 diff 读不到基础提交等），此时该列整列留空而非全判 false。`owner` 按
-    /// 文件路径给出模块 FQN；本函数只做映射，不重算归属。
+    /// `changed` 是变更编辑集（执行根相对 POSIX 路径）；缺席表示取不到（归档
+    /// 短路 / 主仓 diff 读不到基础提交等），此时该列整列留空而非全判 false。
+    /// `owner` 按文件路径给出模块 FQN；本函数只做映射，不重算归属。
     pub fn annotate(
         &mut self,
         changed: Option<&[String]>,
@@ -239,7 +240,6 @@ fn read_plan(
     root: &str,
 ) -> PlanTestReport {
     let plan_dir = reports_dir.join(id);
-    let base = exec_root.map(|exec_root| join_plan_root(exec_root, root));
     let mut timestamp = None;
     let (coverage, tests, source_files, error) = match read_sub_report(&plan_dir) {
         Ok(report) => {
@@ -261,7 +261,7 @@ fn read_plan(
     let mutation_dir = plan_dir.join("mutation");
     let (mutation, mutation_updated_at) = read_merged_mutation(&mutation_dir);
     let file_mutations = read_file_mutations(&mutation_dir);
-    let files = merge_files(base.as_deref(), root, &source_files, &file_mutations);
+    let files = merge_files(exec_root, root, &source_files, &file_mutations);
     PlanTestReport {
         id: id.to_owned(),
         framework: framework.to_owned(),
@@ -367,7 +367,7 @@ fn accumulate(target: &mut MutationMeasured, source: &MutationMeasured) {
     target.undetected += source.undetected;
 }
 
-/// 覆盖与突变两侧按归一后的工作区相对路径合并（并集、按路径排序）。
+/// 覆盖与突变两侧按归一后的执行根相对路径合并（并集、按路径排序）。
 fn merge_files(
     base: Option<&Path>,
     plan_root: &str,
@@ -407,11 +407,11 @@ fn merge_files(
     merged.into_values().collect()
 }
 
-/// 路径归一到工作区相对 POSIX 串：
+/// 路径归一到执行根相对 POSIX 串：
 ///
 /// 1. 已是相对路径且没有前缀 → 原样（突变侧常见）；
-/// 2. 绝对路径以 `base`（执行根 + suite root）起手 → 去掉该前缀；
-/// 3. 否则按 `/<suite root>/` 子串回退（归档 / 旧 worktree 的绝对路径）；
+/// 2. 绝对路径以 `base`（执行根）起手 → 去掉该前缀；
+/// 3. 否则按 `/<suite root>/` 子串回退（归档 / 旧 worktree 的绝对路径，大小写不敏感）；
 /// 4. 都不命中 → 保留 POSIX 化原串（宁可露出真实路径，也不静默丢行）。
 fn normalize_path(raw: &str, base: Option<&Path>, plan_root: &str) -> String {
     let posix = raw.replace('\\', "/");
@@ -423,13 +423,9 @@ fn normalize_path(raw: &str, base: Option<&Path>, plan_root: &str) -> String {
         }
     }
     if !plan_root.is_empty() && plan_root != "." {
-        for needle in [
-            format!("/{plan_root}/"),
-            format!("/{}/", plan_root.replace('/', "\\")),
-        ] {
-            if let Some(index) = posix.find(&needle) {
-                return posix[index + 1..].to_owned();
-            }
+        let needle = format!("/{plan_root}/");
+        if let Some(index) = find_substring_ignore_case(&posix, &needle) {
+            return posix[index + 1..].to_owned();
         }
     }
     posix
@@ -442,12 +438,18 @@ fn strip_prefix_ignore_case<'a>(path: &'a str, prefix: &str) -> Option<&'a str> 
         .map(|_| &path[prefix.len()..])
 }
 
-/// 执行根 + suite root 的拼接（纯路径、零 IO）。
-fn join_plan_root(exec_root: &Path, root: &str) -> PathBuf {
-    if root.is_empty() || root == "." {
-        return exec_root.to_path_buf();
+/// 大小写不敏感子串定位（返回首个命中的字节下标；窗口经 `str::get` 对齐 char
+/// 边界，避免切进多字节字符中间）。
+fn find_substring_ignore_case(haystack: &str, needle: &str) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
     }
-    exec_root.join(root)
+    haystack.char_indices().find_map(|(index, _)| {
+        haystack
+            .get(index..index + needle.len())
+            .filter(|window| window.eq_ignore_ascii_case(needle))
+            .map(|_| index)
+    })
 }
 
 fn mtime_iso(path: &Path) -> Option<String> {
