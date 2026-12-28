@@ -405,3 +405,9 @@ Stryker 的增量结果文件同样只在正常收束时由 Stryker 写出，故
 | `backfill_summary` + 其调用点 | **删除** | 二次写盘 summary.json 塞 mutation 块的面退役；summary 无 `mutation` 位 |
 | `merge_mutation_blocks(&blocks)` 调用 | 保留 | 仍为 `MutationTestOutcome.score` / `threshold` / `counts` 与 `fail_feedback` 提供归并块（内存态，不落盘） |
 | `all_pass`（逐 suite 全过判定） | **零改动** | 门禁判据仍为 `suite_results.iter().all(\|(_, block)\| block.pass)`——归并 score 不参与 |
+
+### 模块增量：测试环节 prompt-only 第一批（test-phase-prompt-only-batch）
+
+| 模块（FQN） | 落点 | 关键契约 |
+|---|---|---|
+| （无代码模块；仅 spec 文本） | `openspec/specs/desktop-mutation-testing/spec.md` | 阈值数字改现行值 desktop 60 / src-tauri 60（与 `.dev-team/config.json` 一致）；逐 suite 判定场景改「一过一不过」的一组数（52 / 68 → desktop 未达标）；`.dev-team/config.json` 零改动 |
