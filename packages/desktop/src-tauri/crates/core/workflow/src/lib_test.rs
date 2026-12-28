@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::model::checklist_entries;
 use crate::write::{phase_table, PhaseAgentSpec, PhaseDefinition};
 
 /// 本批八名 archi 工具（序即矩阵列序）。
@@ -346,4 +347,277 @@ fn workflow入口装配确定性与none面() {
             "词汇外 workflow_type {unknown:?} ⇒ None（零空表回退）"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：测试相位提示词经公开入口的新文本（A1 五列与 `预期` 列 / A2 T3·T10 协议
+// 类型形态 / A3 诚实红灯与白盒补用例 / A5-d 三份边界表对齐）
+// ---------------------------------------------------------------------------
+
+/// 正向（A1 / A2 / A3 / A5-d）：经公开入口 `phase_table("requirement")` /
+/// `phase_table("test-only")` 取 `test-design` / `test-gen` 相位的 `PhaseAgentSpec.prompt`——
+/// executor / evaluator 各承载新文本：五列列串、`预期` 真值句、T3 / T10 形态清单、
+/// 诚实红灯句、边界表 bool / int-number 行。
+#[test]
+fn 测试相位提示词经公开入口承载新文本() {
+    let five_columns = "测试对象 | 路径类型 | 测试条件 | 预期 | 迭代类型";
+
+    let planner = prompt_of("requirement", "test-design", Role::Executor);
+    assert!(
+        planner.contains(five_columns),
+        "test-design executor 含五列列串"
+    );
+    assert!(
+        planner.contains("`预期` 取自 spec / 契约 / 协议文件，MUST NOT 由实现代码反推"),
+        "test-design executor 含 `预期` 真值句"
+    );
+    assert!(
+        planner.contains("| bool | True, False, None（缺省未传） | 3 |"),
+        "test-design executor 含边界表 bool 行"
+    );
+    assert!(
+        planner.contains(
+            "| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |"
+        ),
+        "test-design executor 含边界表 int / number 行"
+    );
+
+    let design_evaluator = prompt_of("requirement", "test-design", Role::Evaluator);
+    assert!(
+        design_evaluator.contains(five_columns),
+        "test-design evaluator 含五列列串"
+    );
+    for needle in [
+        "Option<bool>",
+        "x?: boolean",
+        "x: boolean",
+        "Option<T>",
+        "Vec<T>",
+        "T[]",
+        "Result<T, E>",
+    ] {
+        assert!(
+            design_evaluator.contains(needle),
+            "test-design evaluator 含 T3 / T10 形态 token「{needle}」"
+        );
+    }
+
+    let generator = prompt_of("requirement", "test-gen", Role::Executor);
+    assert!(
+        generator.contains(five_columns),
+        "test-gen executor 含五列列串"
+    );
+    assert!(
+        generator.contains("断言以 `预期` 列为准"),
+        "test-gen executor 含「断言以 `预期` 列为准」"
+    );
+    assert!(
+        generator.contains("不得为了让测试通过而修改断言迁就实现——预期与实现不符时，按 `用例` 表的 `预期` 列写断言并保持红灯，在报告中点名冲突"),
+        "test-gen executor 含诚实红灯句"
+    );
+    assert!(
+        generator.contains("| bool | True, False, None（缺省未传） | 3 |"),
+        "test-gen executor 含边界表 bool 行"
+    );
+    assert!(
+        generator.contains(
+            "| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |"
+        ),
+        "test-gen executor 含边界表 int / number 行"
+    );
+
+    let gen_evaluator = prompt_of("requirement", "test-gen", Role::Evaluator);
+    assert!(
+        gen_evaluator.contains("断言覆盖 `预期` 列"),
+        "test-gen evaluator 含 G3「断言覆盖 `预期` 列」"
+    );
+
+    // 两表复用同名 static：test-only 入口取到的文本逐字节相同
+    assert_eq!(
+        prompt_of("test-only", "test-design", Role::Executor),
+        planner,
+        "test-design executor prompt 两表同源"
+    );
+    assert_eq!(
+        prompt_of("test-only", "test-design", Role::Evaluator),
+        design_evaluator,
+        "test-design evaluator prompt 两表同源"
+    );
+    assert_eq!(
+        prompt_of("test-only", "test-gen", Role::Executor),
+        generator,
+        "test-gen executor prompt 两表同源"
+    );
+    assert_eq!(
+        prompt_of("test-only", "test-gen", Role::Evaluator),
+        gen_evaluator,
+        "test-gen evaluator prompt 两表同源"
+    );
+}
+
+/// 边界（回归）：`workflow_type` 首尾空白 / 大小写（`" test-only "` / `"REQUIREMENT"`）仍
+/// 命中；空串 / 未知 / 超长特殊字符类型 → `None`。
+#[test]
+fn phase_table边界与未知类型经公开入口() {
+    for workflow_type in [" test-only ", "REQUIREMENT", "Test-Only", " requirement "] {
+        assert!(
+            phase_table(workflow_type).is_some(),
+            "首尾空白 / 大小写 {workflow_type:?} 仍命中"
+        );
+    }
+    let long_unknown = "x".repeat(1200);
+    assert!(phase_table("").is_none(), "空串 ⇒ None");
+    assert!(phase_table("bug-fix").is_none(), "未知类型 ⇒ None");
+    assert!(
+        phase_table(&long_unknown).is_none(),
+        "超长类型值（>1000 字符）⇒ None"
+    );
+    assert!(
+        phase_table("requirement\u{0}🚀").is_none(),
+        "特殊字符类型值 ⇒ None"
+    );
+}
+
+/// 回归：两表相位计数与序不变（requirement 10 相位 / test-only 7 相位）；
+/// executor / evaluator 装配位与 `{{change}}` 槽位不变。
+#[test]
+fn phase_table相位计数与装配位回归() {
+    let requirement = phase_table("requirement").expect("requirement 表应在盘");
+    assert_eq!(requirement.len(), 10, "requirement 10 相位");
+    let requirement_ids: Vec<&str> = requirement.iter().map(|def| def.id).collect();
+    assert_eq!(
+        requirement_ids,
+        vec![
+            "initialize",
+            "proposal",
+            "dev-design",
+            "test-design",
+            "implement",
+            "test-gen",
+            "test-execution",
+            "code-review",
+            "acceptance",
+            "archive",
+        ],
+        "requirement 相位序不变"
+    );
+
+    let test_only = phase_table("test-only").expect("test-only 表应在盘");
+    assert_eq!(test_only.len(), 7, "test-only 7 相位");
+    let test_only_ids: Vec<&str> = test_only.iter().map(|def| def.id).collect();
+    assert_eq!(
+        test_only_ids,
+        vec![
+            "initialize",
+            "proposal",
+            "code-analyze",
+            "test-design",
+            "test-gen",
+            "test-execution",
+            "archive",
+        ],
+        "test-only 相位序不变"
+    );
+
+    // executor / evaluator 装配位不变：test-design / test-gen 双角色齐备
+    for id in ["test-design", "test-gen"] {
+        let definition = requirement
+            .iter()
+            .find(|def| def.id == id)
+            .unwrap_or_else(|| panic!("requirement 表应含相位 {id}"));
+        assert!(
+            definition.executor.is_some(),
+            "{id} 的 executor 装配位仍在场"
+        );
+        assert!(
+            definition.evaluator.is_some(),
+            "{id} 的 evaluator 装配位仍在场"
+        );
+    }
+
+    // `{{change}}` 槽位逐份在场（测试相位四份 prompt）
+    for (workflow_type, id, role) in [
+        ("requirement", "test-design", Role::Executor),
+        ("requirement", "test-design", Role::Evaluator),
+        ("requirement", "test-gen", Role::Executor),
+        ("requirement", "test-gen", Role::Evaluator),
+    ] {
+        let prompt = prompt_of(workflow_type, id, role);
+        assert!(
+            prompt.contains("{{change}}"),
+            "{workflow_type}/{id} 的 prompt 保留 {{{{change}}}} 槽位"
+        );
+    }
+}
+
+/// 回归：经 `phase_table` 取 8 份 evaluator prompt 解析项数与 ID 序列——test-design
+/// 14 项 T1…T14、test-gen 9 项 G1…G9，8 份合计 73 项。
+#[test]
+fn checklist_entries经公开入口解析八份评估者清单() {
+    let mut prompts: Vec<&'static str> = Vec::new();
+    for workflow_type in ["requirement", "test-only"] {
+        let table = phase_table(workflow_type).expect("相位表应在盘");
+        for definition in table {
+            if let Some(spec) = &definition.evaluator {
+                if !prompts.contains(&spec.prompt) {
+                    prompts.push(spec.prompt);
+                }
+            }
+        }
+    }
+    assert_eq!(prompts.len(), 8, "两表去重后恰 8 份 evaluator prompt");
+
+    let design = checklist_entries(prompt_of("requirement", "test-design", Role::Evaluator));
+    assert_eq!(design.len(), 14, "test-design evaluator 静态清单 14 项");
+    assert_eq!(
+        design
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13",
+            "T14",
+        ],
+        "test-design ID 序列逐值且有序（T1…T14）"
+    );
+
+    let gen = checklist_entries(prompt_of("requirement", "test-gen", Role::Evaluator));
+    assert_eq!(gen.len(), 9, "test-gen evaluator 静态清单 9 项");
+    assert_eq!(
+        gen.iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"],
+        "test-gen ID 序列逐值且有序（G1…G9）"
+    );
+
+    let total: usize = prompts
+        .iter()
+        .map(|prompt| checklist_entries(prompt).len())
+        .sum();
+    assert_eq!(total, 73, "8 份 evaluator 合计 73 项");
+}
+
+/// 回归（AC-8 入口面）：`| T10 | 契约面覆盖 |` 与 T10 四条既有 needle 经公开入口逐字
+/// 在场；`T1–T14` 口径在场、`T1–T11` 零残留。
+#[test]
+fn 既有守卫零必改经公开入口() {
+    let evaluator = prompt_of("requirement", "test-design", Role::Evaluator);
+    assert!(
+        evaluator.contains("| T10 | 契约面覆盖 |"),
+        "T10 契约面覆盖表行整串在场"
+    );
+    for needle in [
+        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
+        "在 `#### 待测功能` 里有条目",
+        "在 `#### 用例` 里有用例",
+        "判据取引擎的接口面读数",
+    ] {
+        assert!(
+            evaluator.contains(needle),
+            "T10 既有 needle 逐字在场（缺「{needle}」）"
+        );
+    }
+    assert!(evaluator.contains("T1–T14"), "`T1–T14` 口径在场");
+    assert!(!evaluator.contains("T1–T11"), "`T1–T11` 零残留");
 }

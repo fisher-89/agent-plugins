@@ -9,6 +9,8 @@ pub mod verdict;
 #[cfg(test)]
 mod decision_test;
 #[cfg(test)]
+mod mod_test;
+#[cfg(test)]
 mod prompt_test;
 #[cfg(test)]
 mod verdict_test;

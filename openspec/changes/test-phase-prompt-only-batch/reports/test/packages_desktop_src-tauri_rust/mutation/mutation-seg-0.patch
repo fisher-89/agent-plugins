@@ -1,0 +1,1961 @@
+diff --git a/crates/core/orchestration/src/protocol/mod.rs b/crates/core/orchestration/src/protocol/mod.rs
+index 11a9fa63ed2e..815bc756b3de 100644
+--- a/crates/core/orchestration/src/protocol/mod.rs
++++ b/crates/core/orchestration/src/protocol/mod.rs
+@@ -9,6 +9,8 @@ pub mod verdict;
+ #[cfg(test)]
+ mod decision_test;
+ #[cfg(test)]
++mod mod_test;
++#[cfg(test)]
+ mod prompt_test;
+ #[cfg(test)]
+ mod verdict_test;
+diff --git a/crates/core/orchestration/src/protocol/mod_test.rs b/crates/core/orchestration/src/protocol/mod_test.rs
+new file mode 100644
+index 000000000000..18c41e4ea0fa
+--- /dev/null
++++ b/crates/core/orchestration/src/protocol/mod_test.rs
+@@ -0,0 +1,267 @@
++//! `mod.rs` 的入口同级 sidecar：协议模块（`decision` / `prompt` / `verdict` 公开子模块）
++//! 的 7 op 与 4 具名类型回归锚（本变更零改动）。
++//!
++//! 零 mock：被测 op 均为纯函数（零 IO / 零子进程 / 零运行时状态），输入由结构体字面量
++//! 与 `serde_json::json!` 构造。
++
++use serde_json::json;
++
++use crate::protocol::decision::{
++    ensure_backtrack_allowed, validate_decision, CandidateReport, DecisionAction, DecisionInput,
++};
++use crate::protocol::prompt::{
++    decision_prompt, evaluator_prompt, merge_conflict_prompt, spec_sync_prompt,
++};
++use crate::protocol::verdict::{validate_checklist, EvaluatorChecklist};
++use workflow::model::{ChecklistItem, Verdict};
++use workflow::write::BacktrackOption;
++
++/// 决策输入夹具（逐用例按需覆写字段）。
++fn base_input(phase: &str) -> DecisionInput {
++    DecisionInput {
++        phase: phase.to_owned(),
++        attempt: 1,
++        change: "demo".to_owned(),
++        fail_checklist: vec![ChecklistItem {
++            item: "用例设计".to_owned(),
++            pass: false,
++            evidence: "src/lib.rs:1".to_owned(),
++        }],
++        fail_report: "失败报告".to_owned(),
++        allowed: vec![BacktrackOption {
++            phase: "test-design".to_owned(),
++            description: "测试设计".to_owned(),
++            artifacts: Vec::new(),
++        }],
++        candidates: vec![CandidateReport {
++            phase: "test-design".to_owned(),
++            verdict: Some(Verdict::Pass),
++            report: Some("齐备".to_owned()),
++        }],
++        backtrack_window: Vec::new(),
++    }
++}
++
++#[test]
++fn 越权回溯预校验非backtrack恒通过与白名单两类拒绝() {
++    let allowed = vec![BacktrackOption {
++        phase: "test-design".to_owned(),
++        description: String::new(),
++        artifacts: Vec::new(),
++    }];
++
++    let stop = DecisionAction::Stop {
++        reason: "停".to_owned(),
++    };
++    assert!(
++        ensure_backtrack_allowed(&stop, "test-execution", &allowed).is_ok(),
++        "非 backtrack 动作恒通过"
++    );
++
++    let allowed_target = DecisionAction::Backtrack {
++        to: "test-design".to_owned(),
++        reason: "返工".to_owned(),
++    };
++    assert!(
++        ensure_backtrack_allowed(&allowed_target, "test-execution", &allowed).is_ok(),
++        "backtrack 目标在白名单内通过"
++    );
++
++    let self_target = DecisionAction::Backtrack {
++        to: "test-execution".to_owned(),
++        reason: "重做".to_owned(),
++    };
++    let error = ensure_backtrack_allowed(&self_target, "test-execution", &allowed)
++        .expect_err("自环（目标 = 失败相位且不在白名单）拒绝");
++    assert!(error.contains("不支持重做"), "自环拒绝文案：{error}");
++
++    let foreign = DecisionAction::Backtrack {
++        to: "implement".to_owned(),
++        reason: "越权".to_owned(),
++    };
++    let error = ensure_backtrack_allowed(&foreign, "test-execution", &allowed)
++        .expect_err("白名单外目标拒绝");
++    assert!(
++        error.contains("越权 backtrack"),
++        "通用越权拒绝文案：{error}"
++    );
++}
++
++#[test]
++fn 决策提示词组装段面与两动作封闭集() {
++    let prompt = decision_prompt(&base_input("test-execution"));
++    for section in [
++        "## 失败相位报告",
++        "## 失败清单",
++        "## 覆盖率不足的归因框架",
++        "## 可回溯白名单",
++        "## 候选相位最近一次评估报告",
++        "## 报告文件",
++        "## 决策协议",
++    ] {
++        assert!(prompt.contains(section), "段 {section} 在场");
++    }
++    for needle in ["`backtrack`", "`stop`", "finish_step", "ask_user_question"] {
++        assert!(prompt.contains(needle), "协议段含 {needle}");
++    }
++}
++
++#[test]
++fn 评估者提示词仅追加输出协议附录() {
++    let prompt = evaluator_prompt("基础主体");
++    assert!(prompt.starts_with("基础主体"), "静态主体逐字节保真");
++    assert_eq!(
++        prompt,
++        format!("基础主体{}", evaluator_prompt("")),
++        "仅追加协议附录"
++    );
++    for needle in ["## 输出协议", "finish_step", "workflow.json", "2000"] {
++        assert!(prompt.contains(needle), "附录含 {needle}");
++    }
++}
++
++#[test]
++fn 解冲突提示词含change名与冲突清单() {
++    let prompt = merge_conflict_prompt("demo", &["src/a.rs".to_owned(), "src/b.rs".to_owned()]);
++    for needle in [
++        "demo",
++        "src/a.rs",
++        "src/b.rs",
++        "只编辑上面清单内的文件",
++        "<<<<<<< / ======= / >>>>>>>",
++    ] {
++        assert!(prompt.contains(needle), "解冲突提示词含 {needle}");
++    }
++}
++
++#[test]
++fn 同步提示词含change名与增量合并语义() {
++    let prompt = spec_sync_prompt("demo");
++    for needle in [
++        "demo",
++        "ADDED Requirements",
++        "MODIFIED Requirements",
++        "REMOVED Requirements",
++        "RENAMED Requirements",
++        "只编辑 `openspec/specs/**`",
++    ] {
++        assert!(prompt.contains(needle), "同步提示词含 {needle}");
++    }
++}
++
++#[test]
++fn 决策参数校验动作封闭集与必填与长度门() {
++    let error = validate_decision(&json!({"action": "retry"})).expect_err("非法 action 拒绝");
++    assert!(error.contains("action"), "文案含字段 action：{error}");
++
++    let error = validate_decision(&json!({"action": "backtrack", "reason": "r"}))
++        .expect_err("backtrack 缺 to 拒绝");
++    assert!(error.contains("to"), "文案含字段 to：{error}");
++
++    let long = "x".repeat(501);
++    let error =
++        validate_decision(&json!({"action": "stop", "reason": long})).expect_err("reason 超长拒绝");
++    assert!(error.contains("超长"), "文案含超长：{error}");
++
++    let ok = validate_decision(&json!({
++        "action": "backtrack",
++        "to": "test-design",
++        "reason": "返工"
++    }))
++    .expect("合法 backtrack 通过");
++    assert_eq!(
++        ok,
++        DecisionAction::Backtrack {
++            to: "test-design".to_owned(),
++            reason: "返工".to_owned(),
++        },
++        "backtrack 动作解析形状逐字"
++    );
++}
++
++#[test]
++fn 评估清单校验形状与推导verdict() {
++    let prompt =
++        "## Check List\n\n| ID | 检查项 | 判断依据 |\n|---|---|---|\n| T1 | 要求一 | 依据 |\n";
++    let args = json!({
++        "report": "结论",
++        "verdict": "fail",
++        "items": [{"id": "T1", "title": "要求一", "pass": true, "evidence": "a.rs:1"}]
++    });
++    let value = validate_checklist(&args, prompt).expect("合法清单通过");
++    assert_eq!(
++        value.verdict,
++        Verdict::Pass,
++        "verdict 由 checklist 推导（模型传入 verdict 忽略）"
++    );
++    assert_eq!(value.checklist.len(), 1, "清单映射一项");
++    assert_eq!(value.checklist[0].item, "要求一", "item 取静态清单权威正文");
++
++    let error = validate_checklist(&json!({"report": "结论"}), prompt).expect_err("缺 items 拒绝");
++    assert!(error.contains("items"), "文案含字段 items：{error}");
++}
++
++#[test]
++fn CandidateReport类型形状回归() {
++    let candidate = CandidateReport {
++        phase: "dev-design".to_owned(),
++        verdict: Some(Verdict::Fail),
++        report: None,
++    };
++    assert_eq!(candidate.phase, "dev-design", "phase 字段在");
++    assert_eq!(candidate.verdict, Some(Verdict::Fail), "verdict 字段在");
++    assert_eq!(candidate.report, None, "report 字段在");
++}
++
++#[test]
++fn DecisionAction枚举两值线格式回归() {
++    let stop = serde_json::to_value(DecisionAction::Stop {
++        reason: "停".to_owned(),
++    })
++    .expect("stop 序列化");
++    assert_eq!(
++        stop,
++        json!({"action": "stop", "reason": "停"}),
++        "Stop 线形式为 action=stop"
++    );
++
++    let backtrack = serde_json::to_value(DecisionAction::Backtrack {
++        to: "test-design".to_owned(),
++        reason: "返工".to_owned(),
++    })
++    .expect("backtrack 序列化");
++    assert_eq!(
++        backtrack,
++        json!({"action": "backtrack", "to": "test-design", "reason": "返工"}),
++        "Backtrack 线形式为 action=backtrack"
++    );
++}
++
++#[test]
++fn DecisionInput八字段有界输入回归() {
++    let input = base_input("test-execution");
++    assert_eq!(input.phase, "test-execution", "phase 字段");
++    assert_eq!(input.attempt, 1, "attempt 字段");
++    assert_eq!(input.change, "demo", "change 字段");
++    assert_eq!(input.fail_checklist.len(), 1, "fail_checklist 字段");
++    assert_eq!(input.fail_report, "失败报告", "fail_report 字段");
++    assert_eq!(input.allowed.len(), 1, "allowed 字段");
++    assert_eq!(input.candidates.len(), 1, "candidates 字段");
++    assert!(input.backtrack_window.is_empty(), "backtrack_window 字段");
++}
++
++#[test]
++fn EvaluatorChecklist三字段闭合结构回归() {
++    let structure = EvaluatorChecklist {
++        verdict: Verdict::Fail,
++        report: "结论".to_owned(),
++        checklist: vec![ChecklistItem {
++            item: "要求一".to_owned(),
++            pass: false,
++            evidence: "a.rs:1".to_owned(),
++        }],
++    };
++    assert_eq!(structure.verdict, Verdict::Fail, "verdict 字段");
++    assert_eq!(structure.report, "结论", "report 字段");
++    assert_eq!(structure.checklist.len(), 1, "checklist 字段");
++}
+diff --git a/crates/core/orchestration/src/protocol/prompt.rs b/crates/core/orchestration/src/protocol/prompt.rs
+index b2f42d6db8d9..c915b98987ed 100644
+--- a/crates/core/orchestration/src/protocol/prompt.rs
++++ b/crates/core/orchestration/src/protocol/prompt.rs
+@@ -90,7 +90,10 @@ fn phase_attribution_section(phase: &str) -> &'static str {
+ 错误的设计实现了一遍）\n\
+    ⚠ 此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块。动手前先对比 \
+ `proposal.md` 的「变更范围」：改动落在范围内 ⇒ 回溯契约写权相位；需要范围外重构 ⇒ \
+-`stop`，`reason` 写清根因 / 影响面 / 建议——或先经 `ask_user_question` 征询用户。\
++`stop`，`reason` 写清根因 / 影响面 / 建议——或先经 `ask_user_question` 征询用户。\n\
++**先排除测试代码自身缺陷**（F1 编译 → F2 夹具 / 前置 → F3 时序）→ 再疑**产码违约**（F5）→ \
++再疑**测试期望笔误**（F4）→ 最后是规范存疑（F6）。\n\
++F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`；**MUST NOT 改断言迁就实现**。\n\
+ MUST NOT 擅自动范围外的代码。"
+         }
+         "code-analyze" => {
+diff --git a/crates/core/orchestration/src/protocol/prompt_test.rs b/crates/core/orchestration/src/protocol/prompt_test.rs
+index bde30d37c097..a114647a51d9 100644
+--- a/crates/core/orchestration/src/protocol/prompt_test.rs
++++ b/crates/core/orchestration/src/protocol/prompt_test.rs
+@@ -2149,3 +2149,269 @@ fn decision_prompt清单遗漏归因段仅code_review注入() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更：`test-execution` 归因段的 F1–F6 归因序（A4）
++// ---------------------------------------------------------------------------
++
++/// F1–F6 归因序首行（渲染后的完整行）。
++const F_ORDER_LINE: &str = "**先排除测试代码自身缺陷**（F1 编译 → F2 夹具 / 前置 → F3 时序）→ 再疑**产码违约**（F5）→ 再疑**测试期望笔误**（F4）→ 最后是规范存疑（F6）。";
++
++/// F5 动作约束与「不许改断言迁就实现」红线行。
++const F5_RULE_LINE: &str =
++    "F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`；**MUST NOT 改断言迁就实现**。";
++
++/// 正向：`phase = "test-execution"` ⇒ prompt 含 F1–F6 四句归因序（先测试代码自身缺陷 →
++/// 产码违约 → 测试期望笔误 → 规范存疑）与 F5 只允许两条动作 / 不许改断言迁就实现；
++/// 既有 9 条 needle 与 `MUST NOT 擅自动范围外的代码` 逐字在场。
++#[test]
++fn 决策提示词测试执行F1至F6正向文本() {
++    let prompt = decision_prompt(&DecisionInput {
++        phase: "test-execution".to_owned(),
++        ..base_input()
++    });
++
++    for needle in [
++        "**先排除测试代码自身缺陷**（F1 编译 → F2 夹具 / 前置 → F3 时序）",
++        "再疑**产码违约**（F5）",
++        "再疑**测试期望笔误**（F4）",
++        "最后是规范存疑（F6）",
++        "F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`",
++        "**MUST NOT 改断言迁就实现**",
++        F_ORDER_LINE,
++        F5_RULE_LINE,
++    ] {
++        assert!(
++            prompt.contains(needle),
++            "F1–F6 归因段缺「{needle}」：{prompt}"
++        );
++    }
++
++    // 既有 9 条 needle 与止损尾句逐字在场（回归）
++    for needle in [
++        "① **用例设计遗漏**",
++        "回溯 `test-design`",
++        "② **文档落后于代码**",
++        "③ **模块间依赖 / 接口设计不合理**",
++        "回溯 **契约写权相位**",
++        "test-only 的 `code-analyze`",
++        "`proposal` 亦可承接",
++        "`stop`，`reason` 写清根因 / 影响面 / 建议",
++        "`ask_user_question`",
++        "MUST NOT 擅自动范围外的代码",
++    ] {
++        assert!(
++            prompt.contains(needle),
++            "既有守卫 needle 逐字在场（缺「{needle}」）"
++        );
++    }
++
++    // ① / ② / ③ 三根因行逐字不变
++    for needle in [
++        "① **用例设计遗漏** —— 契约 / 文档已描述的场景、场景异常、边界没有对应用例",
++        "② **文档落后于代码** —— 契约没跟上实现",
++        "③ **模块间依赖 / 接口设计不合理** —— 模块里出现了与它职责不符的判定",
++    ] {
++        assert!(
++            prompt.contains(needle),
++            "三根因行逐字不变（缺「{needle}」）"
++        );
++    }
++}
++
++/// 边界：字面序 F1 → F2 → F3 → F5 → F4 → F6（六 token 的 `find` 索引严格递增、F5 索引
++/// < F4 索引、首括号不含 F4 且 F4 只在「再疑**测试期望笔误**（F4）」出现）；新段落在
++/// ③ 止损句之后、`MUST NOT 擅自动范围外的代码。` 之前。
++#[test]
++fn 决策提示词测试执行F1至F6字面序与插入位置() {
++    let prompt = decision_prompt(&DecisionInput {
++        phase: "test-execution".to_owned(),
++        ..base_input()
++    });
++
++    let mut previous = 0usize;
++    for (index, token) in ["F1", "F2", "F3", "F5", "F4", "F6"].iter().enumerate() {
++        let at = prompt
++            .find(token)
++            .unwrap_or_else(|| panic!("F 归因 token {token} 应在场：{prompt}"));
++        if index > 0 {
++            assert!(
++                at > previous,
++                "字面序应严格递增：{token} 出现在前序 token 之前"
++            );
++        }
++        previous = at;
++    }
++
++    let f5_at = prompt.find("（F5）").expect("（F5）在案");
++    let f4_at = prompt.find("（F4）").expect("（F4）在案");
++    assert!(f5_at < f4_at, "F5 索引应小于 F4 索引");
++    assert_eq!(prompt.matches("F4").count(), 1, "F4 只出现一次");
++    let first_bracket = "（F1 编译 → F2 夹具 / 前置 → F3 时序）";
++    let first_bracket_at = prompt.find(first_bracket).expect("F1–F3 首括号在案");
++    assert!(
++        !prompt[first_bracket_at..first_bracket_at + first_bracket.len()].contains("F4"),
++        "首括号不含 F4"
++    );
++
++    // 插入位置：③ 止损句之后、`MUST NOT 擅自动范围外的代码。` 之前
++    let stop_loss_at = prompt
++        .find("或先经 `ask_user_question` 征询用户。")
++        .expect("③ 止损句在案");
++    let section_at = prompt
++        .find("**先排除测试代码自身缺陷**")
++        .expect("F1–F6 段首在案");
++    let tail_at = prompt
++        .find("MUST NOT 擅自动范围外的代码。")
++        .expect("止损尾句在案");
++    assert!(
++        stop_loss_at < section_at && section_at < tail_at,
++        "F1–F6 段落在 ③ 止损句之后、`MUST NOT 擅自动范围外的代码。` 之前（{stop_loss_at} / {section_at} / {tail_at}）"
++    );
++}
++
++/// 边界：`block_count(prompt, "## 覆盖率不足的归因框架") == 1`（不新增段题）；`## ` 段题
++/// 集合不新增标题；空 `fail_report` / 空 checklist / 空 allowed / 空 candidates 输入下
++/// F1–F6 段落仍在场（段内容与输入内容无关）。
++#[test]
++fn 决策提示词测试执行段题不新增且空输入仍在场() {
++    let prompt = decision_prompt(&DecisionInput {
++        phase: "test-execution".to_owned(),
++        fail_report: "失败报告".to_owned(),
++        ..base_input()
++    });
++    assert_eq!(
++        block_count(&prompt, "## 覆盖率不足的归因框架"),
++        1,
++        "归因段题恰一处"
++    );
++    let headings: Vec<&str> = prompt
++        .lines()
++        .filter(|line| line.starts_with("## "))
++        .collect();
++    assert_eq!(
++        headings,
++        vec![
++            "## 失败相位报告",
++            "## 失败清单",
++            "## 覆盖率不足的归因框架",
++            "## 写权分工（缺陷类型 → 回哪个相位）",
++            "## 可回溯白名单（仅可从中选择 backtrack 目标；每项括注该相位可操作的声明产物）",
++            "## 候选相位最近一次评估报告",
++            "## 报告文件",
++            "## 决策协议（调用 finish_step 提交两选一动作，形状由工具 schema 给出）",
++        ],
++        "`## ` 段题集合不新增标题"
++    );
++
++    let bare = decision_prompt(&DecisionInput {
++        phase: "test-execution".to_owned(),
++        fail_report: String::new(),
++        fail_checklist: Vec::new(),
++        allowed: Vec::new(),
++        candidates: Vec::new(),
++        ..base_input()
++    });
++    for needle in [F_ORDER_LINE, F5_RULE_LINE] {
++        assert!(
++            bare.contains(needle),
++            "空输入下 F1–F6 仍在场（缺「{needle}」）"
++        );
++    }
++}
++
++/// 异常：新增段切片内 leak 三串零命中（新增文本自身不引入泄漏）；其它相位零归因段
++/// 标题、零 leak 三串、零新文案泄漏。
++#[test]
++fn 决策提示词测试执行新增段leak三串零命中() {
++    let prompt = decision_prompt(&DecisionInput {
++        phase: "test-execution".to_owned(),
++        ..base_input()
++    });
++    let start = prompt
++        .find("**先排除测试代码自身缺陷**")
++        .expect("F1–F6 段首在案");
++    let end = prompt
++        .find("MUST NOT 擅自动范围外的代码。")
++        .expect("止损尾句在案");
++    let slice = &prompt[start..end];
++    for leak in ["用例设计遗漏", "文档落后于代码", "擅自动范围外的代码"] {
++        assert!(
++            !slice.contains(leak),
++            "新增段切片内 leak 三串零命中（{leak}）：{slice}"
++        );
++    }
++
++    for phase in [
++        "implement",
++        "dev-design",
++        "code-review",
++        "test-gen",
++        "",
++        "test-execution ",
++    ] {
++        let other = decision_prompt(&DecisionInput {
++            phase: phase.to_owned(),
++            ..base_input()
++        });
++        assert_eq!(
++            block_count(&other, "覆盖率不足的归因框架"),
++            0,
++            "phase {phase:?} 零归因段标题"
++        );
++        for leak in [
++            "用例设计遗漏",
++            "文档落后于代码",
++            "擅自动范围外的代码",
++            "先排除测试代码自身缺陷",
++            "MUST NOT 改断言迁就实现",
++        ] {
++            assert!(!other.contains(leak), "phase {phase:?} 零泄漏（{leak}）");
++        }
++    }
++}
++
++/// 边界（源码自证）：`include_str!("prompt.rs")` 内 `## 覆盖率不足的归因框架` 字面量恰
++/// 一处、`fn phase_attribution_section(` 在场、`tera` 零命中；F1–F6 两行落在
++/// `"test-execution" =>` 臂的同一 `&'static str` 字面量内（`\n\` 续行；不新增 `format!` /
++/// 第二份文案 / 新段题）。
++#[test]
++fn prompt源F1至F6段文本单点自证() {
++    let source = include_str!("prompt.rs");
++    assert_eq!(
++        source.matches("## 覆盖率不足的归因框架").count(),
++        1,
++        "归因段文案单点（恰一处字面量）"
++    );
++    assert!(
++        source.contains("fn phase_attribution_section("),
++        "归因段经单点函数产出"
++    );
++    assert!(!source.to_lowercase().contains("tera"), "零 Tera 外部模板");
++
++    let arm_start = source
++        .find("\"test-execution\" =>")
++        .expect("test-execution 臂在场");
++    let arm_end = source[arm_start..]
++        .find("\"code-analyze\" =>")
++        .map(|offset| arm_start + offset)
++        .expect("code-analyze 臂紧随其后");
++    let arm = &source[arm_start..arm_end];
++
++    let expected_source = r#"（F1 编译 → F2 夹具 / 前置 → F3 时序）→ 再疑**产码违约**（F5）→ \
++再疑**测试期望笔误**（F4）→ 最后是规范存疑（F6）。\n\
++F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`；**MUST NOT 改断言迁就实现**。\n\
++MUST NOT 擅自动范围外的代码。""#;
++    assert!(
++        arm.contains(expected_source),
++        "F1–F6 两行落在同一 `&'static str` 字面量内（续行）：{arm}"
++    );
++    assert!(
++        arm.matches("## ").count() == 1,
++        "test-execution 臂内不新增段题：{arm}"
++    );
++    assert!(
++        !arm.contains("format!("),
++        "test-execution 臂内不新增 format! / 第二份文案"
++    );
++}
+diff --git a/crates/core/workflow/src/lib_test.rs b/crates/core/workflow/src/lib_test.rs
+index 086a5e3e9daf..815474f6493f 100644
+--- a/crates/core/workflow/src/lib_test.rs
++++ b/crates/core/workflow/src/lib_test.rs
+@@ -9,6 +9,7 @@
+ use std::collections::BTreeSet;
+ use std::path::Path;
+ 
++use crate::model::checklist_entries;
+ use crate::write::{phase_table, PhaseAgentSpec, PhaseDefinition};
+ 
+ /// 本批八名 archi 工具（序即矩阵列序）。
+@@ -347,3 +348,276 @@ fn workflow入口装配确定性与none面() {
+         );
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更：测试相位提示词经公开入口的新文本（A1 五列与 `预期` 列 / A2 T3·T10 协议
++// 类型形态 / A3 诚实红灯与白盒补用例 / A5-d 三份边界表对齐）
++// ---------------------------------------------------------------------------
++
++/// 正向（A1 / A2 / A3 / A5-d）：经公开入口 `phase_table("requirement")` /
++/// `phase_table("test-only")` 取 `test-design` / `test-gen` 相位的 `PhaseAgentSpec.prompt`——
++/// executor / evaluator 各承载新文本：五列列串、`预期` 真值句、T3 / T10 形态清单、
++/// 诚实红灯句、边界表 bool / int-number 行。
++#[test]
++fn 测试相位提示词经公开入口承载新文本() {
++    let five_columns = "测试对象 | 路径类型 | 测试条件 | 预期 | 迭代类型";
++
++    let planner = prompt_of("requirement", "test-design", Role::Executor);
++    assert!(
++        planner.contains(five_columns),
++        "test-design executor 含五列列串"
++    );
++    assert!(
++        planner.contains("`预期` 取自 spec / 契约 / 协议文件，MUST NOT 由实现代码反推"),
++        "test-design executor 含 `预期` 真值句"
++    );
++    assert!(
++        planner.contains("| bool | True, False, None（缺省未传） | 3 |"),
++        "test-design executor 含边界表 bool 行"
++    );
++    assert!(
++        planner.contains(
++            "| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |"
++        ),
++        "test-design executor 含边界表 int / number 行"
++    );
++
++    let design_evaluator = prompt_of("requirement", "test-design", Role::Evaluator);
++    assert!(
++        design_evaluator.contains(five_columns),
++        "test-design evaluator 含五列列串"
++    );
++    for needle in [
++        "Option<bool>",
++        "x?: boolean",
++        "x: boolean",
++        "Option<T>",
++        "Vec<T>",
++        "T[]",
++        "Result<T, E>",
++    ] {
++        assert!(
++            design_evaluator.contains(needle),
++            "test-design evaluator 含 T3 / T10 形态 token「{needle}」"
++        );
++    }
++
++    let generator = prompt_of("requirement", "test-gen", Role::Executor);
++    assert!(
++        generator.contains(five_columns),
++        "test-gen executor 含五列列串"
++    );
++    assert!(
++        generator.contains("断言以 `预期` 列为准"),
++        "test-gen executor 含「断言以 `预期` 列为准」"
++    );
++    assert!(
++        generator.contains("不得为了让测试通过而修改断言迁就实现——预期与实现不符时，按 `用例` 表的 `预期` 列写断言并保持红灯，在报告中点名冲突"),
++        "test-gen executor 含诚实红灯句"
++    );
++    assert!(
++        generator.contains("| bool | True, False, None（缺省未传） | 3 |"),
++        "test-gen executor 含边界表 bool 行"
++    );
++    assert!(
++        generator.contains(
++            "| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |"
++        ),
++        "test-gen executor 含边界表 int / number 行"
++    );
++
++    let gen_evaluator = prompt_of("requirement", "test-gen", Role::Evaluator);
++    assert!(
++        gen_evaluator.contains("断言覆盖 `预期` 列"),
++        "test-gen evaluator 含 G3「断言覆盖 `预期` 列」"
++    );
++
++    // 两表复用同名 static：test-only 入口取到的文本逐字节相同
++    assert_eq!(
++        prompt_of("test-only", "test-design", Role::Executor),
++        planner,
++        "test-design executor prompt 两表同源"
++    );
++    assert_eq!(
++        prompt_of("test-only", "test-design", Role::Evaluator),
++        design_evaluator,
++        "test-design evaluator prompt 两表同源"
++    );
++    assert_eq!(
++        prompt_of("test-only", "test-gen", Role::Executor),
++        generator,
++        "test-gen executor prompt 两表同源"
++    );
++    assert_eq!(
++        prompt_of("test-only", "test-gen", Role::Evaluator),
++        gen_evaluator,
++        "test-gen evaluator prompt 两表同源"
++    );
++}
++
++/// 边界（回归）：`workflow_type` 首尾空白 / 大小写（`" test-only "` / `"REQUIREMENT"`）仍
++/// 命中；空串 / 未知 / 超长特殊字符类型 → `None`。
++#[test]
++fn phase_table边界与未知类型经公开入口() {
++    for workflow_type in [" test-only ", "REQUIREMENT", "Test-Only", " requirement "] {
++        assert!(
++            phase_table(workflow_type).is_some(),
++            "首尾空白 / 大小写 {workflow_type:?} 仍命中"
++        );
++    }
++    let long_unknown = "x".repeat(1200);
++    assert!(phase_table("").is_none(), "空串 ⇒ None");
++    assert!(phase_table("bug-fix").is_none(), "未知类型 ⇒ None");
++    assert!(
++        phase_table(&long_unknown).is_none(),
++        "超长类型值（>1000 字符）⇒ None"
++    );
++    assert!(
++        phase_table("requirement\u{0}🚀").is_none(),
++        "特殊字符类型值 ⇒ None"
++    );
++}
++
++/// 回归：两表相位计数与序不变（requirement 10 相位 / test-only 7 相位）；
++/// executor / evaluator 装配位与 `{{change}}` 槽位不变。
++#[test]
++fn phase_table相位计数与装配位回归() {
++    let requirement = phase_table("requirement").expect("requirement 表应在盘");
++    assert_eq!(requirement.len(), 10, "requirement 10 相位");
++    let requirement_ids: Vec<&str> = requirement.iter().map(|def| def.id).collect();
++    assert_eq!(
++        requirement_ids,
++        vec![
++            "initialize",
++            "proposal",
++            "dev-design",
++            "test-design",
++            "implement",
++            "test-gen",
++            "test-execution",
++            "code-review",
++            "acceptance",
++            "archive",
++        ],
++        "requirement 相位序不变"
++    );
++
++    let test_only = phase_table("test-only").expect("test-only 表应在盘");
++    assert_eq!(test_only.len(), 7, "test-only 7 相位");
++    let test_only_ids: Vec<&str> = test_only.iter().map(|def| def.id).collect();
++    assert_eq!(
++        test_only_ids,
++        vec![
++            "initialize",
++            "proposal",
++            "code-analyze",
++            "test-design",
++            "test-gen",
++            "test-execution",
++            "archive",
++        ],
++        "test-only 相位序不变"
++    );
++
++    // executor / evaluator 装配位不变：test-design / test-gen 双角色齐备
++    for id in ["test-design", "test-gen"] {
++        let definition = requirement
++            .iter()
++            .find(|def| def.id == id)
++            .unwrap_or_else(|| panic!("requirement 表应含相位 {id}"));
++        assert!(
++            definition.executor.is_some(),
++            "{id} 的 executor 装配位仍在场"
++        );
++        assert!(
++            definition.evaluator.is_some(),
++            "{id} 的 evaluator 装配位仍在场"
++        );
++    }
++
++    // `{{change}}` 槽位逐份在场（测试相位四份 prompt）
++    for (workflow_type, id, role) in [
++        ("requirement", "test-design", Role::Executor),
++        ("requirement", "test-design", Role::Evaluator),
++        ("requirement", "test-gen", Role::Executor),
++        ("requirement", "test-gen", Role::Evaluator),
++    ] {
++        let prompt = prompt_of(workflow_type, id, role);
++        assert!(
++            prompt.contains("{{change}}"),
++            "{workflow_type}/{id} 的 prompt 保留 {{{{change}}}} 槽位"
++        );
++    }
++}
++
++/// 回归：经 `phase_table` 取 8 份 evaluator prompt 解析项数与 ID 序列——test-design
++/// 14 项 T1…T14、test-gen 9 项 G1…G9，8 份合计 73 项。
++#[test]
++fn checklist_entries经公开入口解析八份评估者清单() {
++    let mut prompts: Vec<&'static str> = Vec::new();
++    for workflow_type in ["requirement", "test-only"] {
++        let table = phase_table(workflow_type).expect("相位表应在盘");
++        for definition in table {
++            if let Some(spec) = &definition.evaluator {
++                if !prompts.contains(&spec.prompt) {
++                    prompts.push(spec.prompt);
++                }
++            }
++        }
++    }
++    assert_eq!(prompts.len(), 8, "两表去重后恰 8 份 evaluator prompt");
++
++    let design = checklist_entries(prompt_of("requirement", "test-design", Role::Evaluator));
++    assert_eq!(design.len(), 14, "test-design evaluator 静态清单 14 项");
++    assert_eq!(
++        design
++            .iter()
++            .map(|entry| entry.id.as_str())
++            .collect::<Vec<_>>(),
++        vec![
++            "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13",
++            "T14",
++        ],
++        "test-design ID 序列逐值且有序（T1…T14）"
++    );
++
++    let gen = checklist_entries(prompt_of("requirement", "test-gen", Role::Evaluator));
++    assert_eq!(gen.len(), 9, "test-gen evaluator 静态清单 9 项");
++    assert_eq!(
++        gen.iter()
++            .map(|entry| entry.id.as_str())
++            .collect::<Vec<_>>(),
++        vec!["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"],
++        "test-gen ID 序列逐值且有序（G1…G9）"
++    );
++
++    let total: usize = prompts
++        .iter()
++        .map(|prompt| checklist_entries(prompt).len())
++        .sum();
++    assert_eq!(total, 73, "8 份 evaluator 合计 73 项");
++}
++
++/// 回归（AC-8 入口面）：`| T10 | 契约面覆盖 |` 与 T10 四条既有 needle 经公开入口逐字
++/// 在场；`T1–T14` 口径在场、`T1–T11` 零残留。
++#[test]
++fn 既有守卫零必改经公开入口() {
++    let evaluator = prompt_of("requirement", "test-design", Role::Evaluator);
++    assert!(
++        evaluator.contains("| T10 | 契约面覆盖 |"),
++        "T10 契约面覆盖表行整串在场"
++    );
++    for needle in [
++        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
++        "在 `#### 待测功能` 里有条目",
++        "在 `#### 用例` 里有用例",
++        "判据取引擎的接口面读数",
++    ] {
++        assert!(
++            evaluator.contains(needle),
++            "T10 既有 needle 逐字在场（缺「{needle}」）"
++        );
++    }
++    assert!(evaluator.contains("T1–T14"), "`T1–T14` 口径在场");
++    assert!(!evaluator.contains("T1–T11"), "`T1–T11` 零残留");
++}
+diff --git a/crates/core/workflow/src/prompts/test-design-evaluator.md b/crates/core/workflow/src/prompts/test-design-evaluator.md
+index 61608382ee06..9776e363e3f2 100644
+--- a/crates/core/workflow/src/prompts/test-design-evaluator.md
++++ b/crates/core/workflow/src/prompts/test-design-evaluator.md
+@@ -9,14 +9,14 @@
+ - 只读该 change 目录下 `test-design.md` —— 被评估产物。
+ - 只读该 change 目录下 `proposal.md` —— 交叉核对需求。
+ - 只读该 change 目录下 `design.md` —— 变更清单 / 公共 API 交叉核对。
+-- 核对架构契约资产是否在盘：读 `design.md` 变更清单中的契约资产；并读取协议文件用于 T14 一致性核对（read / glob，只读；T11 只核存在性与明示的目标声明，T14 核 `design.md` 公共 API / 类型变更与协议文件是否一致）。
++- 核对架构契约资产是否在盘：读 `design.md` 变更清单中的契约资产；并读取协议文件用于 T10 类型形态与 T14 一致性核对（read / glob，只读；T11 只核存在性与明示的目标声明，T10 核协议类型形态在 `#### 用例` 表有对应边界行，T14 核 `design.md` 公共 API / 类型变更与协议文件是否一致）。
+ - T8 格式合规以本清单 T8 详细项为准；不访问规划者的推理。
+ 
+ ### 过程
+ 
+ 1. 读 `test-design.md`、`proposal.md` 与 `design.md`。
+ 2. 交叉核对：proposal 的每条验收标准都必须出现在 test-design 的验收范围。
+-3. 按 T11 核对契约资产落盘情况与模型声明目标状态（读 design.md 变更清单）；按 T14 读取协议文件，核对 `design.md` 的公共 API / 类型变更是否与之一致。
++3. 按 T11 核对契约资产落盘情况与模型声明目标状态（读 design.md 变更清单）；按 T10 / T14 读取协议文件，核对 `design.md` 的公共 API / 类型变更是否与之一致，并核 T10 的类型形态边界行。
+ 4. 逐条对照下方静态清单（T1–T14，含 T8 子项）评估，引用具体证据。
+ 5. 全部条目 pass 时结论为 pass，否则 fail。
+ 6. 写 report（不超过 500 字符）。
+@@ -41,14 +41,14 @@
+ |---|---|---|
+ | T1 | proposal.md 中每个验收标准都在`验收范围`中有映射 | 逐项交叉验证 proposal.md 中每个 AC-N 与`验收范围`表格 |
+ | T2 | `验收范围`与`## 单元测试`互相对应 | 验收范围中每个条目的`被测文件或模块`（测试文件），和`## 单元测试`的「左侧 -> 测试文件」heading 双向没有缺失（**左侧按粒度判**：模块级章节的左侧为模块 FQN、文件级章节的左侧为文件路径）；内部文件不在 heading 中是预期——它们由 `## 间接覆盖` 表核对，MUST NOT 因无直接 heading 判缺 |
+-| T3 | `单元测试`充分覆盖`异常`和`边界` | 每个测试对象至少有一个异常用例，每个参数根据数据类型选择边界用例（参考下方「参数类型边界映射参考」） |
++| T3 | `单元测试`充分覆盖`异常`和`边界` | 每个测试对象至少有一个异常用例；每个参数按数据类型选择边界用例——有协议文件时，边界取**协议类型形态**：`Option<bool>` / `x?: boolean` → 三态（显式开 / 显式关 / 缺省未传），`bool` / `x: boolean` → 两态（MUST NOT 要求「缺省未传」），`Option<T>` → 补 null 态，`enum` 变体 / 字面量 union → 每枚举值 + 非法值，`Vec<T>` / `T[]` → 空 / 单 / 多，返回 `Result<T, E>` 或抛错签名 → 至少一条异常用例；无协议或无该形态，按下方「参数类型边界映射参考」兜底。**每个非法条件独立成例**（一条用例不得并列两个及以上独立非法条件）；**负向路径**（拒绝 / 无变更 / 空输入）显式断言**零副作用**（零写盘、零计数、零广播、不改脏原对象） |
+ | T4 | 存在外部依赖时描述了 Mock 策略 | 如果 proposal 提到外部服务/接口/文件/数据库，必须有 Mock 策略 |
+ | T5 | 所有模板章节已填写实质性内容 | 章节：验收范围、单元测试、间接覆盖（可选）、不可测试项（可选）。每个测试单元章节需包含`#### 待测功能`、`#### 用例`、`#### Mock策略`（允许无Mock，使用注释说明） |
+ | T6 | 测试设计与 proposal 范围一致 | in_scope = proposal `### 涉及模块` + AC。out_of_scope 项无直接测试；in_scope 项由直接测试单元或 `## 间接覆盖` 命中即算覆盖；内部文件不要求直接测试单元 |
+ | T7 | 写操作（创建/更新/删除）测试包含幂等性验证 | 若 proposal 涉及写操作（API/DB），必须有幂等性测试用例：重复调用返回一致结果、无副作用累积 |
+ | T8 | 产物结构与模板格式一致 | 参见下方 T8 详细检查项（生成报告时T8合并成一条，无需展开） |
+ | T9 | Mock策略 遵守最小 mock 原则 | `#### Mock策略` 表中每个 `Mock主体` 必须为进程边界依赖（数据文件 / 配置 / DB / 接口 / 网络 / 子进程 / 全局变量 / 运行环境）或作为被测 API 显式入参 / 注入依赖传入的内部模块；被测模块内部 import 协作模块的 mock（如 `vi.mock(仓库内模块路径)`）→ fail，evidence 指向应改为真实组合该模块 |
+-| T10 | 契约面覆盖 | 有契约面时，协议的每个 `trait Ops` 方法 / `export declare` 与类型声明都在 `#### 待测功能` 里有条目、在 `#### 用例` 里有用例（判据取引擎的接口面读数，证据给条目与用例行） |
++| T10 | 契约面覆盖 | 有契约面时，协议的每个 `trait Ops` 方法 / `export declare` 与类型声明都在 `#### 待测功能` 里有条目、在 `#### 用例` 里有用例；协议文件原文的类型形态亦各自有边界行——`Option<bool>` / `x?: boolean` 三态（显式开 / 显式关 / 缺省未传）、`bool` / `x: boolean` 两态、`Option<T>` 可空 null 态、枚举变体每值 + 非法值、`Vec<T>` / `T[]` 空 / 单 / 多、`Result<T, E>` 或抛错签名至少一条异常用例（判据取引擎的接口面读数 + 协议文件原文的类型形态，证据给条目与用例行） |
+ | T11 | 架构契约资产已落盘 | 对 `design.md` 变更清单中的架构契约资产（模块文档、协议文件、架构模型声明）逐条核对。判据：① 路径在盘；② 明示的模型声明变更（例：`api` 省略 → 显式协议路径，`api = "none"` 为留白态）在对应模型条目中已是目标状态、旧值零残留；③ 验收标准要求「接口协议 / 契约面」的，对应协议文件在盘且模型条目已声明协议地址。任一缺失即 fail，evidence 给出路径与缺失事实。协议文件头注释块与源码文件不归本条。`test-design.md` 的「不可测试项」以「由桌面端检查工具承接」转交某契约资产不构成落地证据 |
+ | T12 | 模块级章节唯一 | 本次有测试变更、入口已声明的模块恰一个模块级章节，MUST NOT 按源文件拆章；模块内文件（含元素内文件、无独立入口的文件）MUST NOT 另立文件级章节。入口未声明或明说无入口的模块不归本条；纯重构 / 内部实现的「无测试变更」模块不归本条（无测试变更不是拆章，是该模块本就不出模块级章节） |
+ | T13 | 测试文件落点由入口派生 | 模块级章节的右侧与入口同级（`测试文件与入口同级`：入口目录下、入口主干 + 测试后缀，如 `lib.rs → lib_test.rs`、`index.ts → index.test.ts`、`app.tsx → app.test.tsx`）；入口未声明（含显式「无入口」）⇒ MUST NOT 出模块级章节，`main.rs` 例外走内联 `#[cfg(test)]` 或记 `## 不可测试项` |
+@@ -63,7 +63,7 @@
+ | T8-U1 | `## 单元测试`下每个`###`标题匹配「左侧 -> 测试文件」模式 | 验证每个 `###` 标题包含 `->` 分隔符，右侧为测试文件路径，**左侧按粒度判（模块级 = 模块 FQN / 文件级 = 文件路径）** |
+ | T8-U2 | 每个`###`章节按顺序包含 `#### 待测功能`、`#### 用例`、`#### Mock策略` | 验证三个子章节存在且顺序正确（待测功能 → 用例 → Mock策略） |
+ | T8-U3 | `#### 待测功能`使用无序列表格式 | 使用 `- funcName(): 描述` 或 `- ClassName.methodName(): 描述` 格式，非表格（无 `|` 分隔符） |
+-| T8-U4 | `#### 用例`表列名为 `测试对象 | 路径类型 | 测试条件 | 迭代类型` | 无 `测试文件` 列 |
++| T8-U4 | `#### 用例`表列名为 `测试对象 | 路径类型 | 测试条件 | 预期 | 迭代类型` | 无 `测试文件` 列 |
+ | T8-U5 | `#### Mock策略`表列名为 `Mock主体 | Mock方案 | 应用场景` | 无 `测试文件` 列 |
+ | T8-U6 | `## 间接覆盖`表列名为 `模块 FQN | 内部文件 | 覆盖它的模块级用例 | 依据` | 可选段；在场时列名与顺序一致；内部文件不生成 `#### 待测功能` / `#### 用例` |
+ 
+@@ -77,11 +77,10 @@
+ 
+ | Type | Edge Cases | Minimum Count |
+ |---|---|---|
+-| int / number | 0, -1, MAX_INT, None/undefined | 4 edge + 1 normal |
++| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |
+ | str / string | "" (empty), 超长字符串 (>1000 chars), 特殊字符 (\n \0 emoji), None | 4 edge + 1 normal |
+-| bool | True, False, None | 3 |
++| bool | True, False, None（缺省未传） | 3 |
+ | list / array | [] (empty), [单元素], 超大列表, None | 4 edge + 1 normal |
+ | dict / object | {} (empty), 缺失必填字段, 多余字段, None | 4 edge + 1 normal |
+ | Optional[T] | None | 1 (merge with other boundaries) |
+ | Enum | 每个枚举值, 非法枚举值 | N+1 |
+-| float | 0.0, -0.0, NaN, Inf, None | 5 edge + 1 normal |
+diff --git a/crates/core/workflow/src/prompts/test-design-planner.md b/crates/core/workflow/src/prompts/test-design-planner.md
+index 4c8aed89270a..f2d04529b1b2 100644
+--- a/crates/core/workflow/src/prompts/test-design-planner.md
++++ b/crates/core/workflow/src/prompts/test-design-planner.md
+@@ -36,7 +36,7 @@
+ 4. 生成测试单元章节：遍历每个分组——
+    a. 在 `## 单元测试` 下建独立 `### <左侧> -> <测试文件>` 章节（用 `->` 分隔两侧）：**有入口 ⇒ 左侧写模块 FQN**（测试面按**一致性核对通过的**有效契约 > `design.md` 公共 API 表 > 空章节框架递降，右侧为该模块的模块级测试文件）；入口未声明或明说无入口 ⇒ 降级写源文件路径。**入口已声明的模块恰一个模块级章节**，MUST NOT 按源文件拆章；模块内文件 MUST NOT 另立文件级章节。**修改既有测试文件也必须出现在章节右侧**——章节标题就是测试文件清单的唯一表达。
+    b. `#### 待测功能` **从测试面派生**：有效契约且与 `design.md` 一致时取 `archi_detail` 返回的接口面，把**每个操作与每个具名类型（纯引用除外）**逐个映射为条目（`- functionName(): 简短描述` 或 `- ClassName.methodName(): 简短描述`）。协议文件是手写真相，MUST NOT 用 grep 源码导出的方式替代它；无有效契约或契约与 `design.md` 不一致时退回 `design.md` 的**公共函数 / API** 子表（不一致时同时按过程 3 登记缺口），且仍「不得 grep 源文件导出声明或虚构条目」。若两者皆无，仅留章节框架并以 HTML 注释说明「该模块无有效契约且 design.md 未声明公共 API 变更」。**但 proposal 的验收标准明确要求接口协议 / 契约面时，该模块不属于「无契约面」**：MUST NOT 用 `design.md` 公开 API 降级，也 MUST NOT 声称由检查工具承接；在 `## 不可测试项` 如实记为契约资产未落盘。
+-   c. 设计测试用例 → 填 `#### 用例` 表（列：`测试对象 | 路径类型 | 测试条件 | 迭代类型`）：覆盖**契约声明的场景**（每个操作 / 具名类型的接口面描述所述行为）、场景异常与边界，三类齐全；`待测功能` 每个条目（含 class 每个公开方法）至少被一行覆盖。用例条件取 `design.md` 与 spec 的现行设计，MUST NOT 只从协议文件复述。
++   c. 设计测试用例 → 填 `#### 用例` 表（列：`测试对象 | 路径类型 | 测试条件 | 预期 | 迭代类型`）：覆盖**契约声明的场景**（每个操作 / 具名类型的接口面描述所述行为）、场景异常与边界，三类齐全；`待测功能` 每个条目（含 class 每个公开方法）至少被一行覆盖。`预期` 取自 spec / 契约 / 协议文件，MUST NOT 由实现代码反推。用例条件取 `design.md` 与 spec 的现行设计，MUST NOT 只从协议文件复述。
+    d. 设计 Mock 策略 → 填 `#### Mock策略` 表（列：`Mock主体 | Mock方案 | 应用场景`），遵守最小 mock 原则——仅进程边界依赖（数据文件 / 配置 / DB / 接口 / 网络 / 子进程 / 全局变量 / 运行环境）或作为被测 API 显式入参 / 注入依赖传入的内部模块可 mock，其余内部模块必须真实组合。
+    e. 跨模块组合用例挂靠：按链路发起方 / 最上层调用方确定入口模块，组合用例写入该入口模块章节的 `#### 用例` 表；describe 标题可写链路方向；不得新建独立集成测试章节或组合测试区。
+    f. 契约资产核对：读 `design.md` 变更清单中的架构契约资产（模块文档 / 协议文件 / 模型声明）；这些资产必须先在盘。缺失时在 `## 不可测试项` 如实记录（MUST NOT 以「由桌面端检查工具承接」一类措辞转交——检查工具不产出资产）。
+@@ -63,13 +63,12 @@
+ 
+ | Type | Edge Cases | Minimum Count |
+ |---|---|---|
+-| int / number | 0, -1, MAX_INT, None/undefined | 4 edge + 1 normal |
++| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |
+ | str / string | "" (empty), 超长字符串 (>1000 chars), 特殊字符 (\n \0 emoji), None | 4 edge + 1 normal |
+-| bool | True, False, None | 3 |
++| bool | True, False, None（缺省未传） | 3 |
+ | list / array | [] (empty), [单元素], 超大列表, None | 4 edge + 1 normal |
+ | dict / object | {} (empty), 缺失必填字段, 多余字段, None | 4 edge + 1 normal |
+ | Optional[T] | None | 1 (merge with other boundaries) |
+ | Enum | 每个枚举值, 非法枚举值 | N+1 |
+-| float | 0.0, -0.0, NaN, Inf, None | 5 edge + 1 normal |
+ 
+ > 对嵌套泛型（如 `List[Dict[str, int]]`），将外层容器边界值（空、单元素、超大、None）与内层类型边界值组合，每个组合覆盖一个不同的嵌套深度。
+diff --git a/crates/core/workflow/src/prompts/test-gen-evaluator.md b/crates/core/workflow/src/prompts/test-gen-evaluator.md
+index 883c5d5b8bf3..f493103fa4e2 100644
+--- a/crates/core/workflow/src/prompts/test-gen-evaluator.md
++++ b/crates/core/workflow/src/prompts/test-gen-evaluator.md
+@@ -19,7 +19,7 @@
+ 
+ 1. 读 `test-design.md` 与 `design.md`，理解章节标题 `### <左侧> -> <测试文件>`、用例表与 `## 间接覆盖` 表。
+ 2. 用 read / glob / grep / ls 检查文件系统中的测试文件。
+-3. 逐表对照：按章节标题右侧确定测试文件；读该章节 `用例` 表（过滤 `迭代类型 = 废弃`），逐行检查 `测试对象` / `路径类型` / `测试条件` 是否出现在该测试文件中；最后对 `Mock策略` 表逐行检查 mock 声明。`## 间接覆盖` 中的内部文件不要求测试文件。
++3. 逐表对照：按章节标题右侧确定测试文件；读该章节 `用例` 表（过滤 `迭代类型 = 废弃`），逐行检查 `测试对象` / `路径类型` / `测试条件` / `预期` 是否出现在该测试文件中；最后对 `Mock策略` 表逐行检查 mock 声明。`## 间接覆盖` 中的内部文件不要求测试文件。
+ 4. 逐条对照下方静态清单评估，引用具体文件路径与行号作为证据。
+ 5. 全部条目 pass 时结论为 pass，否则 fail。
+ 6. 写 report（不超过 500 字符）。
+@@ -46,7 +46,7 @@
+ |---|---|---|
+ | G1 | test-design 的 `待测功能` / `用例` 全覆盖 | 逐项交叉验证：每个 `待测功能` 条目在对应测试文件中有调用并断言其行为的用例；每个 `用例` 行（迭代类型 ≠ 废弃）有对应 describe / it；有契约面时每个 op / 具名类型至少一条 |
+ | G2 | 测试文件落点等于章节标题右侧且命名合规 | 检查章节标题 `### <左侧> -> <测试文件>` 右侧的文件存在；模块级章节与入口同级；文件级仅用于入口未声明 / 明说无入口 / 无归属的降级；文件名匹配语言规范（`test_*.py`、`*.test.ts`、`*_test.rs`、`*_test.go`） |
+-| G3 | `单元测试 > 用例` 表格每行已生成对应测试 | 逐行对照 `用例` 表（过滤 `迭代类型 = 废弃`），验证：`测试对象`（describe）已生成、`测试条件`（it）已生成、`路径类型` 分类正确；落点取章节标题右侧，不依赖 `测试文件` 列 |
++| G3 | `单元测试 > 用例` 表格每行已生成对应测试 | 逐行对照 `用例` 表（过滤 `迭代类型 = 废弃`），验证：`测试对象`（describe）已生成、`测试条件`（it）已生成、`路径类型` 分类正确、断言覆盖 `预期` 列；落点取章节标题右侧，不依赖 `测试文件` 列 |
+ | G4 | `Mock策略` 表格中的 mock 已在测试代码中实现且 mock 声明合法 | 逐行对照 test-design.md `单元测试 > Mock策略` 表格，验证：`Mock主体` 在测试代码中有对应的 mock 声明（vi.mock/stubGlobal/spyOn 等）、`Mock方案` 与实际实现一致、`应用场景` 的 describe 中均正确应用了该 mock；另验证生成代码中的模块 mock 声明必须对应 `Mock策略` 表合法条目——无对应条目的内部模块 mock（如 `vi.mock(仓库内模块路径)`）→ fail，应改为真实组合该模块 |
+ | G5 | 测试文件使用正确的框架和导入 | 验证导入与 test-design.md 中指定的框架一致 |
+ | G6 | test-design.md 中的边界情况已覆盖 | 每个边界情况必须有对应的测试骨架；至少覆盖类型映射表中每种参数类型的 2 个边界值 |
+diff --git a/crates/core/workflow/src/prompts/test-gen-generator.md b/crates/core/workflow/src/prompts/test-gen-generator.md
+index 42ad8ff60644..595b4e61aacf 100644
+--- a/crates/core/workflow/src/prompts/test-gen-generator.md
++++ b/crates/core/workflow/src/prompts/test-gen-generator.md
+@@ -10,8 +10,8 @@
+    - `.ts` / `.tsx` / `.js` / `.jsx` → vitest 风格（describe / it / expect）
+    - `.py` → pytest（def test_*）
+    - `.rs` → rust（`#[cfg(test)]` mod tests）
+-2. **读 test-design.md**：解析 `## 单元测试` 下的章节标题 `### <左侧> -> <测试文件>`（右值即该章节测试文件，章节标题是测试文件清单的唯一表达）、每个章节的 `用例` 表（列为 `测试对象 | 路径类型 | 测试条件 | 迭代类型`）与 `Mock策略` 表（Mock主体、Mock方案、应用场景）；过滤 `迭代类型 = 废弃` 的条目。`## 间接覆盖` 表列出的内部文件不是生成目标。
+-3. **直接读受影响源文件**：理解函数 / 方法签名与实际参数类型、返回类型与错误处理模式、业务逻辑以保证断言准确；MUST NOT 按源码公开导出枚举或新增 `用例` 表之外的用例。
++2. **读 test-design.md**：解析 `## 单元测试` 下的章节标题 `### <左侧> -> <测试文件>`（右值即该章节测试文件，章节标题是测试文件清单的唯一表达）、每个章节的 `用例` 表（列为 `测试对象 | 路径类型 | 测试条件 | 预期 | 迭代类型`）与 `Mock策略` 表（Mock主体、Mock方案、应用场景）；过滤 `迭代类型 = 废弃` 的条目。`## 间接覆盖` 表列出的内部文件不是生成目标。
++3. **直接读受影响源文件**：理解函数 / 方法签名与实际参数类型、返回类型与错误处理模式、业务逻辑以保证断言准确；MUST NOT 按源码公开导出枚举另立用例。
+ 4. 从源码签名提取参数类型，套用下方「参数类型 → 边界用例映射」。
+ 5. **生成框架原生语法的测试代码**。测试描述必须用中文：所有 `describe()` / `it()` / `test()` 的块描述用中文描述测试场景（如 `describe('用户登录模块')`、`it('应在密码为空时返回错误')`）。
+ 6. 每个测试单元章节恰写一个测试文件，路径取章节标题 `### <左侧> -> <测试文件>` 的右侧；模块级章节的测试文件与入口同级，文件级章节仅用于入口未声明 / 明说无入口 / 无归属的降级。按下方命名约定：
+@@ -22,7 +22,7 @@
+    - rust：`#[cfg(test)]` 模块、`#[test]` 函数，内联或 `模块名_test.rs`（sidecar 须在入口 / 父模块追加 `#[cfg(test)] mod 模块名_test;`，否则用例不参与编译）
+ 7. 每个测试文件生成：
+    - **Mock 实现** —— 读 test-design.md 的 `Mock策略` 表并逐行实现（或等价声明置于文件顶部、在相关 `describe` 块内应用），不得留 TODO / 注释占位。
+-   - **正向 / 异常 / 边界用例**——依 `用例` 表的 `路径类型` 与 `测试条件` 逐行实现；边界用例另按下方映射系统性推导。
++   - **正向 / 异常 / 边界用例**——依 `用例` 表的 `路径类型` 与 `测试条件` 逐行实现，断言以 `预期` 列为准；边界用例另按下方映射系统性推导。
+ 8. 无类型标注的文件（JavaScript、无类型注解的 Python）按参数名推断类型（如 `username`→`str`、`count`→`int`、`flags`→`boolean`），此类推断类型测试标 **P2** 并加 `# TODO: Review inferred type` 注释。
+ 
+ ## Output
+@@ -35,7 +35,8 @@
+ - 测试须完全可执行、无 skip 标记（无 `it.skip()`、`test.skip()`、`#[ignore]`、TODO 注释）——源码已实现，测试应可直接进 CI/CD。
+ - 无类型参数的推断类型须标 P2 并加 TODO 注释。
+ - 测试文件写到章节标题右侧；模块级测试只 import 入口公开面，MUST NOT 直接 import 模块内文件；不写到 `openspec/changes/` 下的测试目录。
+-- 只生成 test-design `用例` 表列出的用例；MUST NOT 按源码公开导出补用例。`## 间接覆盖` 表列出的内部文件不生成测试文件。
++- 不得为了让测试通过而修改断言迁就实现——预期与实现不符时，按 `用例` 表的 `预期` 列写断言并保持红灯，在报告中点名冲突。
++- 只生成 test-design `用例` 表列出的用例；`design.md` 无 `## 实现结构测绘` 节时，可读源码按白盒维度（见 `test-design-evaluator` 的 T3 类型形态）自行补白盒用例，describe 标题带 `[白盒]`，仍 MUST NOT 按源码公开导出另立用例。`## 间接覆盖` 表列出的内部文件不生成测试文件。
+ - 测试描述（describe/it/test 块名）必须用中文。
+ - JS/TS 测试代码避免动态 `import()`，用文件顶部的静态 `import`。
+ - 不产出评估结论或 checklist JSON。
+@@ -47,13 +48,12 @@
+ ### 参数类型 → 边界用例映射
+ | Type | Edge Cases | Minimum Count |
+ |---|---|---|
+-| int / number | 0, -1, MAX_INT, None/undefined | 4 edge + 1 normal |
++| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |
+ | str / string | "" (empty), 超长字符串 (>1000 chars), 特殊字符 (\n \0 emoji), None | 4 edge + 1 normal |
+-| bool | True, False, None | 3 |
++| bool | True, False, None（缺省未传） | 3 |
+ | list / array | [] (empty), [单元素], 超大列表, None | 4 edge + 1 normal |
+ | dict / object | {} (empty), 缺失必填字段, 多余字段, None | 4 edge + 1 normal |
+ | Optional[T] | None | 1 (merge with other boundaries) |
+ | Enum | 每个枚举值, 非法枚举值 | N+1 |
+-| float | 0.0, -0.0, NaN, Inf, None | 5 edge + 1 normal |
+ 
+ > 对嵌套泛型（如 `List[Dict[str, int]]`），将外层容器边界值（空、单元素、超大、None）与内层类型边界值组合，每个组合覆盖一个不同的嵌套深度。
+diff --git a/crates/core/workflow/src/write/phase_table_test.rs b/crates/core/workflow/src/write/phase_table_test.rs
+index 9bbabb124753..1fdd464c1f9d 100644
+--- a/crates/core/workflow/src/write/phase_table_test.rs
++++ b/crates/core/workflow/src/write/phase_table_test.rs
+@@ -5760,3 +5760,431 @@ fn 协议语料零schema词汇零命中() {
+         }
+     }
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更：`#### 用例` 表五列与 `预期` 列（A1）、协议类型形态 T3 / T10（A2）、
++// 诚实红灯与白盒补用例（A3）、三份边界表同口径（A5-d）
++// ---------------------------------------------------------------------------
++
++/// 五列列串（A1）：分隔符为 ` | `，依次 `测试对象` → `路径类型` → `测试条件` →
++/// `预期` → `迭代类型`。
++const FIVE_COLUMNS: &str = "测试对象 | 路径类型 | 测试条件 | 预期 | 迭代类型";
++
++/// 旧四列列串（已退役：`预期` 列缺席形态）。
++const RETIRED_FOUR_COLUMNS: &str = "测试对象 | 路径类型 | 测试条件 | 迭代类型";
++
++/// 边界表 `bool` 行（三态，最少 3）与 `int / number` 行（7 edge + 1 normal）。
++const BOUNDARY_BOOL_ROW: &str = "| bool | True, False, None（缺省未传） | 3 |";
++const BOUNDARY_NUMBER_ROW: &str =
++    "| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |";
++
++/// 边界表逐字保留的既有行（`float` 行删除、其余行不动）。
++const KEPT_BOUNDARY_ROWS: [&str; 5] = [
++    r#"| str / string | "" (empty), 超长字符串 (>1000 chars), 特殊字符 (\n \0 emoji), None | 4 edge + 1 normal |"#,
++    "| list / array | [] (empty), [单元素], 超大列表, None | 4 edge + 1 normal |",
++    "| dict / object | {} (empty), 缺失必填字段, 多余字段, None | 4 edge + 1 normal |",
++    "| Optional[T] | None | 1 (merge with other boundaries) |",
++    "| Enum | 每个枚举值, 非法枚举值 | N+1 |",
++];
++
++/// 文本内恰一行的行切片（表行判据只认单行；零行 / 多行即红）。
++fn unique_line<'a>(text: &'a str, needle: &str) -> &'a str {
++    let hits: Vec<&str> = text.lines().filter(|line| line.contains(needle)).collect();
++    assert_eq!(
++        hits.len(),
++        1,
++        "含「{needle}」的行应恰一行，实际 {} 行",
++        hits.len()
++    );
++    hits[0]
++}
++
++/// 六形态在给定行内出现序严格递增（T3 / T10 同形同序判据）。
++fn assert_six_forms_in_order(line: &str, label: &str) {
++    let tokens = [
++        "Option<bool>",
++        "x?: boolean",
++        "x: boolean",
++        "Option<T>",
++        "变体",
++        "Vec<T>",
++        "T[]",
++        "Result<T, E>",
++    ];
++    let mut previous = 0usize;
++    let mut started = false;
++    for token in tokens {
++        let at = line
++            .find(token)
++            .unwrap_or_else(|| panic!("{label} 缺形态 token「{token}」：{line}"));
++        if started {
++            assert!(
++                at > previous,
++                "{label} 六形态顺序错位：{token} 出现在前序 token 之前"
++            );
++        }
++        started = true;
++        previous = at;
++    }
++}
++
++/// 正向 + 异常（A1-a）：`test-design-planner.md` 的 `#### 用例` 表列改五列、含
++/// `预期` 真值来源句与用例条件句；旧四列串与「四列」字样零命中。
++#[test]
++fn 测试设计规划者用例表五列与预期列() {
++    let text = prompt_text("test-design-planner");
++    assert!(
++        text.contains(FIVE_COLUMNS),
++        "planner 的 `#### 用例` 表列串为五列：缺 {FIVE_COLUMNS}"
++    );
++    assert!(
++        text.contains("`预期` 取自 spec / 契约 / 协议文件，MUST NOT 由实现代码反推"),
++        "planner 含 `预期` 真值来源句"
++    );
++    assert!(
++        text.contains("用例条件取 `design.md` 与 spec 的现行设计，MUST NOT 只从协议文件复述。"),
++        "planner 用例条件句逐字保留"
++    );
++    assert!(
++        !text.contains(RETIRED_FOUR_COLUMNS),
++        "旧四列串零命中：{RETIRED_FOUR_COLUMNS}"
++    );
++    assert!(!text.contains("四列"), "「四列」字样零命中");
++}
++
++/// 正向（A1-b）：`test-design-evaluator.md` 的 T8-U4 行含五列列串；「无 `测试文件` 列」逐字保留。
++#[test]
++fn 测试设计评估者T8U4列名五列() {
++    let text = prompt_text("test-design-evaluator");
++    let row = unique_line(&text, "| T8-U4 |");
++    assert!(row.contains(FIVE_COLUMNS), "T8-U4 行含五列列串：{row}");
++    assert!(
++        row.contains("无 `测试文件` 列"),
++        "T8-U4 的「无 `测试文件` 列」逐字保留：{row}"
++    );
++}
++
++/// 正向（A1-c）：`test-gen-generator.md` 过程 2 的 `用例` 表列串为五列；过程 7 句尾
++/// 含「，断言以 `预期` 列为准」。
++#[test]
++fn 测试生成者五列解析与断言以预期列为准() {
++    let text = prompt_text("test-gen-generator");
++    let step2 = unique_line(&text, "2. **读 test-design.md**");
++    assert!(
++        step2.contains(FIVE_COLUMNS),
++        "过程 2 用例表列串为五列：{step2}"
++    );
++    let step7 = unique_line(&text, "断言以 `预期` 列为准");
++    assert!(
++        step7.contains("，断言以 `预期` 列为准"),
++        "过程 7 句尾含「，断言以 `预期` 列为准」：{step7}"
++    );
++    assert!(
++        step7.contains("依 `用例` 表的 `路径类型` 与 `测试条件` 逐行实现"),
++        "过程 7 的边界用例句以 `用例` 表两列为依据：{step7}"
++    );
++}
++
++/// 正向（A1-d）：`test-gen-evaluator.md` 过程 3 逐行检查串含 `预期`；G3 含
++/// 「断言覆盖 `预期` 列」。
++#[test]
++fn 测试生成评估者逐表对照与G3预期列() {
++    let text = prompt_text("test-gen-evaluator");
++    let step3 = unique_line(&text, "3. 逐表对照");
++    assert!(
++        step3.contains("`预期`"),
++        "过程 3 逐行检查串含 `预期`：{step3}"
++    );
++    let g3 = unique_line(&text, "| G3 |");
++    assert!(
++        g3.contains("断言覆盖 `预期` 列"),
++        "G3 含「断言覆盖 `预期` 列」：{g3}"
++    );
++}
++
++/// 边界 + 异常（A1 / A3）：四份 md 五列列名逐字一致（分隔符 ` | `、次序一致）且
++/// 「无 `测试文件` 列」句逐字在案；「四列」与旧四列串零命中；generator 内
++/// 「白盒词表」零命中、「`用例` 表之外的用例」零残留。
++#[test]
++fn 旧四列与旧词零残留() {
++    for name in [
++        "test-design-planner",
++        "test-design-evaluator",
++        "test-gen-evaluator",
++        "test-gen-generator",
++    ] {
++        let text = prompt_text(name);
++        assert!(!text.contains("四列"), "{name} 内「四列」字样零命中");
++        assert!(
++            !text.contains(RETIRED_FOUR_COLUMNS),
++            "{name} 内旧四列串零命中"
++        );
++    }
++
++    // 三份声明列名的 md：五列列串逐字一致（分隔符 ` | ` 与次序由整串锚定）
++    for name in [
++        "test-design-planner",
++        "test-design-evaluator",
++        "test-gen-generator",
++    ] {
++        assert!(
++            prompt_text(name).contains(FIVE_COLUMNS),
++            "{name} 的列名串与五列逐字一致"
++        );
++    }
++    // 生成评估者：过程 3 逐行检查串按 `测试对象` → `路径类型` → `测试条件` → `预期` 出现
++    let gen_evaluator = prompt_text("test-gen-evaluator");
++    let step3 = unique_line(&gen_evaluator, "3. 逐表对照");
++    let mut previous = 0usize;
++    let mut started = false;
++    for token in ["`测试对象`", "`路径类型`", "`测试条件`", "`预期`"] {
++        let at = step3
++            .find(token)
++            .unwrap_or_else(|| panic!("生成评估者过程 3 缺列名 {token}：{step3}"));
++        if started {
++            assert!(at > previous, "生成评估者列名次序错位：{token}");
++        }
++        started = true;
++        previous = at;
++    }
++    assert!(
++        gen_evaluator.contains("迭代类型"),
++        "生成评估者仍含迭代类型列名"
++    );
++
++    assert!(
++        prompt_text("test-design-evaluator").contains("无 `测试文件` 列"),
++        "既有「无 `测试文件` 列」句逐字在案"
++    );
++
++    let generator = prompt_text("test-gen-generator");
++    assert!(
++        !generator.contains("白盒词表"),
++        "`test-gen-generator.md` 内「白盒词表」零命中"
++    );
++    assert!(
++        !generator.contains("`用例` 表之外的用例"),
++        "`test-gen-generator.md` 内「`用例` 表之外的用例」零残留"
++    );
++}
++
++/// 正向（A2 · T3）：T3 判断依据含六形态清单 + 无协议兜底句 + 「每个非法条件独立成例」+
++/// 负向零副作用串。
++#[test]
++fn 测试设计评估者T3协议类型形态与两格() {
++    let text = prompt_text("test-design-evaluator");
++    let row = unique_line(&text, "| T3 |");
++    for needle in [
++        "**协议类型形态**",
++        "`Option<bool>` / `x?: boolean`",
++        "三态（显式开 / 显式关 / 缺省未传）",
++        "`bool` / `x: boolean`",
++        "两态（MUST NOT 要求「缺省未传」）",
++        "`Option<T>`",
++        "补 null 态",
++        "`enum` 变体 / 字面量 union",
++        "每枚举值 + 非法值",
++        "`Vec<T>` / `T[]`",
++        "空 / 单 / 多",
++        "`Result<T, E>` 或抛错签名",
++        "至少一条异常用例",
++        "无协议或无该形态",
++        "参数类型边界映射参考",
++        "每个非法条件独立成例",
++        "一条用例不得并列两个及以上独立非法条件",
++        "零写盘、零计数、零广播、不改脏原对象",
++    ] {
++        assert!(row.contains(needle), "T3 行缺「{needle}」：{row}");
++    }
++    assert_six_forms_in_order(row, "T3");
++}
++
++/// 正向 + 边界（A2 · T10）：T10 行含「协议文件原文的类型形态」与六形态清单；四条既有
++/// 字面与 `| T10 | 契约面覆盖 |` 整串在场；T3 / T10 两行六形态清单同形同序。
++#[test]
++fn 测试设计评估者T10协议类型形态同形同序() {
++    let text = prompt_text("test-design-evaluator");
++    assert!(text.contains("| T10 | 契约面覆盖 |"), "T10 表行整串在场");
++    let row = unique_line(&text, "| T10 |");
++    for needle in [
++        "协议文件原文的类型形态",
++        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
++        "在 `#### 待测功能` 里有条目",
++        "在 `#### 用例` 里有用例",
++        "判据取引擎的接口面读数",
++        "`Option<bool>` / `x?: boolean` 三态（显式开 / 显式关 / 缺省未传）",
++        "`bool` / `x: boolean` 两态",
++        "`Option<T>` 可空 null 态",
++        "枚举变体每值 + 非法值",
++        "`Vec<T>` / `T[]` 空 / 单 / 多",
++        "`Result<T, E>` 或抛错签名至少一条异常用例",
++    ] {
++        assert!(row.contains(needle), "T10 行缺「{needle}」：{row}");
++    }
++
++    // 边界：T3 与 T10 两行六形态清单并排比对同形同序
++    let t3 = unique_line(&text, "| T3 |");
++    assert_six_forms_in_order(t3, "T3");
++    assert_six_forms_in_order(row, "T10");
++}
++
++/// 正向 + 边界（A2 · 读协议授权）：输入段授权句扩到 T10 类型形态与 T14 一致性核对并注明
++/// T11 只核存在性；过程 3 同口径；T11 行零「类型形态」字样（未扩面）。
++#[test]
++fn 测试设计评估者读协议授权T10与T14() {
++    let text = prompt_text("test-design-evaluator");
++    let input = unique_line(&text, "读取协议文件用于 T10 类型形态与 T14 一致性核对");
++    for needle in [
++        "读取协议文件用于 T10 类型形态与 T14 一致性核对",
++        "T11 只核存在性与明示的目标声明",
++        "T10 核协议类型形态在 `#### 用例` 表有对应边界行",
++        "T14 核 `design.md` 公共 API / 类型变更与协议文件是否一致",
++    ] {
++        assert!(
++            input.contains(needle),
++            "输入段授权句缺「{needle}」：{input}"
++        );
++    }
++    let step3 = unique_line(&text, "按 T10 / T14 读取协议文件");
++    assert!(
++        step3.contains("按 T10 / T14 读取协议文件"),
++        "过程 3 含「按 T10 / T14 读取协议文件」：{step3}"
++    );
++    assert!(
++        step3.contains("并核 T10 的类型形态边界行"),
++        "过程 3 含「并核 T10 的类型形态边界行」：{step3}"
++    );
++
++    // 边界（回归）：T11 行仍只核存在性与明示的目标声明（零「类型形态」字样）
++    let t11 = unique_line(&text, "| T11 |");
++    assert!(!t11.contains("类型形态"), "T11 行零「类型形态」字样：{t11}");
++    // 授权句零把 T11 扩到类型形态：T11 子句止于「，T10」，其内零「类型形态」
++    let clause_start = input
++        .find("T11 只核存在性与明示的目标声明")
++        .expect("T11 授权子句在场");
++    let clause_end = input[clause_start..]
++        .find("，T10")
++        .map(|offset| clause_start + offset)
++        .expect("T11 子句以「，T10」收束");
++    assert!(
++        !input[clause_start..clause_end].contains("类型形态"),
++        "授权句零把 T11 扩到类型形态"
++    );
++}
++
++/// 正向（A3）：`test-gen-generator.md` 的 `## Rules` 含诚实红灯全句且该 bullet 与
++/// 「只生成 test-design `用例` 表列出的用例」条相邻。
++#[test]
++fn 测试生成者诚实红灯Rule() {
++    let text = prompt_text("test-gen-generator");
++    let sentence = "不得为了让测试通过而修改断言迁就实现——预期与实现不符时，按 `用例` 表的 `预期` 列写断言并保持红灯，在报告中点名冲突。";
++    let rules_start = text.find("## Rules").expect("`## Rules` 段在场");
++    let rules = &text[rules_start..];
++    assert!(rules.contains(sentence), "`## Rules` 含诚实红灯全句");
++    assert!(
++        rules.contains(&format!(
++            "- {sentence}\n- 只生成 test-design `用例` 表列出的用例"
++        )),
++        "诚实红灯 bullet 与「只生成 test-design `用例` 表列出的用例」条相邻"
++    );
++}
++
++/// 正向 + 异常（A3）：白盒补用例条含前置条件 / 白盒维度 / `[白盒]` 标题 / 仍 MUST NOT
++/// 按源码公开导出另立用例；`## 间接覆盖` 禁令逐字保留；过程 3 同批收紧且与 `## Rules`
++/// 同口径；「`用例` 表之外的用例」与「白盒词表」零残留。
++#[test]
++fn 测试生成者白盒补用例与过程3收紧() {
++    let text = prompt_text("test-gen-generator");
++    let rule = unique_line(&text, "- 只生成 test-design `用例` 表列出的用例");
++    for needle in [
++        "`design.md` 无 `## 实现结构测绘` 节时",
++        "按白盒维度（见 `test-design-evaluator` 的 T3 类型形态）自行补白盒用例",
++        "describe 标题带 `[白盒]`",
++        "仍 MUST NOT 按源码公开导出另立用例",
++        "`## 间接覆盖` 表列出的内部文件不生成测试文件",
++    ] {
++        assert!(rule.contains(needle), "只生成条缺「{needle}」：{rule}");
++    }
++
++    let step3 = unique_line(&text, "3. **直接读受影响源文件**");
++    assert!(
++        step3.contains("MUST NOT 按源码公开导出枚举另立用例"),
++        "过程 3 收紧为「MUST NOT 按源码公开导出枚举另立用例」：{step3}"
++    );
++    for line in [step3, rule] {
++        assert!(
++            line.contains("MUST NOT 按源码公开导出"),
++            "过程 3 与 `## Rules` 的禁令核心同口径：{line}"
++        );
++        assert!(
++            line.contains("另立用例"),
++            "过程 3 与 `## Rules` 的禁令尾同口径：{line}"
++        );
++    }
++    assert!(
++        !text.contains("`用例` 表之外的用例"),
++        "「`用例` 表之外的用例」零残留"
++    );
++    assert!(!text.contains("白盒词表"), "「白盒词表」零命中");
++}
++
++/// 正向 + 边界 + 异常（A5-d）：三份 md（planner / evaluator / generator）边界表
++/// `bool` 行三态与 `int / number` 行同名同口径；既有行逐字保留且三表一致；独立
++/// `float` 行零命中；三表表名各自保留。
++#[test]
++fn 边界表三表同口径() {
++    let tables = [
++        (
++            "test-design-planner",
++            "### Parameter Type → Edge Case Systematic Mapping",
++        ),
++        ("test-design-evaluator", "### 参数类型边界映射参考"),
++        ("test-gen-generator", "### 参数类型 → 边界用例映射"),
++    ];
++    for (name, title) in tables {
++        let text = prompt_text(name);
++        assert!(text.contains(title), "{name} 边界表表名保留：{title}");
++        assert!(
++            text.contains(BOUNDARY_BOOL_ROW),
++            "{name} 的 bool 行三态：缺 {BOUNDARY_BOOL_ROW}"
++        );
++        assert!(
++            text.contains(BOUNDARY_NUMBER_ROW),
++            "{name} 的 int / number 行：缺 {BOUNDARY_NUMBER_ROW}"
++        );
++        for row in KEPT_BOUNDARY_ROWS {
++            assert!(text.contains(row), "{name} 的既有类型行逐字保留：缺 {row}");
++        }
++        assert!(
++            !text.contains("| float |"),
++            "{name} 内独立 `| float |` 行零命中"
++        );
++        for token in ["0", "-1", "MAX_INT", "None"] {
++            assert!(text.contains(token), "{name} 的边界 token {token} 仍在");
++        }
++    }
++}
++
++/// 回归（AC-8）：`| T10 | 契约面覆盖 |` 与 T10 四条既有 needle 逐字在场；`T1–T14`
++/// 口径在场、`T1–T11` 零残留（既有语料守卫原样复跑）。
++#[test]
++fn 既有守卫零必改() {
++    let text = prompt_text("test-design-evaluator");
++    assert!(
++        text.contains("| T10 | 契约面覆盖 |"),
++        "T10 表行整串逐字在场"
++    );
++    for needle in [
++        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
++        "在 `#### 待测功能` 里有条目",
++        "在 `#### 用例` 里有用例",
++        "判据取引擎的接口面读数",
++    ] {
++        assert!(
++            text.contains(needle),
++            "T10 四条既有 needle 逐字在场：缺「{needle}」"
++        );
++    }
++    assert!(text.contains("T1–T14"), "`T1–T14` 口径在场");
++    assert!(!text.contains("T1–T11"), "`T1–T11` 零残留");
++}
+diff --git a/crates/infra/checks/src/lib.rs b/crates/infra/checks/src/lib.rs
+index 36a888e387ff..5c33f2493c19 100644
+--- a/crates/infra/checks/src/lib.rs
++++ b/crates/infra/checks/src/lib.rs
+@@ -11,6 +11,9 @@ pub use mutation::ProcessMutation;
+ pub use static_check::ProcessStaticCheck;
+ pub use testexec::ProcessTestExecution;
+ 
++#[cfg(test)]
++mod lib_test;
++
+ #[cfg(test)]
+ mod static_check_test;
+ 
+diff --git a/crates/infra/checks/src/lib_test.rs b/crates/infra/checks/src/lib_test.rs
+new file mode 100644
+index 000000000000..8411280b7cc2
+--- /dev/null
++++ b/crates/infra/checks/src/lib_test.rs
+@@ -0,0 +1,271 @@
++//! `lib.rs` 的入口同级 sidecar：ChecksRuntime 公开面回归锚——三个零字段执行体类型
++//! （`ProcessStaticCheck` / `ProcessTestExecution` / `ProcessMutation`）与 `report_view`
++//! 八个出线视图类型的形状 / camelCase 序列化字段面（本变更零改动）。
++//!
++//! 零 mock：三类型为零字段结构体、八类型为纯数据视图，断言全为纯构造 + 序列化判据。
++
++use crate::report_view::{
++    CaseCountsView, ChangeTestReport, FileCoverageView, FileTestReport, MutationCountsView,
++    PlanCoverageView, PlanMutationView, PlanTestReport,
++};
++use crate::{ProcessMutation, ProcessStaticCheck, ProcessTestExecution};
++
++#[test]
++fn 执行体三类型零字段无状态() {
++    assert_eq!(
++        std::mem::size_of::<ProcessStaticCheck>(),
++        0,
++        "ProcessStaticCheck 零字段"
++    );
++    assert_eq!(
++        std::mem::size_of::<ProcessTestExecution>(),
++        0,
++        "ProcessTestExecution 零字段"
++    );
++    assert_eq!(
++        std::mem::size_of::<ProcessMutation>(),
++        0,
++        "ProcessMutation 零字段"
++    );
++
++    // 构造面无状态：`new()` / `Default` 两条构造入口均可直接产出实例
++    let _static_check = ProcessStaticCheck::new();
++    let _static_check_default = ProcessStaticCheck;
++    let _test_execution = ProcessTestExecution::new();
++    let _test_execution_default = ProcessTestExecution;
++    let _mutation = ProcessMutation::new();
++    let _mutation_default = ProcessMutation;
++}
++
++#[test]
++fn CaseCountsView_camelCase序列化字段面逐字不变() {
++    let view = CaseCountsView {
++        total: 10,
++        passed: 8,
++        failed: 1,
++        skipped: 1,
++    };
++    let value = serde_json::to_value(view).expect("CaseCountsView 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({"total": 10, "passed": 8, "failed": 1, "skipped": 1}),
++        "CaseCountsView camelCase 字段面逐字不变"
++    );
++}
++
++#[test]
++fn PlanCoverageView_camelCase序列化字段面逐字不变() {
++    let view = PlanCoverageView {
++        pass: true,
++        lines: Some(85.0),
++        branches: Some(75.0),
++        functions: Some(80.0),
++        threshold_lines: 70.0,
++        threshold_branches: 60.0,
++        threshold_functions: 65.0,
++    };
++    let value = serde_json::to_value(&view).expect("PlanCoverageView 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({
++            "pass": true,
++            "lines": 85.0,
++            "branches": 75.0,
++            "functions": 80.0,
++            "thresholdLines": 70.0,
++            "thresholdBranches": 60.0,
++            "thresholdFunctions": 65.0
++        }),
++        "PlanCoverageView camelCase 字段面逐字不变"
++    );
++}
++
++#[test]
++fn MutationCountsView_camelCase序列化字段面逐字不变() {
++    let view = MutationCountsView {
++        killed: 1,
++        survived: 2,
++        timeout: 3,
++        no_coverage: 4,
++        compile_error: 5,
++        runtime_error: 6,
++        ignored: 7,
++        total: 28,
++    };
++    let value = serde_json::to_value(view).expect("MutationCountsView 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({
++            "killed": 1,
++            "survived": 2,
++            "timeout": 3,
++            "noCoverage": 4,
++            "compileError": 5,
++            "runtimeError": 6,
++            "ignored": 7,
++            "total": 28
++        }),
++        "MutationCountsView camelCase 字段面逐字不变"
++    );
++}
++
++#[test]
++fn PlanMutationView_camelCase序列化字段面逐字不变() {
++    let view = PlanMutationView {
++        pass: false,
++        score: 52.0,
++        threshold: 60.0,
++        counts: MutationCountsView {
++            killed: 1,
++            survived: 2,
++            timeout: 0,
++            no_coverage: 0,
++            compile_error: 0,
++            runtime_error: 0,
++            ignored: 1,
++            total: 4,
++        },
++    };
++    let value = serde_json::to_value(&view).expect("PlanMutationView 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({
++            "pass": false,
++            "score": 52.0,
++            "threshold": 60.0,
++            "counts": {
++                "killed": 1,
++                "survived": 2,
++                "timeout": 0,
++                "noCoverage": 0,
++                "compileError": 0,
++                "runtimeError": 0,
++                "ignored": 1,
++                "total": 4
++            }
++        }),
++        "PlanMutationView camelCase 字段面逐字不变"
++    );
++}
++
++#[test]
++fn FileCoverageView_camelCase序列化字段面逐字不变() {
++    let view = FileCoverageView {
++        lines: Some(90.0),
++        branches: None,
++        functions: Some(80.0),
++        total_lines: Some(20),
++        covered_lines: Some(18),
++        total_branches: None,
++        covered_branches: None,
++        total_functions: Some(10),
++        covered_functions: Some(8),
++    };
++    let value = serde_json::to_value(&view).expect("FileCoverageView 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({
++            "lines": 90.0,
++            "branches": null,
++            "functions": 80.0,
++            "totalLines": 20,
++            "coveredLines": 18,
++            "totalBranches": null,
++            "coveredBranches": null,
++            "totalFunctions": 10,
++            "coveredFunctions": 8
++        }),
++        "FileCoverageView camelCase 字段面逐字不变"
++    );
++}
++
++#[test]
++fn FileTestReport_camelCase序列化字段面逐字不变() {
++    let view = FileTestReport {
++        file: "src/a.ts".to_owned(),
++        coverage: None,
++        mutation_score: Some(52.0),
++        mutation_counts: None,
++        changed: Some(true),
++        module: Some("Backend.Core.Workflow".to_owned()),
++    };
++    let value = serde_json::to_value(&view).expect("FileTestReport 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({
++            "file": "src/a.ts",
++            "coverage": null,
++            "mutationScore": 52.0,
++            "mutationCounts": null,
++            "changed": true,
++            "module": "Backend.Core.Workflow"
++        }),
++        "FileTestReport camelCase 字段面逐字不变"
++    );
++}
++
++#[test]
++fn PlanTestReport_camelCase序列化字段面逐字不变() {
++    let view = PlanTestReport {
++        id: "app".to_owned(),
++        framework: "vite-plus".to_owned(),
++        root: "app".to_owned(),
++        timestamp: Some("2026-12-11T07:49:32Z".to_owned()),
++        tests: CaseCountsView {
++            total: 1,
++            passed: 1,
++            failed: 0,
++            skipped: 0,
++        },
++        coverage: None,
++        mutation: None,
++        mutation_updated_at: None,
++        files: Vec::new(),
++        error: None,
++    };
++    let value = serde_json::to_value(&view).expect("PlanTestReport 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({
++            "id": "app",
++            "framework": "vite-plus",
++            "root": "app",
++            "timestamp": "2026-12-11T07:49:32Z",
++            "tests": {"total": 1, "passed": 1, "failed": 0, "skipped": 0},
++            "coverage": null,
++            "mutation": null,
++            "mutationUpdatedAt": null,
++            "files": [],
++            "error": null
++        }),
++        "PlanTestReport camelCase 字段面逐字不变"
++    );
++}
++
++#[test]
++fn ChangeTestReport_camelCase序列化字段面逐字不变() {
++    let view = ChangeTestReport {
++        generated_at: Some("2026-12-11T07:49:32Z".to_owned()),
++        conclusion: Some("pass".to_owned()),
++        duration_seconds: Some(1.5),
++        tests: CaseCountsView {
++            total: 1,
++            passed: 1,
++            failed: 0,
++            skipped: 0,
++        },
++        plans: Vec::new(),
++    };
++    let value = serde_json::to_value(&view).expect("ChangeTestReport 序列化");
++    assert_eq!(
++        value,
++        serde_json::json!({
++            "generatedAt": "2026-12-11T07:49:32Z",
++            "conclusion": "pass",
++            "durationSeconds": 1.5,
++            "tests": {"total": 1, "passed": 1, "failed": 0, "skipped": 0},
++            "plans": []
++        }),
++        "ChangeTestReport camelCase 字段面逐字不变"
++    );
++}
+diff --git a/crates/infra/checks/src/testexec/mod.rs b/crates/infra/checks/src/testexec/mod.rs
+index f271e913dfde..6252d99bdfc1 100644
+--- a/crates/infra/checks/src/testexec/mod.rs
++++ b/crates/infra/checks/src/testexec/mod.rs
+@@ -629,7 +629,7 @@ fn suite_thresholds(plan: &TestPlan, suites: &[TestSuite]) -> CoverageThresholds
+                 suite.coverage.functions,
+             )
+         })
+-        .unwrap_or((80.0, 70.0, 75.0));
++        .unwrap_or((70.0, 60.0, 65.0));
+     CoverageThresholds {
+         lines,
+         branches,
+diff --git a/crates/infra/checks/src/testexec/mod_test.rs b/crates/infra/checks/src/testexec/mod_test.rs
+index 86c3045e34c9..2f16cff5f494 100644
+--- a/crates/infra/checks/src/testexec/mod_test.rs
++++ b/crates/infra/checks/src/testexec/mod_test.rs
+@@ -17,7 +17,7 @@ use super::detect::{to_posix, ResultsFormat, TestPlan};
+ use super::runner::PlanExecution;
+ use super::{
+     build_sub_report, execute, findings_brief, findings_detail, newest_input_mtime_ms, outcome,
+-    push_plan_head, ProcessTestExecution, TESTEXEC_TOTAL_BUDGET,
++    push_plan_head, suite_thresholds, ProcessTestExecution, TESTEXEC_TOTAL_BUDGET,
+ };
+ use checks::parser::CoverageFormat;
+ 
+@@ -5004,3 +5004,180 @@ async fn 无回调臂记录与sidecar形态与上抛臂一致() {
+         "命令段头不进 .log（与上抛臂同口径）: {log:?}"
+     );
+ }
++
++// ---------------------------------------------------------------------------
++// 本变更：suite 阈值末档兜底对齐 core/config 默认（A5-c）
++// 零 mock：纯函数 + 结构体字面量 fixture（逐例覆写 root / framework / coverage）
++// ---------------------------------------------------------------------------
++
++/// suite fixture（`config::TestSuite`）：覆盖率三阈值与 root / framework 由用例给值，
++/// 其余字段取中性与默认值。
++fn threshold_suite(
++    root: &str,
++    framework: config::TestFramework,
++    lines: f64,
++    branches: f64,
++    functions: f64,
++) -> config::TestSuite {
++    config::TestSuite {
++        root: root.to_owned(),
++        framework,
++        cwd: ".".to_owned(),
++        config: None,
++        includes: None,
++        excludes: None,
++        coverage: config::CoverageThresholds {
++            lines,
++            branches,
++            functions,
++        },
++        mutation: config::MutationConfig::default(),
++    }
++}
++
++/// 边界（AC-6）：`suites` 为空（四档全不命中）→ lines 70.0 / branches 60.0 / functions 65.0，
++/// 与 `config::CoverageThresholds::default()`（`COVERAGE_LINES_DEFAULT` /
++/// `COVERAGE_BRANCHES_DEFAULT` / `COVERAGE_FUNCTIONS_DEFAULT`）逐值相等。
++#[test]
++fn suite_thresholds_空suites回落缺省档与config默认逐值相等() {
++    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
++    let thresholds = suite_thresholds(&plan, &[]);
++    assert_eq!(
++        (thresholds.lines, thresholds.branches, thresholds.functions),
++        (70.0, 60.0, 65.0),
++        "空 suites 回落缺省档 70 / 60 / 65"
++    );
++    let defaults = config::CoverageThresholds::default();
++    assert_eq!(
++        (thresholds.lines, thresholds.branches, thresholds.functions),
++        (defaults.lines, defaults.branches, defaults.functions),
++        "缺省档与 core/config 默认阈值逐值相等"
++    );
++}
++
++/// 正向：第一档（framework + root 精确命中）返回命中 suite 的 `coverage` 三值（不被
++/// 框架档 / 首档抢占）。
++#[test]
++fn suite_thresholds_第一档精确命中不被前档抢占() {
++    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
++    let suites = vec![
++        threshold_suite(
++            "elsewhere",
++            config::TestFramework::NodeTest,
++            50.0,
++            55.0,
++            52.0,
++        ),
++        threshold_suite("app", config::TestFramework::NodeTest, 85.0, 75.0, 80.0),
++    ];
++    let thresholds = suite_thresholds(&plan, &suites);
++    assert_eq!(
++        (thresholds.lines, thresholds.branches, thresholds.functions),
++        (85.0, 75.0, 80.0),
++        "第一档返回命中 suite 的 coverage 三值"
++    );
++}
++
++/// 边界：root 归一——suite root `app/` 与 `app\` 均与 plan root `app` 同命中第一档
++/// （尾斜杠 / 反斜杠归一）。
++#[test]
++fn suite_thresholds_root尾斜杠与反斜杠归一命中第一档() {
++    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
++    for suite_root in ["app/", "app\\"] {
++        let suites = vec![
++            threshold_suite("other", config::TestFramework::NodeTest, 50.0, 55.0, 52.0),
++            threshold_suite(
++                suite_root,
++                config::TestFramework::NodeTest,
++                85.0,
++                75.0,
++                80.0,
++            ),
++        ];
++        let thresholds = suite_thresholds(&plan, &suites);
++        assert_eq!(
++            (thresholds.lines, thresholds.branches, thresholds.functions),
++            (85.0, 75.0, 80.0),
++            "suite root {suite_root:?} 归一后与 plan root 同命中第一档"
++        );
++    }
++}
++
++/// 正向：第二档（framework 命中、root 不同）返回该 framework 命中 suite 的阈值。
++#[test]
++fn suite_thresholds_第二档framework命中返回该suite阈值() {
++    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
++    let suites = vec![
++        threshold_suite("web", config::TestFramework::Jest, 10.0, 11.0, 12.0),
++        threshold_suite("pkg", config::TestFramework::NodeTest, 81.0, 72.0, 66.0),
++    ];
++    let thresholds = suite_thresholds(&plan, &suites);
++    assert_eq!(
++        (thresholds.lines, thresholds.branches, thresholds.functions),
++        (81.0, 72.0, 66.0),
++        "第二档返回 framework 命中 suite 的阈值"
++    );
++}
++
++/// 边界：第三档（无 framework 命中）返回 `suites.first()` 的阈值；多 suite 时取首项。
++#[test]
++fn suite_thresholds_第三档无framework命中返回首suite阈值() {
++    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
++    let suites = vec![
++        threshold_suite("web", config::TestFramework::Jest, 55.0, 45.0, 40.0),
++        threshold_suite("lib", config::TestFramework::Vitest, 60.0, 50.0, 45.0),
++    ];
++    let thresholds = suite_thresholds(&plan, &suites);
++    assert_eq!(
++        (thresholds.lines, thresholds.branches, thresholds.functions),
++        (55.0, 45.0, 40.0),
++        "第三档返回 suites.first() 的阈值（多 suite 取首项）"
++    );
++}
++
++/// 异常：`include_str!("mod.rs")` 内旧兜底字面量 `(80.0, 70.0, 75.0)` 零命中；
++/// `.unwrap_or((70.0, 60.0, 65.0))` 在场。
++#[test]
++fn suite_thresholds_旧兜底字面量零残留且新兜底在位() {
++    let source = include_str!("mod.rs");
++    assert!(
++        !source.contains("(80.0, 70.0, 75.0)"),
++        "旧兜底字面量 (80.0, 70.0, 75.0) 零命中"
++    );
++    assert!(
++        source.contains(".unwrap_or((70.0, 60.0, 65.0))"),
++        "新兜底 .unwrap_or((70.0, 60.0, 65.0)) 在场"
++    );
++}
++
++/// 回归：四档定位顺序 / 函数签名 / 返回类型零改动（无第五档）；`suite_thresholds` 保持
++/// 私有。
++#[test]
++fn suite_thresholds_四档定位顺序与签名零改动() {
++    let source = include_str!("mod.rs");
++    assert!(
++        source.contains(
++            "fn suite_thresholds(plan: &TestPlan, suites: &[TestSuite]) -> CoverageThresholds"
++        ),
++        "函数签名与返回类型零改动"
++    );
++    assert!(
++        !source.contains("pub fn suite_thresholds"),
++        "suite_thresholds 保持私有"
++    );
++
++    let start = source
++        .find("fn suite_thresholds(")
++        .expect("suite_thresholds 在场");
++    let end = source[start..]
++        .find("/// 用例状态计数")
++        .map(|offset| start + offset)
++        .expect("函数体下界在案");
++    let body = &source[start..end];
++    assert_eq!(
++        body.matches(".or_else(").count(),
++        2,
++        "第二档 / 第三档两处回落（无第五档）"
++    );
++    assert_eq!(body.matches(".unwrap_or(").count(), 1, "末档兜底仅一处");
++}

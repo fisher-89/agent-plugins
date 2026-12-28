@@ -5760,3 +5760,431 @@ fn 协议语料零schema词汇零命中() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// 本变更：`#### 用例` 表五列与 `预期` 列（A1）、协议类型形态 T3 / T10（A2）、
+// 诚实红灯与白盒补用例（A3）、三份边界表同口径（A5-d）
+// ---------------------------------------------------------------------------
+
+/// 五列列串（A1）：分隔符为 ` | `，依次 `测试对象` → `路径类型` → `测试条件` →
+/// `预期` → `迭代类型`。
+const FIVE_COLUMNS: &str = "测试对象 | 路径类型 | 测试条件 | 预期 | 迭代类型";
+
+/// 旧四列列串（已退役：`预期` 列缺席形态）。
+const RETIRED_FOUR_COLUMNS: &str = "测试对象 | 路径类型 | 测试条件 | 迭代类型";
+
+/// 边界表 `bool` 行（三态，最少 3）与 `int / number` 行（7 edge + 1 normal）。
+const BOUNDARY_BOOL_ROW: &str = "| bool | True, False, None（缺省未传） | 3 |";
+const BOUNDARY_NUMBER_ROW: &str =
+    "| int / number | 0, -1, MAX_INT, -0, NaN, ±Infinity, None/undefined | 7 edge + 1 normal |";
+
+/// 边界表逐字保留的既有行（`float` 行删除、其余行不动）。
+const KEPT_BOUNDARY_ROWS: [&str; 5] = [
+    r#"| str / string | "" (empty), 超长字符串 (>1000 chars), 特殊字符 (\n \0 emoji), None | 4 edge + 1 normal |"#,
+    "| list / array | [] (empty), [单元素], 超大列表, None | 4 edge + 1 normal |",
+    "| dict / object | {} (empty), 缺失必填字段, 多余字段, None | 4 edge + 1 normal |",
+    "| Optional[T] | None | 1 (merge with other boundaries) |",
+    "| Enum | 每个枚举值, 非法枚举值 | N+1 |",
+];
+
+/// 文本内恰一行的行切片（表行判据只认单行；零行 / 多行即红）。
+fn unique_line<'a>(text: &'a str, needle: &str) -> &'a str {
+    let hits: Vec<&str> = text.lines().filter(|line| line.contains(needle)).collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "含「{needle}」的行应恰一行，实际 {} 行",
+        hits.len()
+    );
+    hits[0]
+}
+
+/// 六形态在给定行内出现序严格递增（T3 / T10 同形同序判据）。
+fn assert_six_forms_in_order(line: &str, label: &str) {
+    let tokens = [
+        "Option<bool>",
+        "x?: boolean",
+        "x: boolean",
+        "Option<T>",
+        "变体",
+        "Vec<T>",
+        "T[]",
+        "Result<T, E>",
+    ];
+    let mut previous = 0usize;
+    let mut started = false;
+    for token in tokens {
+        let at = line
+            .find(token)
+            .unwrap_or_else(|| panic!("{label} 缺形态 token「{token}」：{line}"));
+        if started {
+            assert!(
+                at > previous,
+                "{label} 六形态顺序错位：{token} 出现在前序 token 之前"
+            );
+        }
+        started = true;
+        previous = at;
+    }
+}
+
+/// 正向 + 异常（A1-a）：`test-design-planner.md` 的 `#### 用例` 表列改五列、含
+/// `预期` 真值来源句与用例条件句；旧四列串与「四列」字样零命中。
+#[test]
+fn 测试设计规划者用例表五列与预期列() {
+    let text = prompt_text("test-design-planner");
+    assert!(
+        text.contains(FIVE_COLUMNS),
+        "planner 的 `#### 用例` 表列串为五列：缺 {FIVE_COLUMNS}"
+    );
+    assert!(
+        text.contains("`预期` 取自 spec / 契约 / 协议文件，MUST NOT 由实现代码反推"),
+        "planner 含 `预期` 真值来源句"
+    );
+    assert!(
+        text.contains("用例条件取 `design.md` 与 spec 的现行设计，MUST NOT 只从协议文件复述。"),
+        "planner 用例条件句逐字保留"
+    );
+    assert!(
+        !text.contains(RETIRED_FOUR_COLUMNS),
+        "旧四列串零命中：{RETIRED_FOUR_COLUMNS}"
+    );
+    assert!(!text.contains("四列"), "「四列」字样零命中");
+}
+
+/// 正向（A1-b）：`test-design-evaluator.md` 的 T8-U4 行含五列列串；「无 `测试文件` 列」逐字保留。
+#[test]
+fn 测试设计评估者T8U4列名五列() {
+    let text = prompt_text("test-design-evaluator");
+    let row = unique_line(&text, "| T8-U4 |");
+    assert!(row.contains(FIVE_COLUMNS), "T8-U4 行含五列列串：{row}");
+    assert!(
+        row.contains("无 `测试文件` 列"),
+        "T8-U4 的「无 `测试文件` 列」逐字保留：{row}"
+    );
+}
+
+/// 正向（A1-c）：`test-gen-generator.md` 过程 2 的 `用例` 表列串为五列；过程 7 句尾
+/// 含「，断言以 `预期` 列为准」。
+#[test]
+fn 测试生成者五列解析与断言以预期列为准() {
+    let text = prompt_text("test-gen-generator");
+    let step2 = unique_line(&text, "2. **读 test-design.md**");
+    assert!(
+        step2.contains(FIVE_COLUMNS),
+        "过程 2 用例表列串为五列：{step2}"
+    );
+    let step7 = unique_line(&text, "断言以 `预期` 列为准");
+    assert!(
+        step7.contains("，断言以 `预期` 列为准"),
+        "过程 7 句尾含「，断言以 `预期` 列为准」：{step7}"
+    );
+    assert!(
+        step7.contains("依 `用例` 表的 `路径类型` 与 `测试条件` 逐行实现"),
+        "过程 7 的边界用例句以 `用例` 表两列为依据：{step7}"
+    );
+}
+
+/// 正向（A1-d）：`test-gen-evaluator.md` 过程 3 逐行检查串含 `预期`；G3 含
+/// 「断言覆盖 `预期` 列」。
+#[test]
+fn 测试生成评估者逐表对照与G3预期列() {
+    let text = prompt_text("test-gen-evaluator");
+    let step3 = unique_line(&text, "3. 逐表对照");
+    assert!(
+        step3.contains("`预期`"),
+        "过程 3 逐行检查串含 `预期`：{step3}"
+    );
+    let g3 = unique_line(&text, "| G3 |");
+    assert!(
+        g3.contains("断言覆盖 `预期` 列"),
+        "G3 含「断言覆盖 `预期` 列」：{g3}"
+    );
+}
+
+/// 边界 + 异常（A1 / A3）：四份 md 五列列名逐字一致（分隔符 ` | `、次序一致）且
+/// 「无 `测试文件` 列」句逐字在案；「四列」与旧四列串零命中；generator 内
+/// 「白盒词表」零命中、「`用例` 表之外的用例」零残留。
+#[test]
+fn 旧四列与旧词零残留() {
+    for name in [
+        "test-design-planner",
+        "test-design-evaluator",
+        "test-gen-evaluator",
+        "test-gen-generator",
+    ] {
+        let text = prompt_text(name);
+        assert!(!text.contains("四列"), "{name} 内「四列」字样零命中");
+        assert!(
+            !text.contains(RETIRED_FOUR_COLUMNS),
+            "{name} 内旧四列串零命中"
+        );
+    }
+
+    // 三份声明列名的 md：五列列串逐字一致（分隔符 ` | ` 与次序由整串锚定）
+    for name in [
+        "test-design-planner",
+        "test-design-evaluator",
+        "test-gen-generator",
+    ] {
+        assert!(
+            prompt_text(name).contains(FIVE_COLUMNS),
+            "{name} 的列名串与五列逐字一致"
+        );
+    }
+    // 生成评估者：过程 3 逐行检查串按 `测试对象` → `路径类型` → `测试条件` → `预期` 出现
+    let gen_evaluator = prompt_text("test-gen-evaluator");
+    let step3 = unique_line(&gen_evaluator, "3. 逐表对照");
+    let mut previous = 0usize;
+    let mut started = false;
+    for token in ["`测试对象`", "`路径类型`", "`测试条件`", "`预期`"] {
+        let at = step3
+            .find(token)
+            .unwrap_or_else(|| panic!("生成评估者过程 3 缺列名 {token}：{step3}"));
+        if started {
+            assert!(at > previous, "生成评估者列名次序错位：{token}");
+        }
+        started = true;
+        previous = at;
+    }
+    assert!(
+        gen_evaluator.contains("迭代类型"),
+        "生成评估者仍含迭代类型列名"
+    );
+
+    assert!(
+        prompt_text("test-design-evaluator").contains("无 `测试文件` 列"),
+        "既有「无 `测试文件` 列」句逐字在案"
+    );
+
+    let generator = prompt_text("test-gen-generator");
+    assert!(
+        !generator.contains("白盒词表"),
+        "`test-gen-generator.md` 内「白盒词表」零命中"
+    );
+    assert!(
+        !generator.contains("`用例` 表之外的用例"),
+        "`test-gen-generator.md` 内「`用例` 表之外的用例」零残留"
+    );
+}
+
+/// 正向（A2 · T3）：T3 判断依据含六形态清单 + 无协议兜底句 + 「每个非法条件独立成例」+
+/// 负向零副作用串。
+#[test]
+fn 测试设计评估者T3协议类型形态与两格() {
+    let text = prompt_text("test-design-evaluator");
+    let row = unique_line(&text, "| T3 |");
+    for needle in [
+        "**协议类型形态**",
+        "`Option<bool>` / `x?: boolean`",
+        "三态（显式开 / 显式关 / 缺省未传）",
+        "`bool` / `x: boolean`",
+        "两态（MUST NOT 要求「缺省未传」）",
+        "`Option<T>`",
+        "补 null 态",
+        "`enum` 变体 / 字面量 union",
+        "每枚举值 + 非法值",
+        "`Vec<T>` / `T[]`",
+        "空 / 单 / 多",
+        "`Result<T, E>` 或抛错签名",
+        "至少一条异常用例",
+        "无协议或无该形态",
+        "参数类型边界映射参考",
+        "每个非法条件独立成例",
+        "一条用例不得并列两个及以上独立非法条件",
+        "零写盘、零计数、零广播、不改脏原对象",
+    ] {
+        assert!(row.contains(needle), "T3 行缺「{needle}」：{row}");
+    }
+    assert_six_forms_in_order(row, "T3");
+}
+
+/// 正向 + 边界（A2 · T10）：T10 行含「协议文件原文的类型形态」与六形态清单；四条既有
+/// 字面与 `| T10 | 契约面覆盖 |` 整串在场；T3 / T10 两行六形态清单同形同序。
+#[test]
+fn 测试设计评估者T10协议类型形态同形同序() {
+    let text = prompt_text("test-design-evaluator");
+    assert!(text.contains("| T10 | 契约面覆盖 |"), "T10 表行整串在场");
+    let row = unique_line(&text, "| T10 |");
+    for needle in [
+        "协议文件原文的类型形态",
+        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
+        "在 `#### 待测功能` 里有条目",
+        "在 `#### 用例` 里有用例",
+        "判据取引擎的接口面读数",
+        "`Option<bool>` / `x?: boolean` 三态（显式开 / 显式关 / 缺省未传）",
+        "`bool` / `x: boolean` 两态",
+        "`Option<T>` 可空 null 态",
+        "枚举变体每值 + 非法值",
+        "`Vec<T>` / `T[]` 空 / 单 / 多",
+        "`Result<T, E>` 或抛错签名至少一条异常用例",
+    ] {
+        assert!(row.contains(needle), "T10 行缺「{needle}」：{row}");
+    }
+
+    // 边界：T3 与 T10 两行六形态清单并排比对同形同序
+    let t3 = unique_line(&text, "| T3 |");
+    assert_six_forms_in_order(t3, "T3");
+    assert_six_forms_in_order(row, "T10");
+}
+
+/// 正向 + 边界（A2 · 读协议授权）：输入段授权句扩到 T10 类型形态与 T14 一致性核对并注明
+/// T11 只核存在性；过程 3 同口径；T11 行零「类型形态」字样（未扩面）。
+#[test]
+fn 测试设计评估者读协议授权T10与T14() {
+    let text = prompt_text("test-design-evaluator");
+    let input = unique_line(&text, "读取协议文件用于 T10 类型形态与 T14 一致性核对");
+    for needle in [
+        "读取协议文件用于 T10 类型形态与 T14 一致性核对",
+        "T11 只核存在性与明示的目标声明",
+        "T10 核协议类型形态在 `#### 用例` 表有对应边界行",
+        "T14 核 `design.md` 公共 API / 类型变更与协议文件是否一致",
+    ] {
+        assert!(
+            input.contains(needle),
+            "输入段授权句缺「{needle}」：{input}"
+        );
+    }
+    let step3 = unique_line(&text, "按 T10 / T14 读取协议文件");
+    assert!(
+        step3.contains("按 T10 / T14 读取协议文件"),
+        "过程 3 含「按 T10 / T14 读取协议文件」：{step3}"
+    );
+    assert!(
+        step3.contains("并核 T10 的类型形态边界行"),
+        "过程 3 含「并核 T10 的类型形态边界行」：{step3}"
+    );
+
+    // 边界（回归）：T11 行仍只核存在性与明示的目标声明（零「类型形态」字样）
+    let t11 = unique_line(&text, "| T11 |");
+    assert!(!t11.contains("类型形态"), "T11 行零「类型形态」字样：{t11}");
+    // 授权句零把 T11 扩到类型形态：T11 子句止于「，T10」，其内零「类型形态」
+    let clause_start = input
+        .find("T11 只核存在性与明示的目标声明")
+        .expect("T11 授权子句在场");
+    let clause_end = input[clause_start..]
+        .find("，T10")
+        .map(|offset| clause_start + offset)
+        .expect("T11 子句以「，T10」收束");
+    assert!(
+        !input[clause_start..clause_end].contains("类型形态"),
+        "授权句零把 T11 扩到类型形态"
+    );
+}
+
+/// 正向（A3）：`test-gen-generator.md` 的 `## Rules` 含诚实红灯全句且该 bullet 与
+/// 「只生成 test-design `用例` 表列出的用例」条相邻。
+#[test]
+fn 测试生成者诚实红灯Rule() {
+    let text = prompt_text("test-gen-generator");
+    let sentence = "不得为了让测试通过而修改断言迁就实现——预期与实现不符时，按 `用例` 表的 `预期` 列写断言并保持红灯，在报告中点名冲突。";
+    let rules_start = text.find("## Rules").expect("`## Rules` 段在场");
+    let rules = &text[rules_start..];
+    assert!(rules.contains(sentence), "`## Rules` 含诚实红灯全句");
+    assert!(
+        rules.contains(&format!(
+            "- {sentence}\n- 只生成 test-design `用例` 表列出的用例"
+        )),
+        "诚实红灯 bullet 与「只生成 test-design `用例` 表列出的用例」条相邻"
+    );
+}
+
+/// 正向 + 异常（A3）：白盒补用例条含前置条件 / 白盒维度 / `[白盒]` 标题 / 仍 MUST NOT
+/// 按源码公开导出另立用例；`## 间接覆盖` 禁令逐字保留；过程 3 同批收紧且与 `## Rules`
+/// 同口径；「`用例` 表之外的用例」与「白盒词表」零残留。
+#[test]
+fn 测试生成者白盒补用例与过程3收紧() {
+    let text = prompt_text("test-gen-generator");
+    let rule = unique_line(&text, "- 只生成 test-design `用例` 表列出的用例");
+    for needle in [
+        "`design.md` 无 `## 实现结构测绘` 节时",
+        "按白盒维度（见 `test-design-evaluator` 的 T3 类型形态）自行补白盒用例",
+        "describe 标题带 `[白盒]`",
+        "仍 MUST NOT 按源码公开导出另立用例",
+        "`## 间接覆盖` 表列出的内部文件不生成测试文件",
+    ] {
+        assert!(rule.contains(needle), "只生成条缺「{needle}」：{rule}");
+    }
+
+    let step3 = unique_line(&text, "3. **直接读受影响源文件**");
+    assert!(
+        step3.contains("MUST NOT 按源码公开导出枚举另立用例"),
+        "过程 3 收紧为「MUST NOT 按源码公开导出枚举另立用例」：{step3}"
+    );
+    for line in [step3, rule] {
+        assert!(
+            line.contains("MUST NOT 按源码公开导出"),
+            "过程 3 与 `## Rules` 的禁令核心同口径：{line}"
+        );
+        assert!(
+            line.contains("另立用例"),
+            "过程 3 与 `## Rules` 的禁令尾同口径：{line}"
+        );
+    }
+    assert!(
+        !text.contains("`用例` 表之外的用例"),
+        "「`用例` 表之外的用例」零残留"
+    );
+    assert!(!text.contains("白盒词表"), "「白盒词表」零命中");
+}
+
+/// 正向 + 边界 + 异常（A5-d）：三份 md（planner / evaluator / generator）边界表
+/// `bool` 行三态与 `int / number` 行同名同口径；既有行逐字保留且三表一致；独立
+/// `float` 行零命中；三表表名各自保留。
+#[test]
+fn 边界表三表同口径() {
+    let tables = [
+        (
+            "test-design-planner",
+            "### Parameter Type → Edge Case Systematic Mapping",
+        ),
+        ("test-design-evaluator", "### 参数类型边界映射参考"),
+        ("test-gen-generator", "### 参数类型 → 边界用例映射"),
+    ];
+    for (name, title) in tables {
+        let text = prompt_text(name);
+        assert!(text.contains(title), "{name} 边界表表名保留：{title}");
+        assert!(
+            text.contains(BOUNDARY_BOOL_ROW),
+            "{name} 的 bool 行三态：缺 {BOUNDARY_BOOL_ROW}"
+        );
+        assert!(
+            text.contains(BOUNDARY_NUMBER_ROW),
+            "{name} 的 int / number 行：缺 {BOUNDARY_NUMBER_ROW}"
+        );
+        for row in KEPT_BOUNDARY_ROWS {
+            assert!(text.contains(row), "{name} 的既有类型行逐字保留：缺 {row}");
+        }
+        assert!(
+            !text.contains("| float |"),
+            "{name} 内独立 `| float |` 行零命中"
+        );
+        for token in ["0", "-1", "MAX_INT", "None"] {
+            assert!(text.contains(token), "{name} 的边界 token {token} 仍在");
+        }
+    }
+}
+
+/// 回归（AC-8）：`| T10 | 契约面覆盖 |` 与 T10 四条既有 needle 逐字在场；`T1–T14`
+/// 口径在场、`T1–T11` 零残留（既有语料守卫原样复跑）。
+#[test]
+fn 既有守卫零必改() {
+    let text = prompt_text("test-design-evaluator");
+    assert!(
+        text.contains("| T10 | 契约面覆盖 |"),
+        "T10 表行整串逐字在场"
+    );
+    for needle in [
+        "协议的每个 `trait Ops` 方法 / `export declare` 与类型声明",
+        "在 `#### 待测功能` 里有条目",
+        "在 `#### 用例` 里有用例",
+        "判据取引擎的接口面读数",
+    ] {
+        assert!(
+            text.contains(needle),
+            "T10 四条既有 needle 逐字在场：缺「{needle}」"
+        );
+    }
+    assert!(text.contains("T1–T14"), "`T1–T14` 口径在场");
+    assert!(!text.contains("T1–T11"), "`T1–T11` 零残留");
+}

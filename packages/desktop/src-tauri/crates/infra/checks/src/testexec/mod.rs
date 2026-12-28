@@ -629,7 +629,7 @@ fn suite_thresholds(plan: &TestPlan, suites: &[TestSuite]) -> CoverageThresholds
                 suite.coverage.functions,
             )
         })
-        .unwrap_or((80.0, 70.0, 75.0));
+        .unwrap_or((70.0, 60.0, 65.0));
     CoverageThresholds {
         lines,
         branches,

@@ -2149,3 +2149,269 @@ fn decision_prompt清单遗漏归因段仅code_review注入() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// 本变更：`test-execution` 归因段的 F1–F6 归因序（A4）
+// ---------------------------------------------------------------------------
+
+/// F1–F6 归因序首行（渲染后的完整行）。
+const F_ORDER_LINE: &str = "**先排除测试代码自身缺陷**（F1 编译 → F2 夹具 / 前置 → F3 时序）→ 再疑**产码违约**（F5）→ 再疑**测试期望笔误**（F4）→ 最后是规范存疑（F6）。";
+
+/// F5 动作约束与「不许改断言迁就实现」红线行。
+const F5_RULE_LINE: &str =
+    "F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`；**MUST NOT 改断言迁就实现**。";
+
+/// 正向：`phase = "test-execution"` ⇒ prompt 含 F1–F6 四句归因序（先测试代码自身缺陷 →
+/// 产码违约 → 测试期望笔误 → 规范存疑）与 F5 只允许两条动作 / 不许改断言迁就实现；
+/// 既有 9 条 needle 与 `MUST NOT 擅自动范围外的代码` 逐字在场。
+#[test]
+fn 决策提示词测试执行F1至F6正向文本() {
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "test-execution".to_owned(),
+        ..base_input()
+    });
+
+    for needle in [
+        "**先排除测试代码自身缺陷**（F1 编译 → F2 夹具 / 前置 → F3 时序）",
+        "再疑**产码违约**（F5）",
+        "再疑**测试期望笔误**（F4）",
+        "最后是规范存疑（F6）",
+        "F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`",
+        "**MUST NOT 改断言迁就实现**",
+        F_ORDER_LINE,
+        F5_RULE_LINE,
+    ] {
+        assert!(
+            prompt.contains(needle),
+            "F1–F6 归因段缺「{needle}」：{prompt}"
+        );
+    }
+
+    // 既有 9 条 needle 与止损尾句逐字在场（回归）
+    for needle in [
+        "① **用例设计遗漏**",
+        "回溯 `test-design`",
+        "② **文档落后于代码**",
+        "③ **模块间依赖 / 接口设计不合理**",
+        "回溯 **契约写权相位**",
+        "test-only 的 `code-analyze`",
+        "`proposal` 亦可承接",
+        "`stop`，`reason` 写清根因 / 影响面 / 建议",
+        "`ask_user_question`",
+        "MUST NOT 擅自动范围外的代码",
+    ] {
+        assert!(
+            prompt.contains(needle),
+            "既有守卫 needle 逐字在场（缺「{needle}」）"
+        );
+    }
+
+    // ① / ② / ③ 三根因行逐字不变
+    for needle in [
+        "① **用例设计遗漏** —— 契约 / 文档已描述的场景、场景异常、边界没有对应用例",
+        "② **文档落后于代码** —— 契约没跟上实现",
+        "③ **模块间依赖 / 接口设计不合理** —— 模块里出现了与它职责不符的判定",
+    ] {
+        assert!(
+            prompt.contains(needle),
+            "三根因行逐字不变（缺「{needle}」）"
+        );
+    }
+}
+
+/// 边界：字面序 F1 → F2 → F3 → F5 → F4 → F6（六 token 的 `find` 索引严格递增、F5 索引
+/// < F4 索引、首括号不含 F4 且 F4 只在「再疑**测试期望笔误**（F4）」出现）；新段落在
+/// ③ 止损句之后、`MUST NOT 擅自动范围外的代码。` 之前。
+#[test]
+fn 决策提示词测试执行F1至F6字面序与插入位置() {
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "test-execution".to_owned(),
+        ..base_input()
+    });
+
+    let mut previous = 0usize;
+    for (index, token) in ["F1", "F2", "F3", "F5", "F4", "F6"].iter().enumerate() {
+        let at = prompt
+            .find(token)
+            .unwrap_or_else(|| panic!("F 归因 token {token} 应在场：{prompt}"));
+        if index > 0 {
+            assert!(
+                at > previous,
+                "字面序应严格递增：{token} 出现在前序 token 之前"
+            );
+        }
+        previous = at;
+    }
+
+    let f5_at = prompt.find("（F5）").expect("（F5）在案");
+    let f4_at = prompt.find("（F4）").expect("（F4）在案");
+    assert!(f5_at < f4_at, "F5 索引应小于 F4 索引");
+    assert_eq!(prompt.matches("F4").count(), 1, "F4 只出现一次");
+    let first_bracket = "（F1 编译 → F2 夹具 / 前置 → F3 时序）";
+    let first_bracket_at = prompt.find(first_bracket).expect("F1–F3 首括号在案");
+    assert!(
+        !prompt[first_bracket_at..first_bracket_at + first_bracket.len()].contains("F4"),
+        "首括号不含 F4"
+    );
+
+    // 插入位置：③ 止损句之后、`MUST NOT 擅自动范围外的代码。` 之前
+    let stop_loss_at = prompt
+        .find("或先经 `ask_user_question` 征询用户。")
+        .expect("③ 止损句在案");
+    let section_at = prompt
+        .find("**先排除测试代码自身缺陷**")
+        .expect("F1–F6 段首在案");
+    let tail_at = prompt
+        .find("MUST NOT 擅自动范围外的代码。")
+        .expect("止损尾句在案");
+    assert!(
+        stop_loss_at < section_at && section_at < tail_at,
+        "F1–F6 段落在 ③ 止损句之后、`MUST NOT 擅自动范围外的代码。` 之前（{stop_loss_at} / {section_at} / {tail_at}）"
+    );
+}
+
+/// 边界：`block_count(prompt, "## 覆盖率不足的归因框架") == 1`（不新增段题）；`## ` 段题
+/// 集合不新增标题；空 `fail_report` / 空 checklist / 空 allowed / 空 candidates 输入下
+/// F1–F6 段落仍在场（段内容与输入内容无关）。
+#[test]
+fn 决策提示词测试执行段题不新增且空输入仍在场() {
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "test-execution".to_owned(),
+        fail_report: "失败报告".to_owned(),
+        ..base_input()
+    });
+    assert_eq!(
+        block_count(&prompt, "## 覆盖率不足的归因框架"),
+        1,
+        "归因段题恰一处"
+    );
+    let headings: Vec<&str> = prompt
+        .lines()
+        .filter(|line| line.starts_with("## "))
+        .collect();
+    assert_eq!(
+        headings,
+        vec![
+            "## 失败相位报告",
+            "## 失败清单",
+            "## 覆盖率不足的归因框架",
+            "## 写权分工（缺陷类型 → 回哪个相位）",
+            "## 可回溯白名单（仅可从中选择 backtrack 目标；每项括注该相位可操作的声明产物）",
+            "## 候选相位最近一次评估报告",
+            "## 报告文件",
+            "## 决策协议（调用 finish_step 提交两选一动作，形状由工具 schema 给出）",
+        ],
+        "`## ` 段题集合不新增标题"
+    );
+
+    let bare = decision_prompt(&DecisionInput {
+        phase: "test-execution".to_owned(),
+        fail_report: String::new(),
+        fail_checklist: Vec::new(),
+        allowed: Vec::new(),
+        candidates: Vec::new(),
+        ..base_input()
+    });
+    for needle in [F_ORDER_LINE, F5_RULE_LINE] {
+        assert!(
+            bare.contains(needle),
+            "空输入下 F1–F6 仍在场（缺「{needle}」）"
+        );
+    }
+}
+
+/// 异常：新增段切片内 leak 三串零命中（新增文本自身不引入泄漏）；其它相位零归因段
+/// 标题、零 leak 三串、零新文案泄漏。
+#[test]
+fn 决策提示词测试执行新增段leak三串零命中() {
+    let prompt = decision_prompt(&DecisionInput {
+        phase: "test-execution".to_owned(),
+        ..base_input()
+    });
+    let start = prompt
+        .find("**先排除测试代码自身缺陷**")
+        .expect("F1–F6 段首在案");
+    let end = prompt
+        .find("MUST NOT 擅自动范围外的代码。")
+        .expect("止损尾句在案");
+    let slice = &prompt[start..end];
+    for leak in ["用例设计遗漏", "文档落后于代码", "擅自动范围外的代码"] {
+        assert!(
+            !slice.contains(leak),
+            "新增段切片内 leak 三串零命中（{leak}）：{slice}"
+        );
+    }
+
+    for phase in [
+        "implement",
+        "dev-design",
+        "code-review",
+        "test-gen",
+        "",
+        "test-execution ",
+    ] {
+        let other = decision_prompt(&DecisionInput {
+            phase: phase.to_owned(),
+            ..base_input()
+        });
+        assert_eq!(
+            block_count(&other, "覆盖率不足的归因框架"),
+            0,
+            "phase {phase:?} 零归因段标题"
+        );
+        for leak in [
+            "用例设计遗漏",
+            "文档落后于代码",
+            "擅自动范围外的代码",
+            "先排除测试代码自身缺陷",
+            "MUST NOT 改断言迁就实现",
+        ] {
+            assert!(!other.contains(leak), "phase {phase:?} 零泄漏（{leak}）");
+        }
+    }
+}
+
+/// 边界（源码自证）：`include_str!("prompt.rs")` 内 `## 覆盖率不足的归因框架` 字面量恰
+/// 一处、`fn phase_attribution_section(` 在场、`tera` 零命中；F1–F6 两行落在
+/// `"test-execution" =>` 臂的同一 `&'static str` 字面量内（`\n\` 续行；不新增 `format!` /
+/// 第二份文案 / 新段题）。
+#[test]
+fn prompt源F1至F6段文本单点自证() {
+    let source = include_str!("prompt.rs");
+    assert_eq!(
+        source.matches("## 覆盖率不足的归因框架").count(),
+        1,
+        "归因段文案单点（恰一处字面量）"
+    );
+    assert!(
+        source.contains("fn phase_attribution_section("),
+        "归因段经单点函数产出"
+    );
+    assert!(!source.to_lowercase().contains("tera"), "零 Tera 外部模板");
+
+    let arm_start = source
+        .find("\"test-execution\" =>")
+        .expect("test-execution 臂在场");
+    let arm_end = source[arm_start..]
+        .find("\"code-analyze\" =>")
+        .map(|offset| arm_start + offset)
+        .expect("code-analyze 臂紧随其后");
+    let arm = &source[arm_start..arm_end];
+
+    let expected_source = r#"（F1 编译 → F2 夹具 / 前置 → F3 时序）→ 再疑**产码违约**（F5）→ \
+再疑**测试期望笔误**（F4）→ 最后是规范存疑（F6）。\n\
+F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`；**MUST NOT 改断言迁就实现**。\n\
+MUST NOT 擅自动范围外的代码。""#;
+    assert!(
+        arm.contains(expected_source),
+        "F1–F6 两行落在同一 `&'static str` 字面量内（续行）：{arm}"
+    );
+    assert!(
+        arm.matches("## ").count() == 1,
+        "test-execution 臂内不新增段题：{arm}"
+    );
+    assert!(
+        !arm.contains("format!("),
+        "test-execution 臂内不新增 format! / 第二份文案"
+    );
+}

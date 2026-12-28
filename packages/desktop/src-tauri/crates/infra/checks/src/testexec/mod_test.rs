@@ -17,7 +17,7 @@ use super::detect::{to_posix, ResultsFormat, TestPlan};
 use super::runner::PlanExecution;
 use super::{
     build_sub_report, execute, findings_brief, findings_detail, newest_input_mtime_ms, outcome,
-    push_plan_head, ProcessTestExecution, TESTEXEC_TOTAL_BUDGET,
+    push_plan_head, suite_thresholds, ProcessTestExecution, TESTEXEC_TOTAL_BUDGET,
 };
 use checks::parser::CoverageFormat;
 
@@ -5003,4 +5003,181 @@ async fn 无回调臂记录与sidecar形态与上抛臂一致() {
         !log.contains("=== plan app_node-test · node-test ==="),
         "命令段头不进 .log（与上抛臂同口径）: {log:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 本变更：suite 阈值末档兜底对齐 core/config 默认（A5-c）
+// 零 mock：纯函数 + 结构体字面量 fixture（逐例覆写 root / framework / coverage）
+// ---------------------------------------------------------------------------
+
+/// suite fixture（`config::TestSuite`）：覆盖率三阈值与 root / framework 由用例给值，
+/// 其余字段取中性与默认值。
+fn threshold_suite(
+    root: &str,
+    framework: config::TestFramework,
+    lines: f64,
+    branches: f64,
+    functions: f64,
+) -> config::TestSuite {
+    config::TestSuite {
+        root: root.to_owned(),
+        framework,
+        cwd: ".".to_owned(),
+        config: None,
+        includes: None,
+        excludes: None,
+        coverage: config::CoverageThresholds {
+            lines,
+            branches,
+            functions,
+        },
+        mutation: config::MutationConfig::default(),
+    }
+}
+
+/// 边界（AC-6）：`suites` 为空（四档全不命中）→ lines 70.0 / branches 60.0 / functions 65.0，
+/// 与 `config::CoverageThresholds::default()`（`COVERAGE_LINES_DEFAULT` /
+/// `COVERAGE_BRANCHES_DEFAULT` / `COVERAGE_FUNCTIONS_DEFAULT`）逐值相等。
+#[test]
+fn suite_thresholds_空suites回落缺省档与config默认逐值相等() {
+    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
+    let thresholds = suite_thresholds(&plan, &[]);
+    assert_eq!(
+        (thresholds.lines, thresholds.branches, thresholds.functions),
+        (70.0, 60.0, 65.0),
+        "空 suites 回落缺省档 70 / 60 / 65"
+    );
+    let defaults = config::CoverageThresholds::default();
+    assert_eq!(
+        (thresholds.lines, thresholds.branches, thresholds.functions),
+        (defaults.lines, defaults.branches, defaults.functions),
+        "缺省档与 core/config 默认阈值逐值相等"
+    );
+}
+
+/// 正向：第一档（framework + root 精确命中）返回命中 suite 的 `coverage` 三值（不被
+/// 框架档 / 首档抢占）。
+#[test]
+fn suite_thresholds_第一档精确命中不被前档抢占() {
+    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
+    let suites = vec![
+        threshold_suite(
+            "elsewhere",
+            config::TestFramework::NodeTest,
+            50.0,
+            55.0,
+            52.0,
+        ),
+        threshold_suite("app", config::TestFramework::NodeTest, 85.0, 75.0, 80.0),
+    ];
+    let thresholds = suite_thresholds(&plan, &suites);
+    assert_eq!(
+        (thresholds.lines, thresholds.branches, thresholds.functions),
+        (85.0, 75.0, 80.0),
+        "第一档返回命中 suite 的 coverage 三值"
+    );
+}
+
+/// 边界：root 归一——suite root `app/` 与 `app\` 均与 plan root `app` 同命中第一档
+/// （尾斜杠 / 反斜杠归一）。
+#[test]
+fn suite_thresholds_root尾斜杠与反斜杠归一命中第一档() {
+    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
+    for suite_root in ["app/", "app\\"] {
+        let suites = vec![
+            threshold_suite("other", config::TestFramework::NodeTest, 50.0, 55.0, 52.0),
+            threshold_suite(
+                suite_root,
+                config::TestFramework::NodeTest,
+                85.0,
+                75.0,
+                80.0,
+            ),
+        ];
+        let thresholds = suite_thresholds(&plan, &suites);
+        assert_eq!(
+            (thresholds.lines, thresholds.branches, thresholds.functions),
+            (85.0, 75.0, 80.0),
+            "suite root {suite_root:?} 归一后与 plan root 同命中第一档"
+        );
+    }
+}
+
+/// 正向：第二档（framework 命中、root 不同）返回该 framework 命中 suite 的阈值。
+#[test]
+fn suite_thresholds_第二档framework命中返回该suite阈值() {
+    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
+    let suites = vec![
+        threshold_suite("web", config::TestFramework::Jest, 10.0, 11.0, 12.0),
+        threshold_suite("pkg", config::TestFramework::NodeTest, 81.0, 72.0, 66.0),
+    ];
+    let thresholds = suite_thresholds(&plan, &suites);
+    assert_eq!(
+        (thresholds.lines, thresholds.branches, thresholds.functions),
+        (81.0, 72.0, 66.0),
+        "第二档返回 framework 命中 suite 的阈值"
+    );
+}
+
+/// 边界：第三档（无 framework 命中）返回 `suites.first()` 的阈值；多 suite 时取首项。
+#[test]
+fn suite_thresholds_第三档无framework命中返回首suite阈值() {
+    let plan = head_plan("app_node-test", "node-test", &["src/add.test.mjs"]);
+    let suites = vec![
+        threshold_suite("web", config::TestFramework::Jest, 55.0, 45.0, 40.0),
+        threshold_suite("lib", config::TestFramework::Vitest, 60.0, 50.0, 45.0),
+    ];
+    let thresholds = suite_thresholds(&plan, &suites);
+    assert_eq!(
+        (thresholds.lines, thresholds.branches, thresholds.functions),
+        (55.0, 45.0, 40.0),
+        "第三档返回 suites.first() 的阈值（多 suite 取首项）"
+    );
+}
+
+/// 异常：`include_str!("mod.rs")` 内旧兜底字面量 `(80.0, 70.0, 75.0)` 零命中；
+/// `.unwrap_or((70.0, 60.0, 65.0))` 在场。
+#[test]
+fn suite_thresholds_旧兜底字面量零残留且新兜底在位() {
+    let source = include_str!("mod.rs");
+    assert!(
+        !source.contains("(80.0, 70.0, 75.0)"),
+        "旧兜底字面量 (80.0, 70.0, 75.0) 零命中"
+    );
+    assert!(
+        source.contains(".unwrap_or((70.0, 60.0, 65.0))"),
+        "新兜底 .unwrap_or((70.0, 60.0, 65.0)) 在场"
+    );
+}
+
+/// 回归：四档定位顺序 / 函数签名 / 返回类型零改动（无第五档）；`suite_thresholds` 保持
+/// 私有。
+#[test]
+fn suite_thresholds_四档定位顺序与签名零改动() {
+    let source = include_str!("mod.rs");
+    assert!(
+        source.contains(
+            "fn suite_thresholds(plan: &TestPlan, suites: &[TestSuite]) -> CoverageThresholds"
+        ),
+        "函数签名与返回类型零改动"
+    );
+    assert!(
+        !source.contains("pub fn suite_thresholds"),
+        "suite_thresholds 保持私有"
+    );
+
+    let start = source
+        .find("fn suite_thresholds(")
+        .expect("suite_thresholds 在场");
+    let end = source[start..]
+        .find("/// 用例状态计数")
+        .map(|offset| start + offset)
+        .expect("函数体下界在案");
+    let body = &source[start..end];
+    assert_eq!(
+        body.matches(".or_else(").count(),
+        2,
+        "第二档 / 第三档两处回落（无第五档）"
+    );
+    assert_eq!(body.matches(".unwrap_or(").count(), 1, "末档兜底仅一处");
 }

@@ -90,7 +90,10 @@ fn phase_attribution_section(phase: &str) -> &'static str {
 错误的设计实现了一遍）\n\
    ⚠ 此类问题往往是存量债务，修复可能牵动本次变更范围之外的模块。动手前先对比 \
 `proposal.md` 的「变更范围」：改动落在范围内 ⇒ 回溯契约写权相位；需要范围外重构 ⇒ \
-`stop`，`reason` 写清根因 / 影响面 / 建议——或先经 `ask_user_question` 征询用户。\
+`stop`，`reason` 写清根因 / 影响面 / 建议——或先经 `ask_user_question` 征询用户。\n\
+**先排除测试代码自身缺陷**（F1 编译 → F2 夹具 / 前置 → F3 时序）→ 再疑**产码违约**（F5）→ \
+再疑**测试期望笔误**（F4）→ 最后是规范存疑（F6）。\n\
+F5 只允许「按正确契约修产码」或 `stop` / `ask_user_question`；**MUST NOT 改断言迁就实现**。\n\
 MUST NOT 擅自动范围外的代码。"
         }
         "code-analyze" => {

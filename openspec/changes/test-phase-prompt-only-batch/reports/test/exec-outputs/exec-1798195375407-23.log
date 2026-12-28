@@ -1,0 +1,142 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\notification)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\infra\store)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\infra\archi)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\infra\checks)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\infra\agent)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri\crates\core\workflow)
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-phase-prompt-only-batch\packages\desktop\src-tauri)
+error[E0369]: binary operation `==` cannot be applied to type `static_check::ProcessStaticCheck`
+  --> crates\infra\checks\src\lib_test.rs:32:5
+   |
+32 | /     assert_eq!(
+33 | |         static_check, ProcessStaticCheck,
+34 | |         "ProcessStaticCheck Copy + Eq"
+35 | |     );
+   | |     ^
+   | |     |
+   | |_____static_check::ProcessStaticCheck
+   |       static_check::ProcessStaticCheck
+   |
+note: an implementation of `std::cmp::PartialEq` might be missing for `static_check::ProcessStaticCheck`
+  --> crates\infra\checks\src\static_check.rs:22:1
+   |
+22 | pub struct ProcessStaticCheck;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ must implement `std::cmp::PartialEq`
+help: consider annotating `static_check::ProcessStaticCheck` with `#[derive(PartialEq)]`
+  --> crates\infra\checks\src\static_check.rs:22:1
+   |
+22 + #[derive(PartialEq)]
+23 | pub struct ProcessStaticCheck;
+   |
+
+error[E0277]: `static_check::ProcessStaticCheck` doesn't implement `std::fmt::Debug`
+  --> crates\infra\checks\src\lib_test.rs:32:5
+   |
+32 | /     assert_eq!(
+33 | |         static_check, ProcessStaticCheck,
+34 | |         "ProcessStaticCheck Copy + Eq"
+35 | |     );
+   | |_____^ the trait `std::fmt::Debug` is not implemented for `static_check::ProcessStaticCheck`
+   |
+   = note: add `#[derive(Debug)]` to `static_check::ProcessStaticCheck` or manually `impl std::fmt::Debug for static_check::ProcessStaticCheck`
+help: consider annotating `static_check::ProcessStaticCheck` with `#[derive(Debug)]`
+  --> crates\infra\checks\src\static_check.rs:22:1
+   |
+22 + #[derive(Debug)]
+23 | pub struct ProcessStaticCheck;
+   |
+
+error[E0369]: binary operation `==` cannot be applied to type `testexec::ProcessTestExecution`
+  --> crates\infra\checks\src\lib_test.rs:37:5
+   |
+37 | /     assert_eq!(
+38 | |         test_execution, ProcessTestExecution,
+39 | |         "ProcessTestExecution Copy + Eq"
+40 | |     );
+   | |     ^
+   | |     |
+   | |_____testexec::ProcessTestExecution
+   |       testexec::ProcessTestExecution
+   |
+note: an implementation of `std::cmp::PartialEq` might be missing for `testexec::ProcessTestExecution`
+  --> crates\infra\checks\src\testexec\mod.rs:62:1
+   |
+62 | pub struct ProcessTestExecution;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ must implement `std::cmp::PartialEq`
+help: consider annotating `testexec::ProcessTestExecution` with `#[derive(PartialEq)]`
+  --> crates\infra\checks\src\testexec\mod.rs:62:1
+   |
+62 + #[derive(PartialEq)]
+63 | pub struct ProcessTestExecution;
+   |
+
+error[E0277]: `testexec::ProcessTestExecution` doesn't implement `std::fmt::Debug`
+  --> crates\infra\checks\src\lib_test.rs:37:5
+   |
+37 | /     assert_eq!(
+38 | |         test_execution, ProcessTestExecution,
+39 | |         "ProcessTestExecution Copy + Eq"
+40 | |     );
+   | |_____^ the trait `std::fmt::Debug` is not implemented for `testexec::ProcessTestExecution`
+   |
+   = note: add `#[derive(Debug)]` to `testexec::ProcessTestExecution` or manually `impl std::fmt::Debug for testexec::ProcessTestExecution`
+help: consider annotating `testexec::ProcessTestExecution` with `#[derive(Debug)]`
+  --> crates\infra\checks\src\testexec\mod.rs:62:1
+   |
+62 + #[derive(Debug)]
+63 | pub struct ProcessTestExecution;
+   |
+
+error[E0369]: binary operation `==` cannot be applied to type `mutation::ProcessMutation`
+   --> crates\infra\checks\src\lib_test.rs:42:5
+    |
+ 42 |     assert_eq!(mutation, ProcessMutation, "ProcessMutation Copy + Eq");
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |     |
+    |     mutation::ProcessMutation
+    |     mutation::ProcessMutation
+    |
+note: an implementation of `std::cmp::PartialEq` might be missing for `mutation::ProcessMutation`
+   --> crates\infra\checks\src\mutation\mod.rs:184:1
+    |
+184 | pub struct ProcessMutation;
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^ must implement `std::cmp::PartialEq`
+help: consider annotating `mutation::ProcessMutation` with `#[derive(PartialEq)]`
+   --> crates\infra\checks\src\mutation\mod.rs:184:1
+    |
+184 + #[derive(PartialEq)]
+185 | pub struct ProcessMutation;
+    |
+
+error[E0277]: `mutation::ProcessMutation` doesn't implement `std::fmt::Debug`
+   --> crates\infra\checks\src\lib_test.rs:42:5
+    |
+ 42 |     assert_eq!(mutation, ProcessMutation, "ProcessMutation Copy + Eq");
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `std::fmt::Debug` is not implemented for `mutation::ProcessMutation`
+    |
+    = note: add `#[derive(Debug)]` to `mutation::ProcessMutation` or manually `impl std::fmt::Debug for mutation::ProcessMutation`
+help: consider annotating `mutation::ProcessMutation` with `#[derive(Debug)]`
+   --> crates\infra\checks\src\mutation\mod.rs:184:1
+    |
+184 + #[derive(Debug)]
+185 | pub struct ProcessMutation;
+    |
+
+Some errors have detailed explanations: E0277, E0369.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `checks-runtime` (lib test) due to 9 previous errors
+warning: build failed, waiting for other jobs to finish...
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

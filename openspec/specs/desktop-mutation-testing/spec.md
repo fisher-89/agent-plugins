@@ -76,7 +76,7 @@
 
 ### Requirement: score 口径与逐 suite 阈值判定
 
-突变得分 SHALL 沿既有公式：`score = (killed + timeout) / (total - ignored - compileError - runtimeError)`（分母排除 ignored + compileError + runtimeError；分母为 0 → 100.0），MUST NOT 引入百分比平均等新口径。阈值 SHALL 取 suite 配置 `mutation.score`（`.dev-team/config.json` 既有字段：desktop 80 / src-tauri 70）。门禁结论 SHALL 为逐 suite 判定、全过即 pass（任一 suite `score < threshold` 即 fail）。多 suite 计数归并 SHALL 沿 `merge_mutation_blocks` 既有计数求和公式（桶块当输入，MUST NOT 新增归并公式）。归并 MutationBlock SHALL **只服务载荷展示**（`MutationTestOutcome.score` / `threshold` / `counts`），MUST NOT 落 `summary.json`——summary 已无 `mutation` 位（原回填面 `backfill_summary` 与 `aggregate_mutation` 一并退役）。载荷 score 是**展示口径**（计数求和后按首块阈值换算），MUST NOT 作门禁判据——门禁判据恒为逐 suite `pass` 布尔（`suite_results.iter().all(|(_, block)| block.pass)`），本变更对该判据零改动。
+突变得分 SHALL 沿既有公式：`score = (killed + timeout) / (total - ignored - compileError - runtimeError)`（分母排除 ignored + compileError + runtimeError；分母为 0 → 100.0），MUST NOT 引入百分比平均等新口径。阈值 SHALL 取 suite 配置 `mutation.score`（`.dev-team/config.json` 既有字段：desktop 60 / src-tauri 60）。门禁结论 SHALL 为逐 suite 判定、全过即 pass（任一 suite `score < threshold` 即 fail）。多 suite 计数归并 SHALL 沿 `merge_mutation_blocks` 既有计数求和公式（桶块当输入，MUST NOT 新增归并公式）。归并 MutationBlock SHALL **只服务载荷展示**（`MutationTestOutcome.score` / `threshold` / `counts`），MUST NOT 落 `summary.json`——summary 已无 `mutation` 位（原回填面 `backfill_summary` 与 `aggregate_mutation` 一并退役）。载荷 score 是**展示口径**（计数求和后按首块阈值换算），MUST NOT 作门禁判据——门禁判据恒为逐 suite `pass` 布尔（`suite_results.iter().all(|(_, block)| block.pass)`），本变更对该判据零改动。
 
 #### Scenario: 公式与分母排除
 
@@ -85,8 +85,8 @@
 
 #### Scenario: 逐 suite 判定全过即 pass
 
-- **WHEN** 一次 MutationTest 覆盖 desktop（阈值 80）与 src-tauri（阈值 70）两 suite，得分 82 / 68
-- **THEN** 门禁结论 fail（src-tauri 未达标），反馈携未达标 suite 的 score / threshold 与报告路径清单
+- **WHEN** 一次 MutationTest 覆盖 desktop（阈值 60）与 src-tauri（阈值 60）两 suite，得分 52 / 68
+- **THEN** 门禁结论 fail（desktop 未达标），反馈携未达标 suite 的 score / threshold 与报告路径清单
 
 #### Scenario: 归并块只做载荷不落盘
 

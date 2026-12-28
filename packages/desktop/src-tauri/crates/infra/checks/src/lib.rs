@@ -12,6 +12,9 @@ pub use static_check::ProcessStaticCheck;
 pub use testexec::ProcessTestExecution;
 
 #[cfg(test)]
+mod lib_test;
+
+#[cfg(test)]
 mod static_check_test;
 
 #[cfg(test)]
