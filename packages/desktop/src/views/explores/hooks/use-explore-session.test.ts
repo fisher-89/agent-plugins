@@ -353,7 +353,7 @@ describe('useExploreSession：send 拼接 stance 与当前会话续话（AC-9，
     expect(invokeMock.mock.calls.filter(([name]) => name === 'agent_stop')).toHaveLength(0);
   });
 
-  it('运行中重复 send：被抑制（running 门闩），不并发发起第二条轮', async () => {
+  it('运行中重复 send：入队并软停止当前步（不并发发起第二条轮），轮收口后自动发出队首', async () => {
     // 提前 resolve 的 running 轮行即库态 running 来源（在挂流门闩的旁证）
     const { result } = await mounted();
     expect(result.current.session.chain).toHaveLength(2);
@@ -368,14 +368,23 @@ describe('useExploreSession：send 拼接 stance 与当前会话续话（AC-9，
     });
     await act(async () => {});
     expect(invokeMock.mock.calls.filter(([name]) => name === 'agent_start')).toHaveLength(1);
+    expect(result.current.session.queued).toEqual([{ id: 1, text: SEND_INPUT.prompt }]);
+    expect(invokeMock).toHaveBeenCalledWith('agent_interrupt', {
+      root: ROOT,
+      sessionId: 'ses-13-1727000001000',
+    });
 
-    // 终态轮行信封回流 → running 复位（收口以库内重放收敛）
+    // 终态轮行信封回流 → running 复位（收口以库内重放收敛）→ 队列自动发出队首
     sessionsResult = [
       sessionSummary([turn(11), turn(12), turn(13, 'stopped', 'ses-13-1727000001000')]),
     ];
     deliverRecord(turn(13, 'stopped', 'ses-13-1727000001000'));
     await waitFor(() => expect(result.current.session.running).toBe(false));
-    expect(invokeMock.mock.calls.filter(([name]) => name === 'agent_start')).toHaveLength(1);
+    await waitFor(() =>
+      expect(invokeMock.mock.calls.filter(([name]) => name === 'agent_start')).toHaveLength(2),
+    );
+    expect(startCallArgs().prompt).toBe(SEND_INPUT.prompt);
+    expect(result.current.session.queued).toEqual([]);
   });
 
   it('send 成功后实时 Channel 事件信封（ipc: event）累积进 events', async () => {
@@ -662,7 +671,7 @@ describe('useExploreSession：send 注入 record.name（AC-4 组装半边）', (
     await act(async () => {});
     expect(String(startCallArgs().prompt)).toBe(SEND_INPUT.prompt);
 
-    // 轮终态回流闭流，解除 running 门闩
+    // 轮终态回流闭流
     deliverRecord(turn(13, 'completed', 'ses-13-1727000001000'));
     await waitFor(() => expect(result.current.session.running).toBe(false));
 

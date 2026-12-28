@@ -3335,7 +3335,9 @@ describe('源码自证锚：旧实现零命中与右栏载荷来源（本变更�
 
 describe('模块文档随动读盘核对（C13 · 无归属契约资产）', () => {
   const DOC_REL = '.dev-team/architecture/models/Desktop/Views/Architecture.md';
-  const SCHEMA_REL = '.dev-team/architecture/models/Desktop/Views/Architecture.schema.json';
+  const MODEL_REL = '.dev-team/architecture/models/Desktop/Views/Architecture.toml';
+  const RETIRED_SCHEMA_REL = '.dev-team/architecture/models/Desktop/Views/Architecture.schema.json';
+  const PROTOCOL_REL = 'packages/desktop/src/views/architecture/index.i.ts';
 
   // 突变沙箱把 `packages/desktop` 复制进 `<change>/reports/test/.../mutation/_stryker-tmp/sandbox-*`，
   // `.dev-team` 不进沙箱 ⇒ 相对 `packages/desktop` 的 `../..` 落不到仓库根。
@@ -3354,7 +3356,9 @@ describe('模块文档随动读盘核对（C13 · 无归属契约资产）', () 
     throw new Error(`未定位仓库根：自 ${anchors.join(' / ')} 上溯均未见 ${DOC_REL}`);
   };
   const DOC = (): string => resolve(repoRoot(), DOC_REL);
-  const SCHEMA = (): string => resolve(repoRoot(), SCHEMA_REL);
+  const MODEL = (): string => resolve(repoRoot(), MODEL_REL);
+  const RETIRED_SCHEMA = (): string => resolve(repoRoot(), RETIRED_SCHEMA_REL);
+  const PROTOCOL = (): string => resolve(repoRoot(), PROTOCOL_REL);
 
   it('应让已删行为措辞在模块文档零残留', () => {
     const doc = readFileSync(DOC(), 'utf8');
@@ -3392,17 +3396,14 @@ describe('模块文档随动读盘核对（C13 · 无归属契约资产）', () 
     expect(doc, '豁免行标题在位').toContain('临时屏蔽');
   });
 
-  it('应维持契约面留白且不写接口定义（436 B、$defs / properties 皆空）', () => {
+  it('应维持契约面留白且不写接口定义（模型 api = "none"、schema 已清盘、协议未写）', () => {
     const doc = readFileSync(DOC(), 'utf8');
     expect(doc, '「契约面留白」段仍在').toContain('## 契约面留白');
 
-    const raw = readFileSync(SCHEMA());
-    expect(raw.length, '接口定义留白未写（436 B）').toBe(436);
-    const schema = JSON.parse(raw.toString('utf8')) as {
-      $defs?: Record<string, unknown>;
-      properties?: Record<string, unknown>;
-    };
-    expect(schema.$defs, '留白 schema 零 $defs').toEqual({});
-    expect(schema.properties, '留白 schema 零 properties').toEqual({});
+    const model = readFileSync(MODEL(), 'utf8');
+    expect(model, '模型显式 api = "none"（尚未定义 i 文件）').toContain('api = "none"');
+    expect(existsSync(PROTOCOL()), '协议文件未写（契约面留白）').toBe(false);
+
+    expect(existsSync(RETIRED_SCHEMA()), '退役的 .schema.json 已清盘').toBe(false);
   });
 });
