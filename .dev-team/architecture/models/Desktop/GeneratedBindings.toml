@@ -1,0 +1,7 @@
+# Desktop.GeneratedBindings
+[element."Desktop.GeneratedBindings"]
+kind = "module"
+api = "none"
+entry = "none"
+path = ["./packages/desktop/src/types/generated/"]
+summary = "IPC 命令面与出线 DTO 的 TypeScript 投影（tauri-specta 生成，勿手改）"

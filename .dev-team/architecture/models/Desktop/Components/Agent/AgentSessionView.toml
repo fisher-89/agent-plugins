@@ -1,0 +1,36 @@
+# Desktop.Components.Agent.AgentSessionView
+[element."Desktop.Components.Agent.AgentSessionView"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/agent-session-view.tsx"]
+summary = "整段会话视图（含命令面类型驱动的状态）"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-session-view.tsx"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentSessionView"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentSessionView"
+to = "Desktop.Components.Agent.AgentError"
+desc = "错误行交由专门组件呈现"
+apis = ["latestAgentFailure"]
+types = ["AgentFailure"]
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentSessionView"
+to = "Desktop.Components.Agent.AgentMessages"
+desc = "消息列表由独立组件组装"
+apis = ["AgentMessages"]
+types = ["AskAnswerActions"]
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentSessionView"
+to = "Desktop.Components.Ui"
+desc = "使用徽标等原语呈现会话状态"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentSessionView"
+to = "Desktop.Components.Standard.Drawer"
+desc = "会话前言以标准抽屉展开"

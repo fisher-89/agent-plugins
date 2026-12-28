@@ -1,0 +1,12 @@
+# Backend.Core.Checks
+[element."Backend.Core.Checks"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/core/checks/"]
+summary = "测试报告语义与检查结论的领域规则"
+entry = "./packages/desktop/src-tauri/crates/core/checks/src/lib.rs"
+
+[[relation]]
+from = "Backend.Core.Checks"
+to = "Backend.Core.Config"
+desc = "按工作区测试配置取阈值与框架口径"
+types = ["TestSuite"]

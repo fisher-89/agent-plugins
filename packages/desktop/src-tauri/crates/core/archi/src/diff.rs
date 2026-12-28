@@ -1,5 +1,5 @@
 #[path = "diff.i.rs"]
-pub mod api_gen;
+pub mod _api;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::Model;

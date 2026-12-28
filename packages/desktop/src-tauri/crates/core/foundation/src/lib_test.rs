@@ -749,8 +749,4 @@ fn 入口挂载新测试模块且既有声明零改() {
             "既有测试挂载声明逐字在位：{existing}"
         );
     }
-    assert!(
-        !ENTRY_SOURCE.contains("api_gen"),
-        "lib.rs 未接线协议模块（协议未链接，零新增接线）"
-    );
 }

@@ -1,0 +1,32 @@
+# Backend.Core.Archi.Api
+[element."Backend.Core.Archi.Api"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/api/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/api/"]
+summary = "契约面：接口装载与十一判据求值、声明抽取、协议格式化、路径派生与生成物比对"
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Archi.Drift"
+desc = "判据定级与事实面：判据求值读漂移严重度与元素的代码事实"
+apis = ["ApiFindingSeverity", "ArchiApiFindingKind", "severity"]
+types = ["ArchiApiFinding", "ArchiDriftOccurrence", "ElementFacts"]
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Archi.Dto"
+desc = "契约判据与声明抽取读线面词汇与元素视图"
+apis = ["EntryAbsence"]
+types = ["ArchiApiCheck", "ArchiApiRef", "ArchiApiWriteOutcome", "ArchiElement", "ArchiReexportAlias", "ArchiRelation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Archi.Scan"
+desc = "声明抽取复用扫描面的归属索引与 TS specifier 解析"
+apis = ["Owner", "OwnerIndex", "TsResolver"]
+
+[[relation]]
+from = "Backend.Core.Archi.Api"
+to = "Backend.Core.Foundation"
+desc = "契约资产目录相对路径派生"
+apis = ["archi_models_dir"]

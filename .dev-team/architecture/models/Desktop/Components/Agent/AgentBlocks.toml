@@ -1,0 +1,12 @@
+# Desktop.Components.Agent.AgentBlocks
+[element."Desktop.Components.Agent.AgentBlocks"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/message-cards/blocks.tsx"]
+summary = "消息块与工具块的呈现"
+api = "none"
+entry = "./packages/desktop/src/components/agent/message-cards/blocks.tsx"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentBlocks"
+to = "Desktop.Components.Ui"
+desc = "使用滚动容器原语承载消息块"

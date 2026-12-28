@@ -1,0 +1,27 @@
+# Desktop.Views.Agents
+[element."Desktop.Views.Agents"]
+kind = "module"
+path = ["./packages/desktop/src/views/agents/"]
+summary = "agent 实例与供应商配置页"
+api = "none"
+entry = "./packages/desktop/src/views/agents/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Agents"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Agents"
+to = "Desktop.Components.Standard.Select"
+desc = "实例与供应商下拉选择"
+
+[[relation]]
+from = "Desktop.Views.Agents"
+to = "Desktop.Components.Standard.Combobox"
+desc = "供应商表单的模型与思考强度可选可填输入"
+
+[[relation]]
+from = "Desktop.Views.Agents"
+to = "Desktop.Components.Ui"
+desc = "使用按钮与徽标原语呈现"

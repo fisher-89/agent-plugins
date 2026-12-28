@@ -1,0 +1,12 @@
+# Backend.Core.Archi.Diff
+[element."Backend.Core.Archi.Diff"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/diff.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/diff.rs", "./packages/desktop/src-tauri/crates/core/archi/src/diff_test.rs"]
+summary = "两模型的结构差异：元素增删与关系计数（全零即等价）"
+
+[[relation]]
+from = "Backend.Core.Archi.Diff"
+to = "Backend.Core.Archi.Model"
+desc = "两模型结构差异读 AST 本体"
+types = ["Model"]

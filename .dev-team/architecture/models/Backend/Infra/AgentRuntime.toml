@@ -1,0 +1,94 @@
+# Backend.Infra.AgentRuntime
+[element."Backend.Infra.AgentRuntime"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/infra/agent/"]
+summary = "rig 驱动的 agent 会话运行时与工具沙箱"
+entry = "./packages/desktop/src-tauri/crates/infra/agent/src/lib.rs"
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Agent"
+desc = "会话事件与运行状态的领域词表复用"
+types = ["AgentBlock", "AgentCitation", "AgentDelta", "AgentEvent", "AgentEventKind", "AgentRunner", "AgentSession", "KernelOutput", "NewSessionRow", "RunningTurn", "SessionCtx", "SessionOpen", "SessionPage", "SessionProtectRule", "SessionProvenance", "SessionQuery", "SessionSink", "SessionStats", "SessionSummary", "SessionToolInfo", "SteerMessage", "TurnOutcome", "TurnQuestion", "TurnRequest", "WebSearchSource"]
+apis = ["AgentMessageRole", "AgentPermissionMode", "AgentStartError", "ModelLevel", "PromptQueue", "RunHandle", "SessionKernel", "SessionRef", "SessionStreamRegistry", "StopRegistry"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Checks"
+desc = "检查结论语义驱动报告类工具"
+apis = ["match_glob"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Config"
+desc = "供应商与测试配置读取"
+types = ["ConfigDiagnostic", "DiagnosticKind"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Foundation"
+desc = "写保护与工作区路径派生"
+apis = ["config_path", "domain_dir_name", "resolve"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Infra.Exec"
+desc = "工具调用经子进程边界执行"
+types = ["ShellBase"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Infra.Store"
+desc = "会话记录与运行历史落本地库"
+apis = ["AgentEngineKind", "AgentProviderProtocol", "DbDimension"]
+types = ["ExploreRecord", "QuerySpec", "SessionConfigSnapshot", "SessionRecord", "Store", "WorkspaceStores"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.State"
+desc = "worker 会话的 ask 载荷与更新信封"
+types = ["AskPayload", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Port"
+desc = "worker 会话实现步骤循环的端口"
+types = ["BoxTurnFuture", "RunEventSink", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Ask"
+desc = "工具挂载：ask 工具定义单点（模块导入）"
+apis = ["ask"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Finish"
+desc = "工具挂载：finish_step 收口工具定义单点（模块导入）"
+apis = ["finish"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Orchestration.Transcript"
+desc = "worker 收口文本提取"
+apis = ["final_assistant_text"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Archi.Drift"
+desc = "架构检索工具读漂移报告与严重度"
+apis = ["ApiFindingSeverity", "FixTarget"]
+types = ["ArchiDriftReport"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Archi.Dto"
+desc = "架构检索工具读元素视图与检索范围词汇"
+apis = ["ElementKind", "SearchScope"]
+
+[[relation]]
+from = "Backend.Infra.AgentRuntime"
+to = "Backend.Core.Archi.Edit"
+desc = "架构写面工具复用写回规格与结果"
+apis = ["WriteAction"]
+types = ["ElementSpec", "RelationSpec", "WriteOutcome"]

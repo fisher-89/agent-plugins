@@ -32,12 +32,12 @@
 // 遮住），它们在本 crate 没有构造点——声明面是接口真相，不是死代码。
 #[path = "lib.i.rs"]
 #[allow(dead_code)]
-mod api_gen;
+mod _api;
 // 本 crate 各模块用 `crate::<类型名>` 取协议声明的类型（`lib.i.rs` 的 `pub struct/enum/type`
 // 一族与 `impl Ops for () {}` 空见证行），本行是唯一的接线点。`clippy --fix` 会把未使用导入
 // 当死代码删掉，而删除后接线静默失效，故显式 `allow`。
 #[allow(unused_imports)]
-pub use api_gen::*;
+pub use _api::*;
 
 pub mod api;
 pub mod diff;
@@ -87,47 +87,47 @@ pub use edit::{
 };
 pub use model::{Diagnostic, Element, Model, Relation};
 // 六个契约内 op 的跨 crate 单点出口（`resolve` / `edge_facts` / 四个 `trace_*`）；
-// 它们的响应类型经上面的 `api_gen` glob 出线，MUST NOT 逐个 `pub use` 手写名。
+// 它们的响应类型经上面的 `_api` glob 出线，MUST NOT 逐个 `pub use` 手写名。
 pub use relation::edge_facts;
 pub use resolve::resolve;
 pub use scan::{is_generated_file_name, scan, ScanInput, ScanOutcome};
 pub use trace::{trace_edge, trace_expand, trace_path, trace_subtree};
 pub use tree::file_tree;
 // 子元素协议面的一跳再导出（拆分后各面协议落在实现入口同级；crate 根保持拆分前的
-// 名字全集——原 `pub use api_gen::*` 摊平的那批名字逐声明显式再导出）。
-pub use api::api_gen::{
+// 名字全集——原 `pub use _api::*` 摊平的那批名字逐声明显式再导出）。
+pub use api::_api::{
     Ancestor, ApiParam, ApiSymbol, ApiSymbolKind, ApiType, EntryForm, EntryProblem, EntryState,
     ExportKind, ExportSurface, GeneratedKind, ImportBinding, Language, ModuleRef, NamedExport,
     Position, ProtocolImport, ProtocolReexport, ProtocolSet, StarExport, SymbolFace, TypeDecl,
     Visibility,
 };
-pub use diff::api_gen::ModelDiff;
-pub use drift::api_gen::{
+pub use diff::_api::ModelDiff;
+pub use drift::_api::{
     ArchiDriftModel, ArchiDriftOccurrence, ArchiDriftSuppressedEntry, ArchiExcludedFile,
     ArchiMatchedElement, ArchiScanReport, ArchiUnresolvedFile, ConfigError, FixScope, Report,
 };
-pub use dto::api_gen::{
+pub use dto::_api::{
     ArchiApiRef, ArchiAssetSet, ArchiDependedBy, ArchiDependsOn, ArchiDiagnostic,
     ArchiDiagnosticKind, ArchiDocAsset, ArchiElement, ArchiElementBrief, ArchiInterfaceAsset,
     ArchiModuleRollup, ArchiModuleSlice, ArchiReexportAlias, ArchiRelation, ArchiResolvedEntry,
     ArchiRollupEdge, ArchiRollupGroup, ArchiTopologyAsset, EntryAbsence,
 };
-pub use graph::api_gen::{
+pub use graph::_api::{
     ModelGraph, Neighborhood, RollupEdge, RollupGroup, SubtreeRollup, SubtreeSlice,
 };
-pub use model::api_gen::{ParseOutcome, SourceSpan};
-pub use parse::api_gen::{SourceParser, TomlParser};
-pub use relation::api_gen::{PairDeclared, PairFacts};
-pub use resolve::api_gen::{
+pub use model::_api::{ParseOutcome, SourceSpan};
+pub use parse::_api::{SourceParser, TomlParser};
+pub use relation::_api::{PairDeclared, PairFacts};
+pub use resolve::_api::{
     RegionEntry, RegionPartial, ResolveAsset, ResolveAssetFile, ResolveAssetFiles, ResolveAssets,
     ResolveCoverage, ResolveElement, ResolveEntry, ResolveGaps, ResolveInput, ResolveMatch,
     ResolveModel, ResolveNeighbor, ResolveNeighbors, ResolveRegion, ResolveReport,
 };
-pub use scan::api_gen::{
+pub use scan::_api::{
     DependencyEdge, ExcludeSet, ImportFact, Owner, OwnerIndex, RustError, RustResolver, TsResolver,
 };
-pub use search::api_gen::SearchOutcome;
-pub use trace::api_gen::{
+pub use search::_api::SearchOutcome;
+pub use trace::_api::{
     EdgeReport, EdgeRequest, ExpandReport, ExpandRequest, FrontierNode, PathReport, PathRequest,
     SubtreeCounts, SubtreeEdges, SubtreeReport, SubtreeRequest, TopologyEdge, TraceCounts,
     TraceDirection, TraceNode, TraceOccurrence,

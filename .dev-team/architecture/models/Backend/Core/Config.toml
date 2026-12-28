@@ -1,0 +1,12 @@
+# Backend.Core.Config
+[element."Backend.Core.Config"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/core/config/"]
+summary = "工作区配置的读取与校验边界"
+entry = "./packages/desktop/src-tauri/crates/core/config/src/lib.rs"
+
+[[relation]]
+from = "Backend.Core.Config"
+to = "Backend.Core.Foundation"
+desc = "配置文件定位依赖布局派生"
+apis = ["config_path"]

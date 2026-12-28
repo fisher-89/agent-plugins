@@ -1,0 +1,38 @@
+# Backend.Core.Orchestration.Control
+[element."Backend.Core.Orchestration.Control"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/control/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/control/"]
+summary = "运行控制面：并行注册表、停止信号、停等通道与通知投影"
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Agent"
+desc = "提问注册表"
+types = ["AskRegistry"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Foundation"
+desc = "取消标志"
+apis = ["CancelFlag"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Notification"
+desc = "通知词表投影"
+apis = ["NotificationKind", "NotificationLevel"]
+types = ["Notification"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Workflow"
+desc = "相位表（通知文案定位）"
+apis = ["phase_table"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Control"
+to = "Backend.Core.Orchestration.State"
+desc = "运行状态词表与信封"
+apis = ["ChangeRunStatus", "ChangeStepStatus", "RunNotice"]
+types = ["ArchivePreflight", "AskPayload", "ChangeRunSnapshot", "ChangeStepEdge", "ChangeStepKind", "ChangeStepState", "RunUpdate"]

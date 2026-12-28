@@ -1,0 +1,4 @@
+# Desktop.Components
+[element."Desktop.Components"]
+kind = "composite"
+summary = "跨视图复用的组件集合"

@@ -997,7 +997,7 @@ fn 产品源码与知识文本零domain() {
 }
 
 /// 边界（命名面 / 拆分后拓扑）：`EntryAbsence` 不进 `lib.rs` 手写定义面——定义在
-/// `dto.rs`，crate 根只经 `dto::api_gen` 协议声明一跳再导出（拆分后各面协议落在
+/// `dto.rs`，crate 根只经 `dto::_api` 协议声明一跳再导出（拆分后各面协议落在
 /// 实现入口同级，根面保持拆分前名字全集）。
 #[test]
 fn 根面经协议声明再导出入口缺席类型() {
@@ -1007,7 +1007,7 @@ fn 根面经协议声明再导出入口缺席类型() {
         "`lib.rs` 不定义 `EntryAbsence`（定义在 dto.rs）"
     );
     let reexport = source
-        .split("pub use dto::api_gen::{")
+        .split("pub use dto::_api::{")
         .nth(1)
         .expect("dto 协议一跳再导出块在场")
         .split("};")
@@ -1015,7 +1015,7 @@ fn 根面经协议声明再导出入口缺席类型() {
         .expect("dto 协议一跳再导出块收口");
     assert!(
         reexport.contains("EntryAbsence"),
-        "`EntryAbsence` 经 `dto::api_gen` 一跳再导出：{reexport}"
+        "`EntryAbsence` 经 `dto::_api` 一跳再导出：{reexport}"
     );
     // 反证：该类型的模块路径可用（两值封闭）
     assert_eq!(

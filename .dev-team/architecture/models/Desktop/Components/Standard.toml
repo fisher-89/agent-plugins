@@ -1,0 +1,4 @@
+# Desktop.Components.Standard
+[element."Desktop.Components.Standard"]
+kind = "composite"
+summary = "通用交互组件集合（对话框、抽屉、分页、选择、组合框）"

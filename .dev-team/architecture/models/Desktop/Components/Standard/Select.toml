@@ -1,0 +1,12 @@
+# Desktop.Components.Standard.Select
+[element."Desktop.Components.Standard.Select"]
+kind = "module"
+path = ["./packages/desktop/src/components/standard/select.tsx"]
+summary = "下拉选择控件"
+api = "none"
+entry = "./packages/desktop/src/components/standard/select.tsx"
+
+[[relation]]
+from = "Desktop.Components.Standard.Select"
+to = "Desktop.Components.Ui"
+desc = "以下拉原语组装统一选择控件"

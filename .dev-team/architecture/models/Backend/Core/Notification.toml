@@ -1,0 +1,6 @@
+# Backend.Core.Notification
+[element."Backend.Core.Notification"]
+kind = "package"
+entry = "./packages/desktop/src-tauri/crates/core/notification/src/lib.rs"
+path = ["./packages/desktop/src-tauri/crates/core/notification/"]
+summary = "通知词表与扇出点（渠道中立，零基础设施依赖）"

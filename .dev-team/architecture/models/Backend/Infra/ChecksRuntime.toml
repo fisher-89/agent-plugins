@@ -1,0 +1,41 @@
+# Backend.Infra.ChecksRuntime
+[element."Backend.Infra.ChecksRuntime"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/infra/checks/"]
+summary = "静态检查、测试执行与突变三类门禁的执行体：起子进程、收结果工件、落报告树并派生门禁载荷"
+entry = "./packages/desktop/src-tauri/crates/infra/checks/src/lib.rs"
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Core.Checks"
+desc = "结论聚合复用报告语义"
+apis = ["Conclusion", "CoverageFormat", "MutationTool", "TestCaseStatus", "build_mutation_block", "build_summary_report", "check_integrity", "coverage_meets_thresholds", "derive_plan_id", "diagnose_findings", "is_reusable", "match_glob", "merge_mutation_blocks", "mutation_score", "parse_cargo_mutants_seg_files", "parse_coverage", "parse_coverage_measured", "parse_istanbul_results", "parse_junit", "parse_spec_report", "parse_stryker_seg_files", "try_expand_braces"]
+types = ["CaseSummary", "CoverageBlock", "CoverageMeasured", "CoverageThresholds", "FileCoverageEntry", "FileMutationEntry", "MutationBlock", "MutationMeasured", "MutationSegReport", "SourceFileEntry", "SubReport", "SummaryReport", "TestCaseResult"]
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Core.Config"
+desc = "测试命令、框架与突变阈值按工作区配置执行"
+types = ["TestSuite"]
+apis = ["TestFramework"]
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Core.Foundation"
+desc = "报告槽位与输出路径派生"
+types = ["CancelFlag"]
+apis = ["ReportSlot", "change_test_reports_in"]
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Infra.Exec"
+desc = "三类门禁的命令均经子进程边界执行"
+apis = ["ProcessOutput", "RetryPolicy", "RunOutcome", "SystemCommand"]
+types = ["AttemptTrace", "RunReport"]
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Core.Orchestration.Port"
+desc = "检查步骤实现本地工具端口"
+apis = ["MutationCounts", "MutationSkipReason", "MutationTestConclusion", "RunFault", "TestExecutionConclusion", "ToolStepOutput"]
+types = ["BoxToolFuture", "MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]

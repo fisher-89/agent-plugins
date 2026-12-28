@@ -1,0 +1,12 @@
+# Backend.Core.Archi.Search
+[element."Backend.Core.Archi.Search"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/search.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/search.rs", "./packages/desktop/src-tauri/crates/core/archi/src/search_test.rs"]
+summary = "元素与在盘资产路径的检索语料（驼峰分词，空白 query 即错）"
+
+[[relation]]
+from = "Backend.Core.Archi.Search"
+to = "Backend.Core.Archi.Model"
+desc = "检索语料读模型元素"
+types = ["Element"]

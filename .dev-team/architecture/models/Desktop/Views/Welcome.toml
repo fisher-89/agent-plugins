@@ -1,0 +1,12 @@
+# Desktop.Views.Welcome
+[element."Desktop.Views.Welcome"]
+kind = "module"
+path = ["./packages/desktop/src/views/welcome-view.tsx"]
+summary = "空工作区引导页"
+api = "none"
+entry = "./packages/desktop/src/views/welcome-view.tsx"
+
+[[relation]]
+from = "Desktop.Views.Welcome"
+to = "Desktop.Components.Ui"
+desc = "使用按钮原语引导创建工作区"

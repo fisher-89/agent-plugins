@@ -1318,7 +1318,7 @@ fn lib接线两行声明在位() {
 }
 
 /// 边界：`lib.rs` 出口面——六个契约 op 的单点出口与两模块声明位逐字在位，类型**只经**
-/// `api_gen` glob 出线（MUST NOT 逐个 `pub use` 生成类型）。
+/// `_api` glob 出线（MUST NOT 逐个 `pub use` 生成类型）。
 #[test]
 fn lib出口面六op与类型glob() {
     let source = include_str!("lib.rs");
@@ -1348,7 +1348,7 @@ fn lib出口面六op与类型glob() {
     );
     assert_eq!(
         code.iter()
-            .filter(|row| row.trim() == "pub use api_gen::*;")
+            .filter(|row| row.trim() == "pub use _api::*;")
             .count(),
         1,
         "类型只经 glob 出线（零逐个 pub use 生成类型）"
@@ -1373,7 +1373,7 @@ fn lib出口面六op与类型glob() {
     );
     assert!(
         !export_block.contains("ArchiRollupGroup"),
-        "`ArchiRollupGroup` 不进根导出（只经 api_gen glob 出线）：{export_block}"
+        "`ArchiRollupGroup` 不进根导出（只经 _api glob 出线）：{export_block}"
     );
 }
 
@@ -2558,7 +2558,7 @@ fn 根出口plan字符串与可选值边界() {
 }
 
 /// 回归：`lib.i.rs` 零改自证——只余 `GeneratedFile` reexport + 空 `Ops`；`lib.rs` 的
-/// `#[path = "lib.i.rs"]` 接线与 `pub use api_gen::*;` 逐字在位。
+/// `#[path = "lib.i.rs"]` 接线与 `pub use _api::*;` 逐字在位。
 #[test]
 fn 协议零改且接线两行在位() {
     let protocol = include_str!("lib.i.rs");
@@ -2576,7 +2576,7 @@ fn 协议零改且接线两行在位() {
         "lib.i.rs 零具名类型声明：{joined}"
     );
     assert!(
-        joined.contains("pub use crate::api::api_gen::GeneratedFile;"),
+        joined.contains("pub use crate::api::_api::GeneratedFile;"),
         "lib.i.rs 仅 reexport `GeneratedFile`"
     );
     assert!(
@@ -2591,8 +2591,8 @@ fn 协议零改且接线两行在位() {
         .collect();
     for line in [
         "#[path = \"lib.i.rs\"]",
-        "mod api_gen;",
-        "pub use api_gen::*;",
+        "mod _api;",
+        "pub use _api::*;",
     ] {
         assert_eq!(
             entry_code.iter().filter(|row| row.trim() == line).count(),

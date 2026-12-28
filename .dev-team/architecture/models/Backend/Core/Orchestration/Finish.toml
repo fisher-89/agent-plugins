@@ -1,0 +1,25 @@
+# Backend.Core.Orchestration.Finish
+[element."Backend.Core.Orchestration.Finish"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/finish.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/finish.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/finish_test.rs"]
+summary = "finish_step 工具协议单点：两形态工具名、描述、参数与收口校验（crate 根以 finish_* 别名再导出）"
+
+[[relation]]
+from = "Backend.Core.Orchestration.Finish"
+to = "Backend.Core.Orchestration.Protocol"
+desc = "决策动作类型与评估清单校验（校验入口同源）"
+apis = ["validate_checklist", "validate_decision"]
+types = ["DecisionAction", "EvaluatorChecklist"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Finish"
+to = "Backend.Core.Workflow"
+desc = "评估清单条目解析（ID 集权威来自 prompt）"
+apis = ["checklist_entries"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Finish"
+to = "Backend.Core.Agent"
+desc = "收口工具规格（两形态）"
+apis = ["FinishSpec"]

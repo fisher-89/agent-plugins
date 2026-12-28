@@ -1,0 +1,90 @@
+# Backend.Core.Archi
+[element."Backend.Core.Archi"]
+kind = "package"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/lib.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/"]
+summary = "架构模型的解析、图投影与检索语料"
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Api"
+desc = "包根再导出契约面（接口判据、协议格式化、路径派生与绑定词表）"
+apis = ["Ancestor", "ApiCheckInput", "ApiError", "ApiMeta", "ApiParam", "ApiSnapshot", "ApiSymbol", "ApiSymbolKind", "ApiType", "ArtifactWriter", "EntryForm", "EntryProblem", "EntryState", "ExportKind", "ExportSurface", "GeneratedFile", "GeneratedKind", "HeaderSlots", "ImportBinding", "Language", "ModuleRef", "NamedExport", "Position", "ProtocolAddress", "ProtocolImport", "ProtocolReexport", "ProtocolSet", "StarExport", "SymbolFace", "TypeDecl", "Visibility", "api_path", "api_ref", "api_ref_of", "api_rel", "artifact_check", "check", "display", "element_path", "findings", "format_source", "is_fqn", "load_contracts", "meta", "plans", "protocol_addresses", "verify_protocol"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Diff"
+desc = "包根再导出模型差异类型"
+apis = ["ModelDiff"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Drift"
+desc = "包根再导出漂移判定、报告词汇与看护配置"
+apis = ["ApiFindingSeverity", "ArchiApiFinding", "ArchiApiFindingKind", "ArchiCheckStatus", "ArchiDriftEntry", "ArchiDriftKind", "ArchiDriftModel", "ArchiDriftOccurrence", "ArchiDriftReport", "ArchiDriftSuppressedEntry", "ArchiExcludedFile", "ArchiMatchedElement", "ArchiScanReport", "ArchiUnresolvedFile", "CheckConfig", "CheckError", "CheckInput", "ConfigError", "ElementFacts", "FixScope", "IgnoreRule", "Report", "api_fix_scope", "check", "drift_fix_scope", "drift_severity", "element_has_code", "file_hash", "file_hash_of", "has_import_facts", "load_config", "severity"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Dto"
+desc = "包根再导出线面词汇与全部投影类型"
+apis = ["ArchiApiCheck", "ArchiApiMeta", "ArchiApiRef", "ArchiApiWriteOutcome", "ArchiAssetSet", "ArchiChangeSummary", "ArchiDependedBy", "ArchiDependsOn", "ArchiDiagnostic", "ArchiDiagnosticKind", "ArchiDocAsset", "ArchiElement", "ArchiElementBrief", "ArchiFileEntry", "ArchiFileTree", "ArchiGraph", "ArchiInterfaceAsset", "ArchiModuleDetail", "ArchiModulePage", "ArchiModuleRollup", "ArchiModuleSlice", "ArchiReexportAlias", "ArchiRelation", "ArchiResolvedEntry", "ArchiRollupEdge", "ArchiRollupGroup", "ArchiSearchResult", "ArchiTopologyAsset", "DiagnosticKind", "EdgeMark", "ElementKind", "EntryAbsence", "FileEntryKind", "FileTreeMark", "NodeMark", "SearchScope", "graph_diagnostics_error"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Edit"
+desc = "包根再导出写回原语（计划 / 应用 / 警告面）"
+apis = ["EditError", "EditErrorKind", "EditWarning", "ElementSpec", "ModelWrite", "RelationSpec", "RelationTally", "WriteAction", "WriteCounts", "WriteOutcome", "apply_element_spec", "apply_relation_delete", "apply_relation_upsert", "delete_warnings", "plan_element_delete", "plan_element_upsert", "plan_relation_delete", "plan_relation_upsert", "upsert_warnings"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Graph"
+desc = "包根再导出内存图类型"
+apis = ["ModelGraph", "Neighborhood", "RollupEdge", "RollupGroup", "SubtreeRollup", "SubtreeSlice"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Model"
+desc = "包根再导出模型 AST 与诊断类型"
+apis = ["Diagnostic", "Element", "Model", "ParseOutcome", "Relation", "SourceSpan"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Parse"
+desc = "包根再导出源解析契约"
+apis = ["SourceParser", "TomlParser"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Relation"
+desc = "包根再导出元素对边事实 op"
+apis = ["PairDeclared", "PairFacts", "edge_facts"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Resolve"
+desc = "包根再导出坐标切片 op 与报告类型"
+apis = ["RegionEntry", "RegionPartial", "ResolveAsset", "ResolveAssetFile", "ResolveAssetFiles", "ResolveAssets", "ResolveCoverage", "ResolveElement", "ResolveEntry", "ResolveGaps", "ResolveInput", "ResolveMatch", "ResolveModel", "ResolveNeighbor", "ResolveNeighbors", "ResolveRegion", "ResolveReport", "resolve"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Scan"
+desc = "包根再导出扫描面（入参 / 产出 / 遍历工具）"
+apis = ["DependencyEdge", "ExcludeSet", "ImportFact", "Owner", "OwnerIndex", "RustError", "RustResolver", "ScanInput", "ScanOutcome", "TsResolver", "is_generated_file_name", "scan"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Search"
+desc = "包根再导出检索结果"
+apis = ["SearchOutcome"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Trace"
+desc = "包根再导出拓扑遍历四 op 与报告类型"
+apis = ["EdgeReport", "EdgeRequest", "ExpandReport", "ExpandRequest", "FrontierNode", "PathReport", "PathRequest", "SubtreeCounts", "SubtreeEdges", "SubtreeReport", "SubtreeRequest", "TopologyEdge", "TraceCounts", "TraceDirection", "TraceNode", "TraceOccurrence", "trace_edge", "trace_expand", "trace_path", "trace_subtree"]
+
+[[relation]]
+from = "Backend.Core.Archi"
+to = "Backend.Core.Archi.Tree"
+desc = "包根再导出文件树 op"
+apis = ["file_tree"]

@@ -1,0 +1,72 @@
+# Backend.Core.Orchestration.Run
+[element."Backend.Core.Orchestration.Run"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/run/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/run/"]
+summary = "运行主线：相位循环、归档链、运行史组装与快照适配"
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Agent"
+desc = "会话事件词表与用量求和"
+apis = ["AgentPermissionMode", "AgentRunStatus", "ModelLevel", "sum_usage_tokens"]
+types = ["SessionProvenance"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Foundation"
+desc = "归档目录名与报告槽"
+apis = ["ReportSlot", "domain_dir_name", "resolve"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Workflow"
+desc = "相位路由、写面命令、运行史两写与回溯结构"
+apis = ["INITIALIZE_PHASE_ID", "OnFail", "RunStatus", "RunStepKind", "RunStepStatus", "StepNode", "Verdict", "change_detail", "run_finish", "run_start"]
+types = ["ArchiveOutcome", "ArchiveStageOutcome", "BacktrackInput", "BacktrackOption", "BacktrackOutcome", "BacktrackWindowEntry", "ChangeDetail", "ChangeStateStore", "ChecklistItem", "DecisionLogOutcome", "PhaseLogInput", "PhaseLogOutcome", "PhaseNextError", "PhaseNextOutcome", "PhaseStartOutcome", "RunEdgeEntry", "RunEdgeKind", "RunFinishCommand", "RunNodeEntry", "RunStartCommand", "StepDefinition"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Control"
+desc = "控制柄、步发射与通知投递"
+apis = ["StepSettle", "emit_node", "now_millis"]
+types = ["ChangeFlowControl", "RunGuard", "RunNotifier"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Protocol"
+desc = "决策 / 评估 / 提示词 / 转录校验"
+apis = ["MAX_REPORT_CHARS", "decision_prompt", "ensure_backtrack_allowed", "evaluator_prompt", "merge_conflict_prompt", "spec_sync_prompt"]
+types = ["CandidateReport", "DecisionAction", "DecisionInput", "EvaluatorChecklist"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Port"
+desc = "四类执行缝与端口载荷"
+apis = ["MutationSkipReason", "MutationTestConclusion", "OutputRefSink", "RebaseOutcome", "RunFault", "TestExecutionConclusion", "WorkerRole"]
+types = ["ArchiCheckOutcome", "ArchiveVcsPort", "ArtifactGenerateOutcome", "MutationTestOutcome", "RunHistoryPort", "StaticCheckOutcome", "TestExecutionOutcome", "ToolCommand", "ToolStepOutput", "ToolStepPort", "WorkerAgentPort", "WorkerTurnOutcome", "WorkerTurnRequest", "WorkflowSnapshotPort", "WorktreeSnapshot"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.State"
+desc = "运行态词表与信封"
+apis = ["ChangeRunStatus", "ChangeStepKind", "ChangeStepStatus", "EdgeKind"]
+types = ["ArchivePreflight", "ChangeStepEdge", "ChangeStepState", "NodeKey", "RunRequest", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Steps"
+desc = "本地工具步辅助：分支名、rebase 半程检出与文案截断"
+apis = ["change_branch", "check_rebase_halfway", "clip_reason"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Finish"
+desc = "收口载荷（walker 读收口形态与判完成）"
+types = ["FinishPayload"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Run"
+to = "Backend.Core.Orchestration.Transcript"
+desc = "失败成因提取（失败收敛记因）"
+apis = ["failure_reason"]

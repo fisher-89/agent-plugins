@@ -1,0 +1,18 @@
+# Backend.Core.Archi.Scan
+[element."Backend.Core.Archi.Scan"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/scan/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/scan/"]
+summary = "遍历 → 排除 → 归属 → Rust / TS 依赖抽取 → 跨元素边聚合（只出事实，零判定）"
+
+[[relation]]
+from = "Backend.Core.Archi.Scan"
+to = "Backend.Core.Archi.Dto"
+desc = "跨元素边按线面元素视图归属"
+types = ["ArchiElement"]
+
+[[relation]]
+from = "Backend.Core.Archi.Scan"
+to = "Backend.Core.Foundation"
+desc = "扫描取消标志取自 foundation::cancel"
+types = ["CancelFlag"]

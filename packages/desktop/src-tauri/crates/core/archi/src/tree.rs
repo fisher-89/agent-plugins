@@ -13,7 +13,7 @@
 //!    输出——同输入同输出。
 
 #[path = "tree.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 use std::collections::BTreeMap;
 use std::path::Path;

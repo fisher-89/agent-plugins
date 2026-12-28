@@ -44,10 +44,10 @@
 // 接线（S1）：协议文件落**实现入口同级**（本文件同目录的 `lib.i.rs`）——类型真身即协议
 // 声明（`pub struct` / `enum` 与本文件的 `impl` 块、`pub fn subscribe` 合起来构成实现面），
 // 本文件 MUST NOT 重复声明同名类型。`#[path]` 的值恒为文件名（零 `../`）。
-// 协议名逐个列出（MUST NOT 用 `pub use api_gen::*;` 的 glob——公共面名字必须可枚举）。
+// 协议名逐个列出（MUST NOT 用 `pub use _api::*;` 的 glob——公共面名字必须可枚举）。
 #[path = "lib.i.rs"]
-mod api_gen;
-pub use api_gen::{FileWatchSignal, WatchError, Watcher};
+mod _api;
+pub use _api::{FileWatchSignal, WatchError, Watcher};
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;

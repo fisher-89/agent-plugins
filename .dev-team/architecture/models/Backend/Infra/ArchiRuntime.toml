@@ -1,0 +1,45 @@
+# Backend.Infra.ArchiRuntime
+[element."Backend.Infra.ArchiRuntime"]
+kind = "package"
+entry = "./packages/desktop/src-tauri/crates/infra/archi/src/lib.rs"
+path = ["./packages/desktop/src-tauri/crates/infra/archi/"]
+summary = "架构漂移门禁执行体 + 生成物写盘单点：取输入、调判定、落报告、派生结论，并承担生成物（及报告）两处 dumb IO 落盘"
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Archi"
+desc = "根面再导出：生成物写盘面类型"
+types = ["GeneratedFile"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Foundation"
+desc = "报告槽位、取消信号与架构域路径派生的基础件"
+apis = ["ReportSlot", "change_reports"]
+types = ["CancelFlag"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Orchestration.Port"
+desc = "门禁 runner 实现步骤端口"
+apis = ["RunFault", "ToolStepOutput"]
+types = ["ArchiCheckOutcome", "ArchiCheckRunner", "ArtifactGenerateOutcome", "ArtifactGenerateRunner", "BoxToolFuture"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Orchestration.Protocol"
+desc = "报告字符上限同源"
+apis = ["MAX_REPORT_CHARS"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Archi.Drift"
+desc = "架构漂移判定、配置校验与处置映射取自 core 判定域"
+apis = ["ArchiCheckStatus", "CheckError", "FixTarget", "api_fix_scope", "check", "drift_fix_scope"]
+types = ["ArchiDriftReport"]
+
+[[relation]]
+from = "Backend.Infra.ArchiRuntime"
+to = "Backend.Core.Archi.Dto"
+desc = "契约生成写盘结果读线面词汇"
+types = ["ArchiApiWriteOutcome"]

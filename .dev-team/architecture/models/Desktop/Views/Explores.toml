@@ -1,0 +1,39 @@
+# Desktop.Views.Explores
+[element."Desktop.Views.Explores"]
+kind = "module"
+path = ["./packages/desktop/src/views/explores/"]
+summary = "探索页：列表、详情与对话编排"
+api = "none"
+entry = "./packages/desktop/src/views/explores/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Explores"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Explores"
+to = "Desktop.Components.Agent"
+desc = "对话面板复用会话视图与输入框"
+apis = ["AgentInput", "AgentSessionView"]
+types = ["AgentSessionActions"]
+
+[[relation]]
+from = "Desktop.Views.Explores"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "列表工具栏的图标按钮以气泡给出提示"
+
+[[relation]]
+from = "Desktop.Views.Explores"
+to = "Desktop.Components.Ui"
+desc = "使用可调整面板等原语呈现"
+
+[[relation]]
+from = "Desktop.Views.Explores"
+to = "Desktop.Views.Changes.Renderers"
+desc = "复用 markdown 产物渲染"
+
+[[relation]]
+from = "Desktop.Views.Explores"
+to = "Desktop.Components.Standard.Dailog"
+desc = "新建探索以对话框收集输入"

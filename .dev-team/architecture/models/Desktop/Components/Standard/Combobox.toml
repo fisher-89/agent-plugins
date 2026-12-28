@@ -1,0 +1,12 @@
+# Desktop.Components.Standard.Combobox
+[element."Desktop.Components.Standard.Combobox"]
+kind = "module"
+path = ["./packages/desktop/src/components/standard/combobox.tsx"]
+summary = "可选可填组合框（自由输入 + 建议清单）"
+api = "none"
+entry = "./packages/desktop/src/components/standard/combobox.tsx"
+
+[[relation]]
+from = "Desktop.Components.Standard.Combobox"
+to = "Desktop.Components.Ui"
+desc = "以组合框原语组装可选可填输入控件"

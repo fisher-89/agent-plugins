@@ -1,0 +1,5 @@
+# Backend.Infra
+[element."Backend.Infra"]
+kind = "composite"
+summary = "外部系统适配层：进程、本地库、版本控制、文件监视、agent 运行时与门禁执行体"
+entry = "none"

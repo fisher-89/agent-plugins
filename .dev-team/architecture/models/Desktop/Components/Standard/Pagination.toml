@@ -1,0 +1,12 @@
+# Desktop.Components.Standard.Pagination
+[element."Desktop.Components.Standard.Pagination"]
+kind = "module"
+path = ["./packages/desktop/src/components/standard/pagination.tsx"]
+summary = "分页控件"
+api = "none"
+entry = "./packages/desktop/src/components/standard/pagination.tsx"
+
+[[relation]]
+from = "Desktop.Components.Standard.Pagination"
+to = "Desktop.Components.Ui"
+desc = "以分页与按钮原语组装翻页控件"

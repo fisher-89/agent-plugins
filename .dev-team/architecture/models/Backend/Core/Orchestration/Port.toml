@@ -1,0 +1,30 @@
+# Backend.Core.Orchestration.Port
+[element."Backend.Core.Orchestration.Port"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/port.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/port.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/port_test.rs"]
+summary = "执行缝端口契约：会话、工具步、检查 runner、版本控制、快照与运行史载荷"
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Agent"
+desc = "会话词表与权限 / 模型档位"
+types = ["AgentEvent", "AgentPermissionMode", "AgentRunStatus", "ModelLevel", "SessionProvenance"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Foundation"
+desc = "取消标志与报告槽"
+types = ["CancelFlag", "ReportSlot"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Workflow"
+desc = "流程写面命令与相位输入输出载荷"
+types = ["BacktrackInput", "PhaseLogInput", "PhaseNextOutcome", "PhaseStartOutcome", "RunFinishCommand", "RunStartCommand"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Port"
+to = "Backend.Core.Orchestration.State"
+desc = "端口载荷引用运行态词表"
+types = ["ArchivePreflight", "AskPayload", "RunUpdate"]

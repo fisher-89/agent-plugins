@@ -1,0 +1,33 @@
+# Backend.Infra.Store
+[element."Backend.Infra.Store"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/infra/store/"]
+summary = "native_db 本地库边界（按工作区分文件）"
+entry = "./packages/desktop/src-tauri/crates/infra/store/src/lib.rs"
+
+[[relation]]
+from = "Backend.Infra.Store"
+to = "Backend.Core.Agent"
+desc = "会话事件与运行状态的记录类型"
+apis = ["AgentPermissionMode", "sum_usage_tokens"]
+types = ["AgentEvent", "AgentEventKind", "AgentRunStatus", "SessionPage", "SessionPreambleInfo", "SessionProvenance", "SessionRow", "SessionStats", "SessionSummary", "TurnSummary"]
+
+[[relation]]
+from = "Backend.Infra.Store"
+to = "Backend.Core.Foundation"
+desc = "按工作区分库的文件定位"
+apis = ["workspace_identity_segment"]
+
+[[relation]]
+from = "Backend.Infra.Store"
+to = "Backend.Core.Notification"
+desc = "收件箱记录字段复用通知词表并实现落库 sink"
+types = ["Notification", "NotificationLevel", "NotificationPage", "Sink"]
+apis = ["NotificationKind"]
+
+[[relation]]
+from = "Backend.Infra.Store"
+to = "Backend.Core.Workflow"
+desc = "change 域记录的类型依赖"
+types = ["BacktrackCommand", "ChangeStateRecord", "ChangeStateStore", "ChecklistItem", "PhaseLogCommand", "PhaseStartState", "PhaseStateRecord", "RunEdgeEntry", "RunEdgeKind", "RunEdgeStateRecord", "RunFinishCommand", "RunNodeEntry", "RunNodeStateRecord", "RunStartCommand", "RunStateRecord", "RunStepKind", "RunStepStatus", "StepCommand", "StepKind", "StepStateRecord"]
+apis = ["ChangeStatus", "RunStatus", "StoreFault", "Verdict"]

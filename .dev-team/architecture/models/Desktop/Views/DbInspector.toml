@@ -1,0 +1,22 @@
+# Desktop.Views.DbInspector
+[element."Desktop.Views.DbInspector"]
+kind = "module"
+path = ["./packages/desktop/src/views/db/"]
+summary = "本地库检视页（表与记录浏览）"
+api = "none"
+entry = "./packages/desktop/src/views/db/index.ts"
+
+[[relation]]
+from = "Desktop.Views.DbInspector"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.DbInspector"
+to = "Desktop.Components.Standard.Drawer"
+desc = "记录详情以抽屉呈现"
+
+[[relation]]
+from = "Desktop.Views.DbInspector"
+to = "Desktop.Components.Ui"
+desc = "使用表格与按钮原语呈现"

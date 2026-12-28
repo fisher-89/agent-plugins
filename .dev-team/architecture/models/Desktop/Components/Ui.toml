@@ -1,0 +1,7 @@
+# Desktop.Components.Ui
+[element."Desktop.Components.Ui"]
+kind = "module"
+path = ["./packages/desktop/src/components/ui/"]
+summary = "shadcn 原语层，恒为被依赖方"
+api = "none"
+entry = "./packages/desktop/src/components/ui/index.ts"

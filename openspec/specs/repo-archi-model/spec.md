@@ -2,65 +2,60 @@
 
 ## Purpose
 
-定义本仓库架构模型基线的内容与判据：模型落位 `<archi_dir>/graph/model/` 并划分为六个 `NN-<域>.toml` 文件（字典序即聚合序、每元素每关系恰声明一处），后端下钻到 workspace crate 粒度且关系只取 `Cargo.toml` `[dependencies]` 的 workspace 内声明，前端下钻到视图与共享组件粒度且关系只由 `import` 证据证成，全基线无 `gate` 字段，并保证自实现组结构诊断零命中、既有只读检索面零改动可用，以及元素覆盖与关系证据可机械核对、漂移在同一变更内补齐。
+定义本仓库架构模型基线的内容与判据：模型落位 `<archi_dir>/models/<FQN 段链去叶段>/<叶段>.toml`（每元素一份、与 `<叶段>.md` 同目录伴生；每个元素与每条关系恰声明一处，关系住其 `from` 元素自己的文件），后端下钻到 workspace crate 粒度且关系只取 `Cargo.toml` `[dependencies]` 的 workspace 内声明，前端下钻到视图与共享组件粒度且关系只由 `import` 证据证成，全基线无 `gate` 字段，并保证自实现组结构诊断零命中、既有只读检索面零改动可用，以及元素覆盖与关系证据可机械核对、漂移在同一变更内补齐。
 
 ## Requirements
 
 ### Requirement: 基线落位与模型文件划分
 
-架构模型基线 SHALL 落位 `<archi_dir>/graph/model/`（架构域根经 `foundation::layout::archi_dir` 派生、模型声明目录经 `archi_graph_model_dir` 派生，落点 `.dev-team/architecture/graph/model/`），MUST NOT 落到 `src/`、`docs/`、`openspec/specs/`、`<archi_dir>/models/`（契约资产目录）或任何其它位置。
+架构模型基线 SHALL 落位 `<archi_dir>/models/`（架构域根经 `foundation::layout::archi_dir` 派生、模型与文档目录经 `foundation::layout::archi_models_dir` 派生，落点 `.dev-team/architecture/models/`），MUST NOT 落到 `src/`、`docs/`、`openspec/specs/` 或任何其它位置。
 
-模型 SHALL 划分为**六个一级文件**，文件名形如 `NN-<域>.toml`，字典序即聚合序，每个元素与每条关系 SHALL 恰在一处声明（跨文件或同文件重复即 `duplicateElement`）：
-
-| 文件 | 内容 |
-|---|---|
-| `01-app.toml` | 两个包根 `Backend` / `Desktop`（`kind = "package"`，各持根路径） |
-| `02-backend-core.toml` | `Core` 容器（`kind = "composite"`）+ core crate 元素（`package`） |
-| `03-backend-infra.toml` | `Infra` 容器（`kind = "composite"`）+ infra crate 元素（`package`） |
-| `04-backend-shell.toml` | Tauri 壳（命令面 / 装配 / bindings 导出） |
-| `05-backend-tools.toml` | `Tools` 容器（`kind = "composite"`）+ `export-bindings` crate（`package`） |
-| `06-frontend.toml` | 前端 `Shell` / 视图 / 视图内子域 / 共享组件 / 目录模块 `Components.Agent` / `Ui` / 生成物中继元素 `GeneratedBindings` + 三个容器（`Desktop` 包根在 `01`） |
+模型 SHALL 按**每元素一份文件**落位：`models/<FQN 段链去叶段>/<叶段>.toml`（元素文件路径经 `api::paths::element_path` 单点派生，与 `<叶段>.md` 同目录伴生）。文件形态仍是「一元素一表头」`[element."<FQN>"]` + 以该元素为 `from` 的全部出边 `[[relation]]`（显式 `from`）。每个元素与每条关系 SHALL 恰在一处声明，且受三条「文件即身份」停摆级判据约束：**单文件单元素**（`multipleElementsInFile`）、**元素 FQN 与路径派生 FQN 一致**（`misfiledElement`）、**每条 `[[relation]]` 声明在其 `from` 元素自己的文件内**（`relationNotOwned`）；重复元素即 `duplicateElement`；`graph/` 与 `graph/model/` 整族已退役（`archi_graph_*` 函数与 `graph/model` 双扫零命中）。
 
 **本 spec 不冻结任何计数**：元素与关系的数量、逐文件分布、前后端拆分均由 `archi_graph` / `archi_drift` 现算，`modelHash` 是唯一版本锚。
 
-判据面 SHALL 恰为三条：① **逐条可加**（`duplicateElement` 零命中）；② 关系侧按取数口径分 **总关系 = 后端（`Cargo.toml` 的 workspace 内声明）+ 前端（`import` 证据）**，两种拆分 MUST 得同值；③ 前端边的构成 SHALL 为**元素 → 元素边 + `Desktop.Components.Agent` 的端点边**。其中 `06-frontend.toml` 的元素 = **三个容器** + 其余叶元素；`Desktop` 包根 SHALL 只在 `01-app.toml` 声明一次。
+判据面 SHALL 恰为三条：① **逐条可加**（`duplicateElement` 零命中）；② 关系侧按取数口径分 **总关系 = 后端（`Cargo.toml` 的 workspace 内声明）+ 前端（`import` 证据）**，两种拆分 MUST 得同值；③ 前端边的构成 SHALL 为**元素 → 元素边 + `Desktop.Components.Agent` 的端点边**。两个包根 `Backend` / `Desktop` 各只在自己的文件（`models/Backend.toml` / `models/Desktop.toml`）声明一次。
 
-- **模型声明面与契约资产面 SHALL 按目录分家（本变更换面）**：模型声明面是 `<archi_dir>/graph/model/` 的**一级**——恰六个 `NN-<域>.toml`，MUST NOT 出现其他一级 `*.toml`；契约资产面是 `<archi_dir>/models/<分层目录…>/`——**只住 `<叶段>.md`（理由，无结构）**；**协议面（接口，手写真相）随入口同级**（`<入口目录>/<入口主干>.i.rs` / `.i.ts`，地址由元素的 `api` 字段三态给出：省略 = 由 `entry` 派生 / `"none"` = 显式标记尚未定义 i 文件 / 显式路径），布局与命名归 `desktop-archi-api`「契约资产形态与唯一手写真相」。**`<叶段>.schema.json` 已退役**——`models/` 下的 `*.schema.json` 不再是接口真相（存量死文件在盘，停读停写，数据清理在 change 之外）；本 spec 与判据面 MUST NOT 再把它读成契约资产。**契约索引 `INDEX.toml` 已删除**：`<archi_dir>/graph/` 一级只住 `model/` 子目录。
-- **契约子树不计入模型计数**：`models/<分层目录…>/` 下的任何文件 MUST NOT 改变元素数 / 关系数 / `modelHash`——收面判据是「`graph/model/` 一级 + `.toml` 后缀」；**协议文件（源目录里的 `.i.*`）同样不在模型收面内**（它们进 `scan` 的依赖事实，不进 `modelHash`）。
+- **模型声明面与文档面同目录伴生**：`models/<FQN 段链去叶段>/` 同目录容纳两份资产——`<叶段>.toml`（拓扑；`archi_models_dir` 下**递归**收集 `**/*.toml`、按 repo 相对路径字典序聚合）与 `<叶段>.md`（理由，无结构）；**协议面（接口，手写真相）随入口同级**（`<入口目录>/<入口主干>.i.rs` / `.i.ts`，地址由元素的 `api` 字段三态给出：省略 = 由 `entry` 派生 / `"none"` = 显式标记尚未定义 i 文件 / 显式路径），布局与命名归 `desktop-archi-api`「契约资产形态与唯一手写真相」。**`<叶段>.schema.json` 已退役且已清盘**（盘上零在盘，停读停写，本 spec 与判据面 MUST NOT 再把它读成契约资产）；**契约索引 `INDEX.toml` 已删除**；`<archi_dir>/graph/` 整族不存在。
+- **契约子树与协议文件不计入模型计数**：`models/` 下的 `.md` 与源目录协议文件（`.i.*`）MUST NOT 改变元素数 / 关系数 / `modelHash`——收面判据恰为「`archi_models_dir` 下递归 + `.toml` 后缀」；**协议文件同样不在模型收面内**（它们进 `scan` 的依赖事实，不进 `modelHash`）。
 - **关系归属**：每条 `[[relation]]` SHALL 声明在**其 `from` 元素所在文件**内。
 - **无 `gate` 字段**：本基线内每个元素 MUST NOT 写 `gate`。
 - **`summary`**：每个元素 SHALL 有一行中文职责说明，MUST NOT 用 FQN 字面复述自身名字。
 - **`path`**：**模块必填（可多条）；包至多一条包根（0 条 = 纯容器，本基线六个容器全部留空）**；`composite` 选填。**本基线六个容器 SHALL 全部为 `kind = "composite"`**（`domain` 已退役）。`./` 前缀、repo 相对、目录以 `/` 结尾、文件精确到扩展名。容器填了即持文件、可作关系端点，但子元素依赖它会触发 `dependsOnAncestor`。`Desktop.Components.Agent` 与 `Desktop.GeneratedBindings` 均为 `kind = "module"` 的叶元素（`path` 为目录）。
 - **`entry`（三态）**：每个 `path` 非空的 `package` / `module` 取**三态之一**：显式路径（repo 相对 POSIX + 源扩展名，须落在自身 `path` 内）/ `"none"`（明说无模块入口）/ 未声明（设计阶段的过渡态，逐条落 `apiEntryMissing`）。
-  - **`"none"` 只用于生成物中继元素** `Desktop.GeneratedBindings`。
-  - **`package` 树根无入口是显式事实**：`Backend` / `Desktop` MUST NOT 补 `entry`；各产一条 `apiEntryMissing`（`warn`）。
+  - **`"none"` 是无模块入口的显式事实**：本基线取 `"none"` 的是 `Desktop`、`Backend.Core`、`Backend.Infra`、`Backend.Tools` 与生成物中继元素 `Desktop.GeneratedBindings`。
+  - **无 `path` 的容器不写 `entry`**：`Desktop.Views` / `Desktop.Components` / `Desktop.Components.Standard` 零 `entry`；`Backend` 的入口是壳 `main.rs`。
   - **未声明者是治理账**：条数与名单由 `archi_drift` 现算并逐条列名，本 spec MUST NOT 冻结。
-  - **本变更不改数据面**：`entry` 三态声明逐条不动（30 个无 `entry` 前端元素保持缺省）。
-- **`api` 三态（本变更换面）**：`api` 字段 SHALL 取**三态之一**——省略（省略 `api` = 由 `entry` 派生默认协议地址，`<入口主干>.i.<ext>`）/ `"none"`（显式标记**尚未定义 i 文件**，零判据；旧「无 API 面（永久）」语义已换）/ 单个 repo 相对源文件路径（显式协议地址，须落在自身 `path` 内）。**旧二值 `declared` 不再是合法值**（写即 `invalidValue` 并列三态）；`ApiStatus` 枚举已退休。
-  - **本基线两处 `api = "none"` 声明保持 `"none"` 字面**：工具 crate（`Backend.Tools.ExportBindings`，公共面是 CLI 契约而非库 API）与生成物中继元素（`Desktop.GeneratedBindings`，生成物）。**本变更不重写模型**（D12 / D26）：不补 `api` 声明、不新增协议地址、不动 `entry`。
+- **`api` 三态**：`api` 字段 SHALL 取**三态之一**——省略（省略 `api` = 由 `entry` 派生默认协议地址，`<入口主干>.i.<ext>`）/ `"none"`（显式标记**尚未定义 i 文件**，零判据；旧「无 API 面（永久）」语义已换）/ 单个 repo 相对源文件路径（显式协议地址，须落在自身 `path` 内）。**旧二值 `declared` 不再是合法值**（写即 `invalidValue` 并列三态）；`ApiStatus` 枚举已退休。
+  - **本基线 `api = "none"` 的现存声明**（`Backend`、`Backend.Tools.ExportBindings`、`Desktop.Shell`、全部前端视图 / 视图内子域 / 共享组件 / `Ui` / `Desktop.GeneratedBindings`）按新语义是「显式标记尚未定义 i 文件（零判据）」；其余元素省略 `api`，由 `entry` 派生的协议地址与在盘 `.i.rs` 一一对应（`apiMissing` 零命中）。
   - **`api = "none"` 不再豁免入口判据**（逐字沿用）。
-  - **既有 `.i.rs` 是协议（手写真相）而非生成物**：本仓 25 份 `.i.rs` 全部在案，其中 2 份（`core/archi` / `infra/archi`）已接线；本 change 不新增接线、不重写它们。
-- **`doc`**：SHALL 为单值 `Option<String>`；纪律三条逐字沿用（约定只有 `api = "none"` 元素会写；值 MUST NOT 指向 `models/<分层目录…>/**` 与 `openspec/specs/**`；不写 = 无入口文档声明）；`docMissing` 只判**派生 `<叶段>.md` 不在盘**。两个包根 SHALL 零 `doc`。
+  - **既有 `.i.rs` 是协议（手写真相）而非生成物**：在盘协议文件的地址是 `api` 三态派生的结果，不是生成物的产物。
+- **`doc`**：SHALL 为单值 `Option<String>`；纪律三条逐字沿用（约定只有 `api = "none"` 元素会写；值 MUST NOT 指向 `models/<分层目录…>/**` 与 `openspec/specs/**`；不写 = 无入口文档声明）；`docMissing` 只判**派生 `<叶段>.md` 不在盘**。本基线全部元素零 `doc`（两个包根亦零 `doc`）。
 - **`metadata`**：本基线 SHALL 全空。
 - **`desc`**：SHALL 为一句中文用途说明（「为什么依赖」）；**命令面边的 `desc` SHALL 写明「经生成的 IPC 绑定」**。
 - **读数归工具，spec 只持判据**：元素数 / 关系数 / 逐文件分布 / `apiFindings` 条数 SHALL 由 `archi_graph` / `archi_drift` 现算；`apiFindings` 的判据词表已换代（十二值：`apiUnfulfilled` / 新 `apiMissing` / 三协议判据进场，`apiRefMissing` / `apiConstructorDeclared` 离场、旧 `apiMissing` → `apiUnfulfilled`）。
 
 裁定记录 SHALL 落位 `<archi_dir>/decisions/0001-model-granularity.md`，MUST NOT 只写在 change 目录内。
 
-#### Scenario: 六文件字典序聚合零诊断
+#### Scenario: 每元素一份递归聚合零诊断
 
-- **WHEN** 以仓库根调用 `archi_graph(root)` 并聚合 `<archi_dir>/graph/model/` 一级的六个文件
-- **THEN** 解析成功、`diagnostics` 为空、`elements` / `relations` 非空；每条元素与关系的 `modelFile` 指向其声明所在文件、`modelLine` 为该表头 / 该 `from` 键所在行；`models/` 与源目录协议文件 MUST NOT 出现在 `modelFile` 里
+- **WHEN** 以仓库根调用 `archi_graph(root)`（`parse_dir` 递归收 `<archi_dir>/models/**/*.toml`，按 repo 相对路径字典序聚合）
+- **THEN** 解析成功、`diagnostics` 为空、`elements` / `relations` 非空；每条元素的 `modelFile` 指向 `<archi_dir>/models/<FQN 段链去叶段>/<叶段>.toml`、`modelLine` 为该表头 / 该 `from` 键所在行；同目录 `.md` 与源目录协议文件 MUST NOT 出现在 `modelFile` 里
+
+#### Scenario: 文件即身份三条判据在案
+
+- **WHEN** 单个模型文件写两个 `[element."…"]`，或元素 FQN 与文件路径派生 FQN 不一致，或某条 `[[relation]]` 的 `from` 不在该元素声明文件内
+- **THEN** 分别产出 `multipleElementsInFile` / `misfiledElement` / `relationNotOwned` 三条停摆级诊断（`graph.rs::diagnostics()` 输出序前两类分别居前两位）；任意一条命中即整图停摆（不产图数据）
 
 #### Scenario: 字段纪律可机械审查
 
-- **WHEN** 对六个文件 `grep` 计数 `kind` / `entry` / `api` / `doc` / `apis` 出现行
-- **THEN** `kind` 只有 `package` / `module` / `composite` 三值（`domain` 零命中）；`gate` 零命中；`metadata` 零命中；`docs` 零命中；`doc` 行数 0；全部持有文件的元素 `path` 以 `"./` 开头，六个容器 `path` 为空；`entry` 只出现已声明形态；`api` 恰为点名两处且均为 `"none"`（`api = "declared"` 零命中）；`apis` 零命中
+- **WHEN** 对 `<archi_dir>/models/**/*.toml` `grep` 计数 `kind` / `entry` / `api` / `doc` / `apis` 出现行
+- **THEN** `kind` 只有 `package` / `module` / `composite` 三值（`domain` 零命中）；`gate` 零命中；`metadata` 零命中；`docs` 零命中；`doc` 行数 0；全部持有文件的元素 `path` 以 `"./` 开头，六个容器 `path` 为空；`entry` 只出现已声明形态；`api` 只出现三态形态（`declared` 零命中）；`apis` / `types` 只出现在 `[[relation]]` 块内
 
 #### Scenario: 落点与裁定记录
 
 - **WHEN** 检查架构域目录树
-- **THEN** `<archi_dir>/graph/model/` 的**一级**恰有六个 `NN-<域>.toml`；`decisions/` 有 `0001-model-granularity.md`；`graph/` 一级**只有 `model/` 子目录**（无 `INDEX.toml`）；`models/<分层目录…>/` 下为契约资产（**文档 `<叶段>.md`**）；`api/` 目录不存在；`src/`、`docs/`、`openspec/specs/` 下无模型文件
+- **THEN** `<archi_dir>/models/` 下每个元素恰有一份 `<叶段>.toml` 与 `<叶段>.md` 同目录伴生（`composite` 无 md 属存量 doc 债）；`decisions/` 有 `0001-model-granularity.md`；`<archi_dir>/graph/` **不存在**（`graph/model` 与 `INDEX.toml` 均零在盘）；`models/**` 下的残存 `*.schema.json` 不进收面（已停读停写）；`api/` 目录不存在；`src/`、`docs/`、`openspec/specs/` 下无模型文件
 
 #### Scenario: 裁定记录只持判据与决策
 
@@ -80,16 +75,16 @@
 #### Scenario: entry 三态在案
 
 - **WHEN** 逐行读取显式 `entry` 与 `"none"`
-- **THEN** 每个 `path` 非空的 `package` / `module` 取值落在三态之一；`Backend` / `Desktop` 两个包根零 `entry`；未声明的元素逐条落 `apiEntryMissing`（`warn`），名单由工具给出
+- **THEN** 每个 `path` 非空的 `package` / `module` 取值落在三态之一；`Desktop` / `Backend.Core` / `Backend.Infra` / `Backend.Tools` / `Desktop.GeneratedBindings` 为 `"none"`（无模块入口的显式事实）；无 `path` 的三个容器零 `entry`；未声明的元素逐条落 `apiEntryMissing`（`warn`），名单由工具给出
 
 #### Scenario: 契约子树与协议文件不进模型收面
 
-- **WHEN** 在 `models/<分层目录…>/` 放入契约 md 与一份 `*.schema.json`，并在源目录放 / 删一份协议 `.i.rs`，分别取一次 `archi_graph`（元素 / 关系 / 诊断）与一次 `modelHash`
-- **THEN** 元素 / 关系读数与 `diagnostics` 空均与放入前逐字相同（`modelHash` 取面恰为 `graph/model/*.toml` 一级、按扩展名）；反向判据：把任意非模型文件放进 `graph/model/` 根后，`modelHash` 立刻变化且模型停摆
+- **WHEN** 在 `models/<分层目录…>/` 放入 `<叶段>.md`，并在源目录放 / 删一份协议 `.i.rs`，分别取一次 `archi_graph`（元素 / 关系 / 诊断）与一次 `modelHash`
+- **THEN** 元素 / 关系读数与 `diagnostics` 空均与放入前逐字相同（`modelHash` 取面恰为 `models/**/*.toml`，按递归路径字典序）；反向判据：把一份多元素 `.toml` 或元素与路径派生的 FQN 不符的 `.toml` 放进 `models/` 后，模型立刻停摆（`multipleElementsInFile` / `misfiledElement`）
 
 #### Scenario: docs 写回即停摆
 
-- **WHEN** 在任一模型文件的元素表内写回 `docs = ["./README.md"]`
+- **WHEN** 在任一元素文件的元素表内写回 `docs = ["./README.md"]`
 - **THEN** 解析返回 `unknownField` 诊断、模型判定为停摆态；`archi_graph` 不再给图数据
 
 #### Scenario: 包根两份根文档不进模型
@@ -97,10 +92,10 @@
 - **WHEN** 检查 `Backend` / `Desktop` 元素的字段面与 `README.md` / `AGENT.md` 的模型关联
 - **THEN** 两者零 `doc`；`archi_module("Backend")` 的响应内不含任何指向两份根文档的字段
 
-#### Scenario: api 三态与两处 none 在案
+#### Scenario: api 三态在案
 
-- **WHEN** 逐行读取六个模型文件的 `api` 字段
-- **THEN** 出现 `api` 的只有点名两处且值均为 `"none"`；其余元素省略 `api`（= 由 `entry` 派生的语义）；`declared` 零命中；`api = "none"` 的两元素因 `entry` 为显式路径 / `"none"` ⇒ 前者（工具 crate）派生出协议地址但被 `"none"` 规避（零判据）、后者派生不出（零判据）
+- **WHEN** 逐行读取全部元素文件的 `api` 字段
+- **THEN** `api` 只出现三态形态：一部分元素（前端视图 / 组件 / `Ui` / `Desktop.Shell` / `Backend` / `Backend.Tools.ExportBindings` / `Desktop.GeneratedBindings`）显式 `"none"`（尚未定义 i 文件，零判据），其余元素省略 `api`（= 由 `entry` 派生的语义）；`declared` 零命中；省略 `api` 的元素派生协议地址与在盘 `.i.rs` 一一对应
 
 ### Requirement: 后端下钻到 crate 层的元素覆盖
 
@@ -301,7 +296,7 @@
 基线落位后，既有两个只读工具面（`archi_search` / `archi_module`）SHALL 在**零代码改动**下直接检索到模型内容，MUST NOT 需要新增命令、工具、索引或字段：
 
 - **元素检索**：关键词 SHALL 匹配元素 FQN / `summary` / `metadata` 值拼合文本（ASCII 大小写不敏感子串 + 驼峰分词），故 `Backend.Core.Archi` 一类元素 SHALL 可被 `archi` 关键词命中，返回薄条目（`fqn` / `kind` / `api` / `summary` / `hasPath`）。
-- **入口文档检索**：文档检索语料 SHALL 为「`path` 非空元素的**在盘入口文档载体**」——`api = declared` 取派生 `contractPath`、`api = none` 取 `doc` 声明，条目退化为**一条 repo 相对路径字符串**（`ArchiSearchResult.doc: Vec<String>`），`scope` 词为 `elements` / `doc` / `all`；命中判据仍只吃路径与文件名去扩展名（不读正文）。MUST NOT 把 ADR 路径写进元素 `doc` 强行关联。
+- **入口文档检索**：文档检索语料 SHALL 为「`path` 非空元素的**在盘入口文档载体**」——按 `contract_path` 派生的 `<archi_models_dir>/<FQN 段链去叶段>/<叶段>.md` 在盘者，条目退化为**一条 repo 相对路径字符串**（`ArchiSearchResult.doc: Vec<String>`），`scope` 词为 `elements` / `doc` / `all`；命中判据仍只吃路径与文件名去扩展名（不读正文）。MUST NOT 把 ADR 路径写进元素 `doc` 强行关联。
 - **裁定记录的抵达路径**：ADR（`decisions/*.md`）**退出 archi 自动检索语料**——它是原 `docs` 三源的 `text` 源（正文含元素 FQN 即自动关联），该来源随 `docs` 退役消失。ADR 的三条替代抵达路径 SHALL 为：① 入口文档（契约 md 或 `doc`）内的 markdown 链接；② 左栏文件树；③ 通用文件搜索（`grep` / README 索引）。本能力 MUST NOT 为 ADR 新增第四种检索来源，MUST NOT 引入 `specs ↔ element` 映射。
 - **一跳定位**：`archi_module(<FQN>)` SHALL 给出该元素的 `dependsOn` / `dependedBy` / `children` / `doc`（单值，仅 `api = none` 有值）与 `modelFile` / `modelLine`（指向声明表头，可直接 `edit`），使 agent 能「查名 → 定位 → 改文件」闭环。
 - **契约零变化**：两工具的注入矩阵、只读档位与响应形状 MUST NOT 因语料变化而改变。
@@ -319,7 +314,7 @@
 #### Scenario: 单元素详情给出一跳邻域与定位字段
 
 - **WHEN** 调用 `archi_module(element = "Backend.Core.Archi")`
-- **THEN** `dependsOn` 恰一条 `Backend.Core.Foundation`，`dependedBy` 含 `Backend.Infra.AgentRuntime`、`Backend.Infra.ArchiRuntime` 与 `Backend.Shell`，`children` 为空，`doc` 为 `null`（该元素 `api = declared`）；`element.modelFile` = `.dev-team/architecture/graph/model/02-backend-core.toml` 且 `modelLine` 指向该元素表头行
+- **THEN** `dependsOn` 恰一条 `Backend.Core.Foundation`，`dependedBy` 含 `Backend.Infra.AgentRuntime`、`Backend.Infra.ArchiRuntime` 与 `Backend.Shell`，`children` 为空，`doc` 为 `null`；`element.modelFile` = `.dev-team/architecture/models/Backend/Core/Archi.toml` 且 `modelLine` 指向该元素表头行
 
 ### Requirement: 覆盖判据的机械核对与漂移纪律
 元素的完整性与关系的证据性 SHALL 可**机械核对**（不靠人读图判断），核对口径恰为三条：
@@ -387,7 +382,7 @@
 #### Scenario: 模型零漂移
 
 - **WHEN** 对比配置加入前后的模型资产
-- **THEN** `graph/model/` 六个文件逐字不变、`modelHash` 不变；`archi_graph(root)` 仍为正常态（零结构诊断）
+- **THEN** `models/**/*.toml` 逐字不变、`modelHash` 不变；`archi_graph(root)` 仍为正常态（零结构诊断）
 
 #### Scenario: 工作区配置零影响
 
@@ -398,8 +393,8 @@
 
 | 模块 | 职责 | 关键契约 |
 |------|------|----------|
-| `.dev-team/architecture/graph/model/NN-<域>.toml`（六个） | 模型声明面 | 每元素每关系恰声明一处；无 `gate` 字段；字段与判据见上文各 Requirement |
-| `.dev-team/architecture/models/<分层目录…>/**` | 契约资产面 | `<叶段>.md`（理由）+ `<叶段>.schema.json`（接口，**手写真相**）；不在 `graph/model/` 内 ⇒ 不进模型收面 |
+| `.dev-team/architecture/models/<FQN 段链去叶段>/<叶段>.toml` | 模型声明面 | 每元素一份、与 `<叶段>.md` 同目录伴生；该元素的定义 + 以其为 `from` 的全部出边；单文件单元素（`misfiledElement` / `relationNotOwned`）；无 `gate` 字段 |
+| `.dev-team/architecture/models/<FQN 段链去叶段>/<叶段>.md` | 模块文档面 | 跨 api 视角的模块知识（理由）；不列接口、不写协议语法；与元素 toml 伴生，不进模型收面 |
 | `.dev-team/architecture/decisions/*.md` | 裁定记录 | 判据的合法性来源与已登记缺口（缺口清单的唯一权威是裁定记录 `§8`）；退出 archi 自动检索语料，抵达路径见「模型与裁定记录的可检索性」 |
 | `.dev-team/architecture/config.json` | 架构域看护配置 | `exclude` 追加项；**不带 `$schema`**；只经 `foundation::layout` 派生路径读取，MUST NOT 被工作区配置 crate 读取 |
 | `crates/core/archi/**` | 模型读面与判定域 | 解析 / 图投影 / 扫描 / 漂移判定 / 契约判据；MUST NOT 因扫描面扩模型字段 |
@@ -418,3 +413,14 @@
 | `.dev-team/architecture/models/<分层目录…>/<叶段>.md` | 理由资产（不动） | 仍住 `models/`；本变更不删不迁不改；`docMissing` 判据照旧 |
 | 协议文件（源目录 `.i.rs`） | 接口资产（手写真相） | 地址由 TOML `api` 三态给出；本变更不重写既有 25 份、不新增接线（D25）；`models/` 下 `.schema.json` 是死文件 |
 | `repo-archi-model` 本 spec 的 Purpose / 散文 | 口径随面 | 「`<叶段>.schema.json`（接口，手写真相）」一句必须改写为「协议随入口同级（手写真相）、`models/` 只住 `.md`」；`declared` 二值 / `schema.json` 作为契约资产 / 「`api` 省略取缺省 `declared`」三类措辞零残留 |
+
+### 模块增量：每元素一份 toml 布局迁移（archi-model-per-element-toml 的数据面）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块 | 职责 | 关键契约 |
+|---|---|---|
+| `.dev-team/architecture/models/**/<叶段>.toml` | 模型声明面（**布局换面**） | 79 份元素 toml（每元素一份，与 `<叶段>.md` 同目录伴生）：每份 = `# <FQN>` 表头 + `[element."<FQN>"]` + 以其为 `from` 的 `[[relation]]`；`Desktop` 的两条错位 relation（→ `Components.Ui` / → `GeneratedBindings`）归位到 `models/Desktop.toml`；`graph/model/` 六文件 `git rm` |
+| `.dev-team/architecture/graph/**` | 删除 | `graph/model/` 六文件与 `graph/` 整目录退役（`parse_dir` 只扫 `models/**/*.toml`） |
+| `.dev-team/architecture/models/**/<叶段>.schema.json` | 删除 33 / 留 2 | 33 份 schema 死文件清盘；`Backend/Core/Archi.schema.json` 与 `Backend/Shell.schema.json` 两份保留（存量同源测试仍直读），均已停读停写、不进收面 |
+| `.dev-team/architecture/decisions/0001-model-granularity.md`、`0002-contract-dir-mirrors-fqn-layers.md` | 记录随面 | 记录句与布局/派生单点措辞对齐（`element_path`、`<叶段>.toml` 与 `<叶段>.md` 同目录、schema 退役）；仍不持读数 |

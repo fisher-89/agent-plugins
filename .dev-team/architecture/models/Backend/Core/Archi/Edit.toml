@@ -1,0 +1,44 @@
+# Backend.Core.Archi.Edit
+[element."Backend.Core.Archi.Edit"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/edit/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/edit/"]
+summary = "写回原语：文本级改写、读盘定位与反馈面（产出待落盘文本，零写盘零子进程）"
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Api"
+desc = "写回前的路径与重名判据取自契约路径派生"
+apis = ["api_address_of", "checked_root", "contract_path", "duplicate_api", "duplicate_entry", "duplicate_root", "element_path", "is_fqn"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Drift"
+desc = "写回反馈面读漂移词汇与文件哈希"
+apis = ["ApiFindingSeverity", "ArchiApiFindingKind", "ArchiDriftKind", "file_hash_of"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Dto"
+desc = "写回计划的线面词汇"
+apis = ["DiagnosticKind"]
+types = ["ElementKind"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Graph"
+desc = "写回前建图自查"
+apis = ["ModelGraph"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Model"
+desc = "写回原语读模型 AST"
+types = ["Diagnostic", "Element", "Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Edit"
+to = "Backend.Core.Archi.Parse"
+desc = "写回前文本重解析"
+apis = ["TomlParser"]
+types = ["SourceParser"]

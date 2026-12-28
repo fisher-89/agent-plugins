@@ -1,0 +1,6 @@
+# Backend.Core.Agent
+[element."Backend.Core.Agent"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/core/agent/"]
+summary = "agent 会话的领域契约与词表"
+entry = "./packages/desktop/src-tauri/crates/core/agent/src/lib.rs"

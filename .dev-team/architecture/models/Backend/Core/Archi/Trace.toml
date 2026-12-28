@@ -1,0 +1,18 @@
+# Backend.Core.Archi.Trace
+[element."Backend.Core.Archi.Trace"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/trace.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/trace.rs", "./packages/desktop/src-tauri/crates/core/archi/src/trace_test.rs"]
+summary = "拓扑遍历四 op：多跳邻域、最短链、子树聚合与元素对边事实投影（一次建邻接表）"
+
+[[relation]]
+from = "Backend.Core.Archi.Trace"
+to = "Backend.Core.Archi.Dto"
+desc = "遍历报告投影读线面词汇"
+apis = ["dto"]
+
+[[relation]]
+from = "Backend.Core.Archi.Trace"
+to = "Backend.Core.Archi.Model"
+desc = "遍历读模型 AST（节点 / 边）"
+types = ["Model", "Relation"]

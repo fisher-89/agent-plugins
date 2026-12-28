@@ -1,0 +1,13 @@
+# Backend.Infra.Exec
+[element."Backend.Infra.Exec"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/infra/exec/"]
+summary = "子进程执行边界：argv 直传与输出流"
+entry = "./packages/desktop/src-tauri/crates/infra/exec/src/lib.rs"
+
+[[relation]]
+from = "Backend.Infra.Exec"
+to = "Backend.Core.Foundation"
+desc = "报告槽位与取消信号取自基础件"
+types = ["CancelFlag"]
+apis = ["ReportSlot"]

@@ -1,0 +1,21 @@
+# Desktop
+[element."Desktop"]
+kind = "package"
+path = ["./packages/desktop/src/"]
+summary = "React 前端：页壳、视图与共享组件"
+entry = "none"
+
+[[relation]]
+from = "Desktop"
+to = "Desktop.Components.Standard.Drawer"
+desc = "未归入子元素的共享文件（components/file 的文件预览）直接使用标准抽屉"
+
+[[relation]]
+from = "Desktop"
+to = "Desktop.Components.Ui"
+desc = "未归入子元素的共享文件（components/file 等）直接使用原语层"
+
+[[relation]]
+from = "Desktop"
+to = "Desktop.GeneratedBindings"
+desc = "共享 hooks / lib 经生成的 IPC 绑定取数与调用"

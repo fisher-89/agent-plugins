@@ -1,0 +1,17 @@
+# Desktop.Components.Agent.AgentInput
+[element."Desktop.Components.Agent.AgentInput"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/agent-input.tsx"]
+summary = "会话输入框与提交交互"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-input.tsx"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentInput"
+to = "Desktop.Components.Standard.Select"
+desc = "档位下拉复用标准选择控件"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentInput"
+to = "Desktop.Components.Ui"
+desc = "输入框使用文本域与按键提示原语"

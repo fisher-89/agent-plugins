@@ -14,8 +14,8 @@
 // 协议文件落**实现入口同级**（本文件同目录的 `lib.i.rs`）：手写真相，只声明不实现。
 // `#[path]` 的值是**字面量**，入口同级落点 ⇒ 该值**恒为文件名**（零 `../`）。
 #[path = "lib.i.rs"]
-mod api_gen;
-pub use api_gen::*;
+mod _api;
+pub use _api::*;
 
 mod report;
 mod runner;

@@ -1,0 +1,38 @@
+# Desktop.Views.AgentDebug
+[element."Desktop.Views.AgentDebug"]
+kind = "module"
+path = ["./packages/desktop/src/views/agent/"]
+summary = "agent 调试页：运行表单、历史与实况流"
+api = "none"
+entry = "./packages/desktop/src/views/agent/index.ts"
+
+[[relation]]
+from = "Desktop.Views.AgentDebug"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.AgentDebug"
+to = "Desktop.Components.Agent"
+desc = "复用会话视图与输入框呈现运行记录"
+apis = ["AgentSessionView"]
+
+[[relation]]
+from = "Desktop.Views.AgentDebug"
+to = "Desktop.Components.Standard.Drawer"
+desc = "运行历史以抽屉展开"
+
+[[relation]]
+from = "Desktop.Views.AgentDebug"
+to = "Desktop.Components.Standard.Pagination"
+desc = "历史记录分页翻页"
+
+[[relation]]
+from = "Desktop.Views.AgentDebug"
+to = "Desktop.Components.Standard.Select"
+desc = "运行表单的模型与档位选择"
+
+[[relation]]
+from = "Desktop.Views.AgentDebug"
+to = "Desktop.Components.Ui"
+desc = "使用按钮与表单原语呈现"

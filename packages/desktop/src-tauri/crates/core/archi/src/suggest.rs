@@ -13,7 +13,7 @@
 //! 消费者只有同 crate 的 `dto` ⇒ 不进 external 导出集。
 
 #[path = "suggest.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 use crate::model::{Element, Model};
 

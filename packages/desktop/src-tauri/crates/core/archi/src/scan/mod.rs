@@ -7,7 +7,7 @@
 //! 边界：纯读盘、**零写盘**、**零 spawn**、**零工作区配置读取**。
 
 #[path = "mod.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 pub mod exclude;
 pub mod owner;

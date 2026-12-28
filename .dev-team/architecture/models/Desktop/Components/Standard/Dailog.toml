@@ -1,0 +1,12 @@
+# Desktop.Components.Standard.Dailog
+[element."Desktop.Components.Standard.Dailog"]
+kind = "module"
+path = ["./packages/desktop/src/components/standard/dailog.tsx"]
+summary = "模态对话框外壳"
+api = "none"
+entry = "./packages/desktop/src/components/standard/dailog.tsx"
+
+[[relation]]
+from = "Desktop.Components.Standard.Dailog"
+to = "Desktop.Components.Ui"
+desc = "以对话框与按钮原语组装模态外壳"

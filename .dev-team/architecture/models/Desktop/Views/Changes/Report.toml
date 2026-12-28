@@ -1,0 +1,17 @@
+# Desktop.Views.Changes.Report
+[element."Desktop.Views.Changes.Report"]
+kind = "module"
+path = ["./packages/desktop/src/views/changes/report/"]
+summary = "变更详情「测试」页签：覆盖与突变报告的逐 suite / 逐文件呈现"
+api = "none"
+entry = "./packages/desktop/src/views/changes/report/change-test-report-panel.tsx"
+
+[[relation]]
+from = "Desktop.Views.Changes.Report"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定读取测试报告类型与调用"
+
+[[relation]]
+from = "Desktop.Views.Changes.Report"
+to = "Desktop.Components.Ui"
+desc = "使用表格、徽章与输入原语呈现"

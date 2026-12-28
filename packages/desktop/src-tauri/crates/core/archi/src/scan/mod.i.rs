@@ -4,8 +4,8 @@
 // 签名写进 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；
 // 头部加 `#[allow(dead_code, async_fn_in_trait)]`，async 直接写 `async fn`。
 // 见证：`impl Ops for () {}`（空，仅作 S2 见证标记）。
-// 接线：在 ./packages/desktop/src-tauri/crates/core/archi/src/scan/mod.rs 写 `#[path = "mod.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
-// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/archi/src/scan/mod.rs 写 `#[path = "mod.i.rs"] pub mod _api;`（不新增接线时忽略本行）。
+// 跨元素：只用 `use crate::<链>::_api::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
 
@@ -103,7 +103,7 @@ pub struct ScanInput {
     /// 架构域配置的 `exclude` 追加项（默认约定之外的追加，不替换）
     pub exclude: Vec<String>,
     /// 模型元素表（归属索引构建源）
-    pub elements: Vec<crate::dto::api_gen::ArchiElement>,
+    pub elements: Vec<crate::dto::_api::ArchiElement>,
     /// 取消标志（枚举与解析循环内轮询） —— 形状留白（`CancelFlag`）
     pub cancel: serde_json::Value,
 }
@@ -113,7 +113,7 @@ pub struct ScanInput {
 #[serde(rename_all = "camelCase")]
 pub struct ScanOutcome {
     /// 扫描面事实
-    pub report: crate::drift::api_gen::ArchiScanReport,
+    pub report: crate::drift::_api::ArchiScanReport,
     /// 跨元素依赖事实（已剔除同元素内边）
     pub edges: Vec<DependencyEdge>,
 }

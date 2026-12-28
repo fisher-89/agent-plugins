@@ -4,12 +4,12 @@
 // 签名写进 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；
 // 头部加 `#[allow(dead_code, async_fn_in_trait)]`，async 直接写 `async fn`。
 // 见证：`impl Ops for () {}`（空，仅作 S2 见证标记）。
-// 接线：在 ./packages/desktop/src-tauri/crates/core/archi/src/drift/mod.rs 写 `#[path = "mod.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
-// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/archi/src/drift/mod.rs 写 `#[path = "mod.i.rs"] pub mod _api;`（不新增接线时忽略本行）。
+// 跨元素：只用 `use crate::<链>::_api::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
 
-use crate::dto::api_gen::ArchiDiagnostic;
+use crate::dto::_api::ArchiDiagnostic;
 use serde::{Deserialize, Serialize};
 
 /// 架构漂移判据词表（十值封闭，线格式 camelCase）：它是漂移条目的唯一分类位，消费方 MUST NOT 另按文案或路径特征猜类别。新增变体必须同补全量常量（长度即红灯），新值一律置末——既有值的位置不因扩充而变。**`siblingOverlap` / `ancestorContainment` 是范围不变式**（可按 `ignore` 成对条目的 `checks` 按元素对屏蔽报告）：它们与归属面正交——归属仍按最长前缀裁决，`matched[]` / `unmatchedFiles[]` 零变化。

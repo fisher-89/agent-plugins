@@ -1,0 +1,19 @@
+# Backend.Core.Archi.Tree
+[element."Backend.Core.Archi.Tree"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/tree.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/tree.rs", "./packages/desktop/src-tauri/crates/core/archi/src/tree_test.rs"]
+summary = "磁盘文件树：模块根标记与归属 / 后代计数（遍历、归属、排除全经 scan/）"
+
+[[relation]]
+from = "Backend.Core.Archi.Tree"
+to = "Backend.Core.Archi.Dto"
+desc = "文件树条目读线面树词汇"
+apis = ["FileEntryKind", "FileTreeMark"]
+types = ["ArchiFileEntry", "ArchiFileTree"]
+
+[[relation]]
+from = "Backend.Core.Archi.Tree"
+to = "Backend.Core.Archi.Scan"
+desc = "文件树走扫描面（排除集、归属索引、遍历）"
+apis = ["ExcludeSet", "Owner", "OwnerIndex", "is_source_file", "posix", "walk_source_files"]

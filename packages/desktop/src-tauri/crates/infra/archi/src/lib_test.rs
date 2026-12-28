@@ -273,7 +273,7 @@ fn 零漂移判据新增() {
 // ---------------------------------------------------------------------------
 
 /// 修改 / 回归（C14 / AC-1 · `lib.rs 出口面`）：接线三行逐字不动且各恰一处（`#[path =
-/// "lib.i.rs"]` / `mod api_gen;` / `pub use api_gen::*;`）；`#[path]` 值与入口同级协议
+/// "lib.i.rs"]` / `mod _api;` / `pub use _api::*;`）；`#[path]` 值与入口同级协议
 /// 文件同名（零 `../`）；出口面零退役名（`ApiStatus` / `validate_schema` / `bootstrap` /
 /// `render_all`）。
 #[test]
@@ -285,8 +285,8 @@ fn lib出口面接线逐字不动与零退役名() {
         .collect();
     for line in [
         "#[path = \"lib.i.rs\"]",
-        "mod api_gen;",
-        "pub use api_gen::*;",
+        "mod _api;",
+        "pub use _api::*;",
     ] {
         assert_eq!(
             code.iter().filter(|row| row.trim() == line).count(),

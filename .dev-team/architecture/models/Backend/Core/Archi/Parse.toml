@@ -1,0 +1,19 @@
+# Backend.Core.Archi.Parse
+[element."Backend.Core.Archi.Parse"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/parse/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/parse/"]
+summary = "TOML 源解析：SourceParser 契约与 TomlParser 实现（模型文件 → AST + 诊断）"
+
+[[relation]]
+from = "Backend.Core.Archi.Parse"
+to = "Backend.Core.Archi.Model"
+desc = "解析产出模型 AST 与诊断"
+apis = ["Model", "SourceSpan"]
+types = ["Diagnostic", "Element", "ParseOutcome", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Parse"
+to = "Backend.Core.Foundation"
+desc = "模型目录相对路径派生"
+apis = ["archi_models_dir"]

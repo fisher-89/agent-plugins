@@ -42,7 +42,7 @@
 //! `errors`）。
 
 #[path = "mod.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 pub mod config;
 pub mod fact;

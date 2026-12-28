@@ -1,0 +1,7 @@
+# Desktop.Components.Agent.AgentError
+[element."Desktop.Components.Agent.AgentError"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/agent-error.ts"]
+summary = "会话错误行的呈现"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-error.ts"

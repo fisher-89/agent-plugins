@@ -1,0 +1,127 @@
+# Backend.Shell
+[element."Backend.Shell"]
+kind = "module"
+path = ["./packages/desktop/src-tauri/src/"]
+entry = "./packages/desktop/src-tauri/src/lib.rs"
+summary = "Tauri 壳：IPC 命令面、端口装配与绑定导出"
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Agent"
+desc = "会话命令面取运行态与消息类型"
+types = ["KernelOutput", "RunningTurn", "SessionCtx", "SessionPage", "SessionProvenance", "SessionStreamItem", "SessionSummary", "SessionToolInfo", "SteerMessage", "TurnOutcome", "TurnSummary"]
+apis = ["AskRegistry", "ModelLevel", "PromptQueue", "SessionRef", "SessionStreamRecvError", "SessionStreamRegistry", "SteerRegistry", "StopRegistry"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Config"
+desc = "配置命令面读取与校验工作区配置"
+types = ["ConfigDiagnostic", "WorkspaceConfig"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Foundation"
+desc = "命令面的工作区解析与目录定位"
+apis = ["CancelFlag", "domain_dir_name", "resolve"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Notification"
+desc = "通知命令面装配扇出点与事件投影"
+types = ["NotificationFeedbackInput", "NotificationPage", "Sink"]
+apis = ["Hub", "Notification"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Workflow"
+desc = "变更读写、查询与相位表装配"
+apis = ["ChangeStatus", "SessionAnchors", "iso_from_millis", "locate_change", "phase_table", "read_artifact"]
+types = ["ArchiveOutcome", "ArtifactEnvelope", "ChangeDetail", "ChangeList", "ChangeRunEdgeRecord", "ChangeStateStore", "CreateOutcome", "DeleteOutcome", "ExploreScanEntry", "PromoteOutcome"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.AgentRuntime"
+desc = "agent 回合组装与会话运行端口"
+apis = ["KernelWorkerPort", "catalog", "compose_turn", "parse_model_spec"]
+types = ["ComposedTurn", "ModelCatalog"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.ArchiRuntime"
+desc = "架构门禁 runner 的构造与注入"
+apis = ["LocalArchiCheck", "LocalArtifactGenerate"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.ChecksRuntime"
+desc = "三类检查门禁执行体的端口装配"
+apis = ["ProcessMutation", "ProcessStaticCheck", "ProcessTestExecution"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.Exec"
+desc = "命令面读取执行输出与子进程边界"
+apis = ["exec_output_log_path_in", "read_exec_command_in", "read_exec_output_delta_in"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.Store"
+desc = "按工作区打开本地库句柄"
+apis = ["AgentInstanceRecord", "AgentProviderRecord", "DbDimension", "StoreNotificationSink", "WorkspaceStores"]
+types = ["AgentEffortTiers", "AgentEngineKind", "AgentModelTiers", "AgentProviderProtocol", "ExploreRecord", "ModelInfo", "RecordsPage", "Store", "StoreError", "WorkspaceRecord"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.VcsRuntime"
+desc = "工作树与归档的版本控制端口装配"
+apis = ["ProcessArchiveVcs", "ProcessWorktree"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.Watch"
+desc = "文件监视订阅命令面装配"
+types = ["FileWatchSignal", "Watcher"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.State"
+desc = "变更流程的状态词表与运行信封"
+apis = ["ChangeRunStatus"]
+types = ["AskPayload", "ChangeRunSummary", "RunNotice", "RunRequest", "RunUpdate"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Control"
+desc = "运行控制面：控制柄与通知投影"
+apis = ["ChangeFlowControl"]
+types = ["NotifyContext", "RunNotifier"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Port"
+desc = "执行缝端口装配：会话、检查、版本控制、快照、运行史与事件"
+types = ["ArchiveVcsPort", "ArtifactGenerateRunner", "AskPort", "RunEventSink", "RunHistoryPort", "ToolStepPort", "WorkerAgentPort", "WorkflowSnapshotPort"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Steps"
+desc = "本地工具步装配"
+apis = ["LocalToolSteps"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Orchestration.Run"
+desc = "相位循环入口与运行史 / 快照适配"
+apis = ["StoreRunHistory", "StoreSnapshot", "new_run_id", "walk_run"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Archi.Drift"
+desc = "架构命令面读漂移报告与判定入参"
+types = ["ArchiDriftReport", "CheckInput"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Core.Archi.Dto"
+desc = "架构命令面投影图、模块详情与文档条目"
+types = ["ArchiApiCheck", "ArchiApiWriteOutcome", "ArchiChangeSummary", "ArchiFileTree", "ArchiGraph", "ArchiModulePage"]

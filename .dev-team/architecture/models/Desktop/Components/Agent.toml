@@ -1,0 +1,44 @@
+# Desktop.Components.Agent
+[element."Desktop.Components.Agent"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/"]
+summary = "agent 会话组件的统一出口"
+api = "none"
+entry = "./packages/desktop/src/components/agent/index.tsx"
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Agent.AgentInput"
+desc = "统一出口重导出会话输入框"
+apis = ["AgentInput"]
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Agent.AgentSessionView"
+desc = "统一出口重导出整段会话视图"
+apis = ["AgentSessionView"]
+types = ["AgentSessionActions", "AgentSessionViewProps"]
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Agent.SessionPanel"
+desc = "barrel 重导出面板组件与其状态类型"
+apis = ["SessionPanel"]
+types = ["SessionPanelState"]
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Agent.AgentMessages"
+desc = "统一出口重导出消息列表"
+types = ["AskAnswerActions"]
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Agent.AgentBlocks"
+desc = "user 提问折叠复用文本块呈现"
+apis = ["TextBlock"]
+
+[[relation]]
+from = "Desktop.Components.Agent"
+to = "Desktop.Components.Ui"
+desc = "消息卡直接使用气泡与折叠原语"

@@ -1,0 +1,31 @@
+# Backend.Infra.VcsRuntime
+[element."Backend.Infra.VcsRuntime"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/infra/vcs/"]
+summary = "git 操作适配：工作树、提交与 rebase"
+entry = "./packages/desktop/src-tauri/crates/infra/vcs/src/lib.rs"
+
+[[relation]]
+from = "Backend.Infra.VcsRuntime"
+to = "Backend.Core.Foundation"
+desc = "跨平台命名与路径规范化取自布局"
+apis = ["is_reserved_path"]
+
+[[relation]]
+from = "Backend.Infra.VcsRuntime"
+to = "Backend.Core.Workflow"
+desc = "仓库探测与安装运行的类型定义"
+types = ["InstallRun", "RepoProbe", "WorktreePlacement", "WorktreePort"]
+
+[[relation]]
+from = "Backend.Infra.VcsRuntime"
+to = "Backend.Infra.Exec"
+desc = "git 命令经子进程边界执行"
+apis = ["ShellBase", "SystemCommand", "resolve_shell"]
+
+[[relation]]
+from = "Backend.Infra.VcsRuntime"
+to = "Backend.Core.Orchestration.Port"
+desc = "工作树与归档操作实现编排端口"
+apis = ["RebaseOutcome"]
+types = ["ArchiveVcsPort", "IndexEntry", "StatusEntry", "WorktreeSnapshot"]

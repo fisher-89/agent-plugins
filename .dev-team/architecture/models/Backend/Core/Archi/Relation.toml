@@ -1,0 +1,37 @@
+# Backend.Core.Archi.Relation
+[element."Backend.Core.Archi.Relation"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/relation.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/relation.rs", "./packages/desktop/src-tauri/crates/core/archi/src/relation_test.rs"]
+summary = "元素对边事实取样（edge_facts）：声明（可空）+ 事实面 + 两桶 + 命中点"
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Drift"
+desc = "边事实取样读漂移判定域"
+apis = ["drift"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Dto"
+desc = "边事实按元素 FQN 建索引读线面元素视图"
+types = ["ArchiElement"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Scan"
+desc = "边事实取样走扫描面（归属索引、遍历入参）"
+apis = ["OwnerIndex"]
+types = ["Owner", "ScanInput"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Archi.Trace"
+desc = "命中点结构复用 TraceOccurrence"
+types = ["TraceOccurrence"]
+
+[[relation]]
+from = "Backend.Core.Archi.Relation"
+to = "Backend.Core.Foundation"
+desc = "取样取消标志取自 foundation::cancel"
+apis = ["CancelFlag"]

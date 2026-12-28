@@ -18,7 +18,7 @@
 //!    不再类型化「四个动作之一」，四臂各是一个 op）。
 
 #[path = "trace.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, VecDeque};
@@ -27,7 +27,7 @@ use std::path::Path;
 use crate::dto;
 use crate::model::{Model, Relation};
 use crate::relation;
-use crate::trace::api_gen::{
+use crate::trace::_api::{
     EdgeReport, EdgeRequest, ExpandReport, ExpandRequest, FrontierNode, PathReport, PathRequest,
     SubtreeCounts, SubtreeEdges, SubtreeReport, SubtreeRequest, TopologyEdge, TraceCounts,
     TraceDirection, TraceNode,

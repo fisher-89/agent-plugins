@@ -1,0 +1,45 @@
+# Desktop.Views.Changes.Flow
+[element."Desktop.Views.Changes.Flow"]
+kind = "module"
+path = ["./packages/desktop/src/views/changes/flow/"]
+summary = "变更详情流程图：节点、运行控制与产物抽屉"
+api = "none"
+entry = "./packages/desktop/src/views/changes/flow/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.Components.Agent"
+desc = "运行记录复用会话视图呈现"
+apis = ["AgentInput", "AgentSessionView"]
+types = ["AgentSessionViewProps", "AskAnswerActions"]
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.Components.Standard.Drawer"
+desc = "产物与详情以抽屉呈现"
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.Components.Ui"
+desc = "使用节点卡片与按钮原语呈现"
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.Views.Architecture"
+desc = "运行控制复用架构画布呈现"
+apis = ["ArchitecturePanel"]
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.Views.Changes.Renderers"
+desc = "抽屉按产物类型选用渲染器"
+
+[[relation]]
+from = "Desktop.Views.Changes.Flow"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "步骤 token 用量以气泡展开"

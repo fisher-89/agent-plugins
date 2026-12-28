@@ -1,0 +1,6 @@
+# Backend.Core.Foundation
+[element."Backend.Core.Foundation"]
+kind = "package"
+entry = "./packages/desktop/src-tauri/crates/core/foundation/src/lib.rs"
+path = ["./packages/desktop/src-tauri/crates/core/foundation/"]
+summary = "工作区路径与目录布局派生的唯一来源"

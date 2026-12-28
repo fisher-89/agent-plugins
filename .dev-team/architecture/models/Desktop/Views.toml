@@ -1,0 +1,4 @@
+# Desktop.Views
+[element."Desktop.Views"]
+kind = "composite"
+summary = "路由挂载的页面集合"

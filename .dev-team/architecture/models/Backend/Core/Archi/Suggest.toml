@@ -1,0 +1,12 @@
+# Backend.Core.Archi.Suggest
+[element."Backend.Core.Archi.Suggest"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/suggest.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/suggest.rs", "./packages/desktop/src-tauri/crates/core/archi/src/suggest_test.rs"]
+summary = "未知 FQN 的近似候选兜底：段序列五档判据 + 确定性序 + 上限（纯计算）"
+
+[[relation]]
+from = "Backend.Core.Archi.Suggest"
+to = "Backend.Core.Archi.Model"
+desc = "候选兜底读模型元素与全量 FQN"
+types = ["Element", "Model"]

@@ -1,0 +1,19 @@
+# Backend.Core.Orchestration.Transcript
+[element."Backend.Core.Orchestration.Transcript"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/transcript.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/transcript.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/transcript_test.rs"]
+summary = "转录提取：末条 assistant 文本、失败成因与收口载荷（纯函数）"
+
+[[relation]]
+from = "Backend.Core.Orchestration.Transcript"
+to = "Backend.Core.Orchestration.Finish"
+desc = "转录末条收口载荷提取（FinishPayload 形状来源）"
+types = ["FinishPayload"]
+
+[[relation]]
+from = "Backend.Core.Orchestration.Transcript"
+to = "Backend.Core.Agent"
+desc = "转录事件词表（消息角色 / 块 / 事件种类）"
+apis = ["AgentMessageRole"]
+types = ["AgentBlock", "AgentEventKind"]

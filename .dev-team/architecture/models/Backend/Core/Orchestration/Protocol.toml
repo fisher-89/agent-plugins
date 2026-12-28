@@ -1,0 +1,13 @@
+# Backend.Core.Orchestration.Protocol
+[element."Backend.Core.Orchestration.Protocol"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/protocol/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/protocol/"]
+summary = "决策 / 评估协议文本与校验：四份角色 prompt 与决策 / 评估校验入口（纯函数）"
+
+[[relation]]
+from = "Backend.Core.Orchestration.Protocol"
+to = "Backend.Core.Workflow"
+desc = "评估 / 决策 / 提示词的写面词表与入口"
+apis = ["backtrack_window_section", "checklist_entries", "derive_verdict"]
+types = ["BacktrackOption", "BacktrackWindowEntry", "ChecklistItem", "Verdict"]

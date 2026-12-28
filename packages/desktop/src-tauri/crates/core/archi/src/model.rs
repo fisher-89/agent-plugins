@@ -5,7 +5,7 @@
 //! 关系级源区间为可选占位（当前只消费行号）。
 
 #[path = "model.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 use std::collections::BTreeMap;
 

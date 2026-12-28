@@ -1,0 +1,55 @@
+# Desktop.Views.Changes
+[element."Desktop.Views.Changes"]
+kind = "module"
+path = ["./packages/desktop/src/views/changes/"]
+summary = "变更页：列表、详情与编排容器"
+api = "none"
+entry = "./packages/desktop/src/views/changes/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Components.Standard.Dailog"
+desc = "新建变更以对话框收集输入"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "列表工具栏的图标按钮以气泡给出提示"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Components.Ui"
+desc = "使用标签页与按钮原语呈现"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Views.Architecture"
+desc = "详情页复用架构画布呈现变更影响"
+apis = ["ArchitecturePanel"]
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Views.Changes.Agent"
+desc = "详情页右栏挂载对话面板"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Views.Changes.Report"
+desc = "详情页「测试」页签挂载报告面板"
+apis = ["ChangeTestReportPanel"]
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Views.Changes.Flow"
+desc = "详情页组装流程画布"
+
+[[relation]]
+from = "Desktop.Views.Changes"
+to = "Desktop.Components.Agent"
+desc = "详情页取问答交互的动作类型"
+types = ["AskAnswerActions"]

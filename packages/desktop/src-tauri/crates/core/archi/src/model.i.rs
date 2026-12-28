@@ -4,8 +4,8 @@
 // 签名写进 `trait Ops` 方法默认体（体内转发 `super::` 同名实现，参数/返回不符由编译器 E0061 / E0308 报）；
 // 头部加 `#[allow(dead_code, async_fn_in_trait)]`，async 直接写 `async fn`。
 // 见证：`impl Ops for () {}`（空，仅作 S2 见证标记）。
-// 接线：在 ./packages/desktop/src-tauri/crates/core/archi/src/model.rs 写 `#[path = "model.i.rs"] pub mod api_gen;`（不新增接线时忽略本行）。
-// 跨元素：只用 `use crate::<链>::api_gen::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
+// 接线：在 ./packages/desktop/src-tauri/crates/core/archi/src/model.rs 写 `#[path = "model.i.rs"] pub mod _api;`（不新增接线时忽略本行）。
+// 跨元素：只用 `use crate::<链>::_api::X;` 引用别的元素的协议，并在 relation 的 apis ∪ types 列名。
 // 红线：MUST NOT `use` 实现文件；本块由 `archi_api_format` 幂等替换，MUST NOT 手改块内文本。
 // <<<
 
@@ -35,7 +35,7 @@ pub struct Element {
     /// 完整限定名（层级由 FQN 最长前缀推导）
     pub fqn: String,
     /// 元素种类
-    pub kind: crate::dto::api_gen::ElementKind,
+    pub kind: crate::dto::_api::ElementKind,
     /// 协议地址指针（**三态**，与 `entry` 同形）：`None` = 省略（由 `entry` 派生协议
     /// 默认地址）；`Some("none")` = 显式标记尚未定义 i 文件（零判据）；有值 = 单个 repo
     /// 相对 POSIX 源文件路径（显式协议地址）。

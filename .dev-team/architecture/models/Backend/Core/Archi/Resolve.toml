@@ -1,0 +1,31 @@
+# Backend.Core.Archi.Resolve
+[element."Backend.Core.Archi.Resolve"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/resolve.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/resolve.rs", "./packages/desktop/src-tauri/crates/core/archi/src/resolve_test.rs"]
+summary = "坐标切片：文件 / 目录 / 元素 → 归属、三资产在盘、缺口六类与区域四类（零解析零 walk）"
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Api"
+desc = "坐标切片读入口三态判定"
+types = ["EntryState"]
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Dto"
+desc = "切片投影读线面元素视图"
+types = ["ArchiElement", "ElementKind"]
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Graph"
+desc = "切片读内存图（一跳邻域 / 汇总组）"
+types = ["ModelGraph"]
+
+[[relation]]
+from = "Backend.Core.Archi.Resolve"
+to = "Backend.Core.Archi.Scan"
+desc = "切片读扫描面的排除集与归属索引"
+apis = ["ExcludeSet", "OwnerIndex", "posix"]
+types = ["OwnerMatch"]

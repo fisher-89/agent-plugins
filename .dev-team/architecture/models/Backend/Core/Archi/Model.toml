@@ -1,0 +1,6 @@
+# Backend.Core.Archi.Model
+[element."Backend.Core.Archi.Model"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/model.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/model.rs", "./packages/desktop/src-tauri/crates/core/archi/src/model_test.rs"]
+summary = "模型 AST：Model / Element / Relation / Diagnostic / ParseOutcome 与源区间"

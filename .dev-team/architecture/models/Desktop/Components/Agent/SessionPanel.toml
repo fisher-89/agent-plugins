@@ -1,0 +1,29 @@
+# Desktop.Components.Agent.SessionPanel
+[element."Desktop.Components.Agent.SessionPanel"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/session-panel.tsx"]
+summary = "会话面板骨架（头区动作 / 状态行 / 历史清单 / 折叠窄条，两处会话面共用）"
+api = "none"
+entry = "./packages/desktop/src/components/agent/session-panel.tsx"
+
+[[relation]]
+from = "Desktop.Components.Agent.SessionPanel"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取会话清单"
+
+[[relation]]
+from = "Desktop.Components.Agent.SessionPanel"
+to = "Desktop.Components.Agent.AgentSessionView"
+desc = "面板正文复用整段会话视图"
+apis = ["AgentSessionView"]
+types = ["AgentSessionActions"]
+
+[[relation]]
+from = "Desktop.Components.Agent.SessionPanel"
+to = "Desktop.Components.Ui"
+desc = "头区按钮与可拖拽分栏使用原语层"
+
+[[relation]]
+from = "Desktop.Components.Agent.SessionPanel"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "头区图标按钮以气泡给出提示"

@@ -1,0 +1,36 @@
+# Backend.Core.Archi.Dto
+[element."Backend.Core.Archi.Dto"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/dto.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/dto.rs", "./packages/desktop/src-tauri/crates/core/archi/src/dto_test.rs"]
+summary = "封闭词汇全量单点与全部线面投影类型（图 / 详情 / 文件树 / 检索 / 变更摘要）"
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Diff"
+desc = "图视图的差异段经 diff 计算"
+apis = ["diff"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Model"
+desc = "投影读模型 AST 本体"
+types = ["Diagnostic", "Element", "Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Parse"
+desc = "详情投影经 parse 取模型目录"
+apis = ["parse"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Search"
+desc = "检索投影经 search 出结果"
+apis = ["search"]
+
+[[relation]]
+from = "Backend.Core.Archi.Dto"
+to = "Backend.Core.Archi.Suggest"
+desc = "未知 FQN 的候选兜底经 suggest"
+apis = ["suggest"]

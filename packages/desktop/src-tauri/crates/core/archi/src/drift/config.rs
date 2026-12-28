@@ -19,11 +19,11 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use super::api_gen::{ArchiApiFindingKind, ArchiDriftKind};
+use super::_api::{ArchiApiFindingKind, ArchiDriftKind};
 
 // 两型的类型本体在协议文件里声明（`lib.i.rs`，手写侧零同名定义）：本模块只再导出
 // 它们并补 `Default`（协议里的 struct 不 derive `Default`）。
-pub use super::api_gen::{CheckConfig, IgnoreRule};
+pub use super::_api::{CheckConfig, IgnoreRule};
 
 // 协议里的 struct 不 derive `Default`（协议是手写真相、类型本体不在本模块改），故手写
 // 空配置实现；clippy 的 `derivable_impls` 只看字段形态、看不到「类型本体不可改」这一约束。

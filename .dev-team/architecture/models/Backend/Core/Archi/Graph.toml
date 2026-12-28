@@ -1,0 +1,30 @@
+# Backend.Core.Archi.Graph
+[element."Backend.Core.Archi.Graph"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/graph.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/graph.rs", "./packages/desktop/src-tauri/crates/core/archi/src/graph_test.rs"]
+summary = "内存架构图唯一构建点：节点 / 边索引、邻域、子树切片与汇总组、强连通判环"
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Archi.Api"
+desc = "建图前取路径派生判定（crate 根与入口形态）"
+apis = ["paths"]
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Archi.Dto"
+desc = "图构建产出的诊断词汇"
+apis = ["DiagnosticKind"]
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Archi.Model"
+desc = "图节点 / 边索引读模型 AST"
+types = ["Diagnostic", "Model", "Relation"]
+
+[[relation]]
+from = "Backend.Core.Archi.Graph"
+to = "Backend.Core.Foundation"
+desc = "文件身份错位判据（misfiledElement）的期望路径经布局单点派生"
+apis = ["archi_models_rel_dir"]

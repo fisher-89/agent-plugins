@@ -1,0 +1,5 @@
+# Backend.Core
+[element."Backend.Core"]
+kind = "composite"
+summary = "与基础设施无关的领域与流程引擎层"
+entry = "none"

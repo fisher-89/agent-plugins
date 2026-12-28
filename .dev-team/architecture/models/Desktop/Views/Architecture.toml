@@ -1,0 +1,39 @@
+# Desktop.Views.Architecture
+[element."Desktop.Views.Architecture"]
+kind = "module"
+path = ["./packages/desktop/src/views/architecture/"]
+summary = "架构页：文件树 / 元素树 / 契约三视图、画布与元素信息面板"
+api = "none"
+entry = "./packages/desktop/src/views/architecture/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Ui"
+desc = "使用按钮与面板原语呈现"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Agent"
+desc = "架构页的对话面板复用会话视图与输入框"
+apis = ["AgentInput", "SessionPanel"]
+types = ["SessionPanelState"]
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Standard.Dailog"
+desc = "生成契约生成物以对话框二次确认"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Standard.Tooltip"
+desc = "文件树归属切换以气泡给出提示"
+
+[[relation]]
+from = "Desktop.Views.Architecture"
+to = "Desktop.Components.Standard.Drawer"
+desc = "元素详情抽屉复用标准抽屉组件"

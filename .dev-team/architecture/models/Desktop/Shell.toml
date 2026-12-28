@@ -1,0 +1,68 @@
+# Desktop.Shell
+[element."Desktop.Shell"]
+kind = "module"
+path = ["./packages/desktop/src/app.tsx", "./packages/desktop/src/routes.tsx", "./packages/desktop/src/main.tsx", "./packages/desktop/src/components/app-sidebar.tsx", "./packages/desktop/src/components/notification-bell.tsx"]
+summary = "页壳：入口、路由表与侧栏装配"
+api = "none"
+entry = "./packages/desktop/src/main.tsx"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Components.Standard.Drawer"
+desc = "收件箱抽屉复用标准抽屉"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Components.Ui"
+desc = "页壳使用按钮与滚动容器等原语"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.AgentDebug"
+desc = "路由表挂载 agent 调试视图"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Agents"
+desc = "路由表挂载 agent 配置视图"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Architecture"
+desc = "路由表挂载架构视图"
+apis = ["ArchitectureView"]
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Changes"
+desc = "路由表挂载变更列表与详情视图"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Config"
+desc = "路由表挂载配置视图"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.DbInspector"
+desc = "路由表挂载本地库检视视图"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Explores"
+desc = "路由表挂载探索视图"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Info"
+desc = "路由表挂载信息视图"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Welcome"
+desc = "入口按工作区状态渲染引导页"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取通知类型"

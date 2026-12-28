@@ -1,0 +1,18 @@
+# Desktop.Components.Agent.ToolCards
+[element."Desktop.Components.Agent.ToolCards"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/message-cards/tool-cards.tsx"]
+summary = "工具调用卡片的专门呈现"
+api = "none"
+entry = "./packages/desktop/src/components/agent/message-cards/tool-cards.tsx"
+
+[[relation]]
+from = "Desktop.Components.Agent.ToolCards"
+to = "Desktop.Components.Agent.AgentBlocks"
+desc = "卡片正文复用块呈现"
+apis = ["FinishStepCard", "WebSearchCard"]
+
+[[relation]]
+from = "Desktop.Components.Agent.ToolCards"
+to = "Desktop.Components.Ui"
+desc = "卡片以告警、代码块与问卷原语呈现"

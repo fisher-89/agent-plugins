@@ -1,0 +1,26 @@
+# Backend.Core.Archi.Drift
+[element."Backend.Core.Archi.Drift"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/archi/src/drift/mod.rs"
+path = ["./packages/desktop/src-tauri/crates/core/archi/src/drift/"]
+summary = "漂移判定：看护配置、对账 / 定级 / 豁免 / 两桶 / status 推导与报告词汇"
+
+[[relation]]
+from = "Backend.Core.Archi.Drift"
+to = "Backend.Core.Archi.Dto"
+desc = "漂移判定读线面诊断与元素视图词汇"
+apis = ["dto"]
+types = ["ArchiDiagnostic", "ArchiElement"]
+
+[[relation]]
+from = "Backend.Core.Archi.Drift"
+to = "Backend.Core.Archi.Scan"
+desc = "漂移判定吃扫描事实：归属索引、遍历与依赖边"
+apis = ["OwnerIndex", "is_source_file", "posix", "walk_source_files"]
+types = ["DependencyEdge", "Owner", "ScanInput"]
+
+[[relation]]
+from = "Backend.Core.Archi.Drift"
+to = "Backend.Core.Foundation"
+desc = "判定取消标志取自 foundation::cancel"
+types = ["CancelFlag"]

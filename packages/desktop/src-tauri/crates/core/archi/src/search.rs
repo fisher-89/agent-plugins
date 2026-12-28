@@ -1,5 +1,5 @@
 #[path = "search.i.rs"]
-pub mod api_gen;
+pub mod _api;
 use crate::api;
 use crate::dto::SearchScope;
 use crate::graph::ModelGraph;

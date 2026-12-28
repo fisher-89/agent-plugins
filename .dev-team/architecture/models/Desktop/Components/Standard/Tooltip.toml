@@ -1,0 +1,12 @@
+# Desktop.Components.Standard.Tooltip
+[element."Desktop.Components.Standard.Tooltip"]
+kind = "module"
+path = ["./packages/desktop/src/components/standard/tooltip.tsx"]
+summary = "文本气泡（原语层 Tooltip 的业务封装）"
+api = "none"
+entry = "./packages/desktop/src/components/standard/tooltip.tsx"
+
+[[relation]]
+from = "Desktop.Components.Standard.Tooltip"
+to = "Desktop.Components.Ui"
+desc = "以原语层气泡组合文本提示"

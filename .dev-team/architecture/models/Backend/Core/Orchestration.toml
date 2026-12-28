@@ -1,0 +1,18 @@
+# Backend.Core.Orchestration
+[element."Backend.Core.Orchestration"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/"]
+summary = "变更流程推进器：步骤循环、路由与归档"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/lib.rs"
+
+[[relation]]
+from = "Backend.Core.Orchestration"
+to = "Backend.Core.Orchestration.Ask"
+desc = "crate 根以 ask_* 别名再导出 ask 工具协议三函数（同名消歧）"
+apis = ["description", "parameters", "validate"]
+
+[[relation]]
+from = "Backend.Core.Orchestration"
+to = "Backend.Core.Orchestration.Finish"
+desc = "crate 根以 finish_* 别名再导出 finish_step 工具协议三函数（同名消歧）"
+apis = ["description", "parameters", "validate"]

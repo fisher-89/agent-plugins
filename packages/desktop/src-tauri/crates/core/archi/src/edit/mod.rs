@@ -43,7 +43,7 @@
 //! 全归 parser，越界值经自证链变成 `RenderSelfCheck`。
 
 #[path = "mod.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 mod layout;
 mod messages;

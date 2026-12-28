@@ -1,0 +1,12 @@
+# Desktop.Components.Standard.Drawer
+[element."Desktop.Components.Standard.Drawer"]
+kind = "module"
+path = ["./packages/desktop/src/components/standard/drawer.tsx"]
+summary = "抽屉面板外壳"
+api = "none"
+entry = "./packages/desktop/src/components/standard/drawer.tsx"
+
+[[relation]]
+from = "Desktop.Components.Standard.Drawer"
+to = "Desktop.Components.Ui"
+desc = "以抽屉与按钮原语组装侧滑外壳"

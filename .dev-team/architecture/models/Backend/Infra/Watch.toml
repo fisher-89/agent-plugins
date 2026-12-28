@@ -1,0 +1,6 @@
+# Backend.Infra.Watch
+[element."Backend.Infra.Watch"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/infra/watch/"]
+summary = "文件系统变更监视（notify）适配器"
+entry = "./packages/desktop/src-tauri/crates/infra/watch/src/lib.rs"

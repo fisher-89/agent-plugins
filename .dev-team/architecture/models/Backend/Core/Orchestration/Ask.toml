@@ -1,0 +1,6 @@
+# Backend.Core.Orchestration.Ask
+[element."Backend.Core.Orchestration.Ask"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/ask.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/ask.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/ask_test.rs"]
+summary = "ask 工具协议单点：工具名、描述、参数与校验（crate 根以 ask_* 别名再导出）"

@@ -1,0 +1,19 @@
+# Backend.Core.Workflow
+[element."Backend.Core.Workflow"]
+kind = "package"
+path = ["./packages/desktop/src-tauri/crates/core/workflow/"]
+summary = "相位表、角色提示词与流程写面"
+entry = "./packages/desktop/src-tauri/crates/core/workflow/src/lib.rs"
+
+[[relation]]
+from = "Backend.Core.Workflow"
+to = "Backend.Core.Agent"
+desc = "相位表的模型档位取自会话词表"
+apis = ["ModelLevel"]
+
+[[relation]]
+from = "Backend.Core.Workflow"
+to = "Backend.Core.Foundation"
+desc = "流程产物与变更目录派生"
+apis = ["is_reserved_path", "resolve"]
+types = ["Layout"]

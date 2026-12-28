@@ -15,7 +15,7 @@
 //! `unresolved` 都不进响应）。
 
 #[path = "relation.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 use std::path::Path;
 
@@ -23,9 +23,9 @@ use foundation::cancel::CancelFlag;
 
 use crate::drift;
 use crate::dto::{self, ArchiElement};
-use crate::relation::api_gen::{PairDeclared, PairFacts};
+use crate::relation::_api::{PairDeclared, PairFacts};
 use crate::scan::{self, owner::Owner, owner::OwnerIndex, ScanInput};
-use crate::trace::api_gen::TraceOccurrence;
+use crate::trace::_api::TraceOccurrence;
 
 /// 元素对的事实采样：声明可空、`from` 元素缺席仍 `Err`（那是打错了 FQN，不是「没依赖」）。
 ///

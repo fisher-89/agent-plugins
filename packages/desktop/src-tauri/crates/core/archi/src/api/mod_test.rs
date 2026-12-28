@@ -1864,7 +1864,7 @@ fn interface_asset四数组来自协议声明集与三态判读() {
 // 本变更（AC-6）：接口面具名类型的线格式与往返（13 类 + 枚举非法值拒绝）
 // ---------------------------------------------------------------------------
 
-use super::api_gen::{
+use super::_api::{
     ApiMeta, ApiParam, ApiSnapshot, ApiSymbol, ApiSymbolKind, ApiType, ArtifactWriter, ExportKind,
     ExportSurface, GeneratedFile, ImportBinding, ModuleRef, NamedExport, Position,
     ProtocolReexport, ProtocolSet, StarExport, SymbolFace, TypeDecl, Visibility,
@@ -2193,11 +2193,11 @@ fn TypeDecl七字段往返() {
         is_interface: true,
         declares_constructor: false,
         ancestors: vec![
-            super::api_gen::Ancestor {
+            super::_api::Ancestor {
                 namespace: Some("ns".to_owned()),
                 name: "Base".to_owned(),
             },
-            super::api_gen::Ancestor {
+            super::_api::Ancestor {
                 namespace: None,
                 name: "Root".to_owned(),
             },
@@ -2304,7 +2304,7 @@ fn ExportSurface六字段往返() {
             line: 12,
             is_interface: false,
             declares_constructor: true,
-            ancestors: vec![super::api_gen::Ancestor {
+            ancestors: vec![super::_api::Ancestor {
                 namespace: None,
                 name: "Base".to_owned(),
             }],

@@ -1,0 +1,24 @@
+# Desktop.Views.Changes.Agent
+[element."Desktop.Views.Changes.Agent"]
+kind = "module"
+path = ["./packages/desktop/src/views/changes/agent/"]
+summary = "变更详情右栏的 agent 对话面板"
+api = "none"
+entry = "./packages/desktop/src/views/changes/agent/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Changes.Agent"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Changes.Agent"
+to = "Desktop.Components.Agent"
+desc = "面板复用会话视图与输入框"
+apis = ["AgentInput", "SessionPanel"]
+types = ["SessionPanelState"]
+
+[[relation]]
+from = "Desktop.Views.Changes.Agent"
+to = "Desktop.Components.Ui"
+desc = "使用按钮原语触发会话操作"

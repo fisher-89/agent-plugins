@@ -4,6 +4,8 @@
 > 判据只有一条：**目录必须让真实分层一眼可见，且同名末段的不同元素不许混装**。元素身份仍是 FQN，目录只是布局。
 >
 > **2026-11-26 修订**：文件名由「完整 FQN」改为「只取叶段」（`ArchiRuntime.md` / `ArchiRuntime.schema.json`）——祖先链已由目录镜像，再写进文件名会把同一段前缀在路径里累计两次，深层 FQN 很快顶到 Windows 的 `MAX_PATH`。「目录不承担身份」相应改为「身份 = 目录段 + 叶段拼回」。
+>
+> **2026-12-27 修订**：模型声明也搬到同一分层目录——`<叶段>.toml` 与 `<叶段>.md` 同目录伴生（每元素一份，元素文件路径由 `api::paths::element_path` 单点派生）；协议面不再住 `models/`，改为随入口同级的 `<入口主干>.i.rs` / `.i.ts`（手写真相），`<叶段>.schema.json` 已退役。`$ref` 前缀求法、`INDEX.toml` 与「载体在盘且含 api fence」的启用判据叙述随 schema 词汇退役；`dir_segments` → `dir_of` 仍是唯一派生点，`contract_path` 与 `element_path` 共用它。
 
 ## 1. 结论
 
@@ -18,7 +20,7 @@ Desktop.Components.Agent.AgentInput
 Backend → models/Backend.md
 ```
 
-文件名只取叶段（`<叶段>.md` / `<叶段>.schema.json`），祖先链由目录承载；`$id` / `title` 仍写完整 FQN（元素身份的文本锚）。单一派生点仍是 `api::paths`：`dir_segments(fqn)` → `dir_of(root, fqn)`，`contract_path` / `schema_path` 共用它。
+文件名只取叶段（`<叶段>.md` / `<叶段>.toml`），祖先链由目录承载；`$id` / `title` 仍写完整 FQN（元素身份的文本锚）。单一派生点仍是 `api::paths`：`dir_segments(fqn)` → `dir_of(root, fqn)`，`contract_path` / `element_path` 共用它。
 
 ## 2. 为什么换
 

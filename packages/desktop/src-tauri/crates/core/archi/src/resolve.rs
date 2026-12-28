@@ -25,7 +25,7 @@
 //! 在这一层不介入）。`dirs` / `elements` 只参与前缀比较与模型查表，零读盘。
 
 #[path = "resolve.i.rs"]
-pub mod api_gen;
+pub mod _api;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -33,7 +33,7 @@ use std::path::Path;
 use crate::api::paths::{self, EntryState};
 use crate::dto::{self, ArchiElement, ElementKind};
 use crate::graph::ModelGraph;
-use crate::resolve::api_gen::{
+use crate::resolve::_api::{
     RegionEntry, RegionPartial, ResolveAsset, ResolveAssetFile, ResolveAssetFiles, ResolveAssets,
     ResolveCoverage, ResolveElement, ResolveEntry, ResolveGaps, ResolveInput, ResolveMatch,
     ResolveModel, ResolveNeighbor, ResolveNeighbors, ResolveRegion, ResolveReport,

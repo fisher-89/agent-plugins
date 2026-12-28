@@ -1,5 +1,5 @@
 #[path = "mod.i.rs"]
-pub mod api_gen;
+pub mod _api;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

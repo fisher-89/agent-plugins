@@ -1,0 +1,12 @@
+# Backend.Core.Orchestration.State
+[element."Backend.Core.Orchestration.State"]
+kind = "module"
+entry = "./packages/desktop/src-tauri/crates/core/orchestration/src/state.rs"
+path = ["./packages/desktop/src-tauri/crates/core/orchestration/src/state.rs", "./packages/desktop/src-tauri/crates/core/orchestration/src/state_test.rs"]
+summary = "编排词表与线信封：运行态、步状态、执行图节点与 run 发起入参"
+
+[[relation]]
+from = "Backend.Core.Orchestration.State"
+to = "Backend.Core.Workflow"
+desc = "运行图边 kind 词表复用写面枚举（`EdgeKind` 再导出）"
+apis = ["RunEdgeKind"]

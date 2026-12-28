@@ -1,0 +1,24 @@
+# Desktop.Components.Agent.AgentMessages
+[element."Desktop.Components.Agent.AgentMessages"]
+kind = "module"
+path = ["./packages/desktop/src/components/agent/agent-messages.tsx"]
+summary = "消息列表组装与滚动"
+api = "none"
+entry = "./packages/desktop/src/components/agent/agent-messages.tsx"
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentMessages"
+to = "Desktop.Components.Agent.AgentBlocks"
+desc = "逐条消息复用块呈现"
+apis = ["TextBlock", "ThinkingBlock", "ToolPairCard", "isToolPart"]
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentMessages"
+to = "Desktop.Components.Agent.ToolCards"
+desc = "工具调用消息交给卡片呈现"
+apis = ["BUILD_IN_TOOL_CARDS"]
+
+[[relation]]
+from = "Desktop.Components.Agent.AgentMessages"
+to = "Desktop.Components.Ui"
+desc = "使用消息容器与滚动原语组装列表"

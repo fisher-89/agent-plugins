@@ -1,0 +1,12 @@
+# Desktop.Views.Changes.Renderers
+[element."Desktop.Views.Changes.Renderers"]
+kind = "module"
+path = ["./packages/desktop/src/views/changes/renderers/"]
+summary = "产物渲染器注册表与兜底呈现"
+api = "none"
+entry = "./packages/desktop/src/views/changes/renderers/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Changes.Renderers"
+to = "Desktop.Components.Ui"
+desc = "使用标签页与滚动容器原语呈现"

@@ -1,0 +1,24 @@
+# Desktop.Views.Config
+[element."Desktop.Views.Config"]
+kind = "module"
+path = ["./packages/desktop/src/views/config/"]
+summary = "工作区配置页（基本项、测试与写保护）"
+api = "none"
+entry = "./packages/desktop/src/views/config/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Config"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Config"
+to = "Desktop.Components.Ui"
+desc = "使用按钮与表单原语呈现"
+
+[[relation]]
+from = "Desktop.Views.Config"
+to = "Desktop.Components.Agent"
+desc = "经共享面板骨架渲染常驻 config 会话面板"
+apis = ["AgentInput", "ConfigApplyScope", "SessionPanel"]
+types = ["SessionPanelState"]

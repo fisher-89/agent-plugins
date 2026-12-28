@@ -1,0 +1,17 @@
+# Desktop.Views.Info
+[element."Desktop.Views.Info"]
+kind = "module"
+path = ["./packages/desktop/src/views/info/"]
+summary = "基础信息页：工作区概况与代码统计"
+api = "none"
+entry = "./packages/desktop/src/views/info/index.ts"
+
+[[relation]]
+from = "Desktop.Views.Info"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定取数与调用"
+
+[[relation]]
+from = "Desktop.Views.Info"
+to = "Desktop.Components.Ui"
+desc = "使用表格与进度原语呈现"
