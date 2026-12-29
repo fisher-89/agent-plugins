@@ -139,9 +139,9 @@ fn body_text(request: &HttpRequest) -> String {
 fn message_content(request: &HttpRequest) -> String {
     let payload: serde_json::Value =
         serde_json::from_slice(&request.body).expect("消息请求体应为 JSON");
-    payload["text"]["content"]
+    payload["content"]["text"]["content"]
         .as_str()
-        .expect("text.content 应为字符串")
+        .expect("content.text.content 应为字符串")
         .to_owned()
 }
 
@@ -375,9 +375,16 @@ async fn run_worker_正常发送链路FIFO与请求形状() {
     let payload: serde_json::Value = serde_json::from_slice(&first.body).expect("请求体应为 JSON");
     assert_eq!(payload["type"], serde_json::json!("text"));
     assert_eq!(payload["receiver"]["type"], serde_json::json!("user"));
-    assert_eq!(payload["receiver"]["id"], serde_json::json!("open-1"));
     assert_eq!(
-        payload["text"]["content"],
+        payload["receiver"]["receiver_id"],
+        serde_json::json!("open-1")
+    );
+    assert_eq!(
+        payload["content"]["text"]["type"],
+        serde_json::json!("plain")
+    );
+    assert_eq!(
+        payload["content"]["text"]["content"],
         serde_json::json!("主文案一\n副文案一"),
         "有 body 时 `message + \\n + body`"
     );
@@ -385,7 +392,7 @@ async fn run_worker_正常发送链路FIFO与请求形状() {
     let second = &requests[2];
     let payload: serde_json::Value = serde_json::from_slice(&second.body).expect("请求体应为 JSON");
     assert_eq!(
-        payload["text"]["content"],
+        payload["content"]["text"]["content"],
         serde_json::json!("主文案二"),
         "无 body 时不拼换行（FIFO 顺序保持）"
     );
@@ -518,7 +525,7 @@ async fn run_worker_配置逐条读取更换接收人后立即生效() {
     let second: serde_json::Value =
         serde_json::from_slice(&messages[1].body).expect("请求体应为 JSON");
     assert_eq!(
-        second["receiver"]["id"],
+        second["receiver"]["receiver_id"],
         serde_json::json!("open-2"),
         "第 2 条按最新 receiver_id 发送"
     );

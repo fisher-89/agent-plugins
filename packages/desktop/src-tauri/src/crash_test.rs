@@ -212,23 +212,18 @@ mod windows {
         );
     }
 
-    /// 子进程入口（`--exact` 按名筛选用例即测试，须带 `#[test]` 才能被
-    /// 测试框架选中；父进程永不直接用例体）。
-    #[test]
-    #[ignore]
-    fn 原生异常子进程触发访问违例() {
-        let home = std::path::PathBuf::from(
-            std::env::var("CRASH_TEST_HOME").expect("子进程需要 CRASH_TEST_HOME 环境变量"),
-        );
-        crate::crash::install(&home, "9.9.9-test");
-        // SAFETY: 故意读无效地址触发原生访问违例（0xC0000005），由异常滤镜记录。
-        unsafe {
-            std::ptr::read_volatile(0xDEAD_BEEFusize as *const u8);
-        }
-    }
-
+    /// 本用例兼两种角色：常规执行走父分支，经 `--exact` 拉起自身并带子进程环境变量；
+    /// 子分支安装崩溃滤镜后故意读无效地址触发原生访问违例（0xC0000005），由异常滤镜记录。
     #[test]
     fn 原生访问违例当场写入windowsException记录() {
+        if let Ok(home) = std::env::var("CRASH_TEST_CHILD_HOME") {
+            crate::crash::install(std::path::Path::new(&home), "9.9.9-test");
+            // SAFETY: 故意读无效地址触发原生访问违例（0xC0000005），由异常滤镜记录。
+            unsafe {
+                std::ptr::read_volatile(0xDEAD_BEEFusize as *const u8);
+            }
+            return;
+        }
         let dir = tempfile::Builder::new()
             .prefix("crash-test-av-")
             .tempdir()
@@ -236,11 +231,10 @@ mod windows {
         let status = std::process::Command::new(std::env::current_exe().expect("取测试二进制路径"))
             .args([
                 "--exact",
-                "crash::crash_test::windows::原生异常子进程触发访问违例",
-                "--ignored",
+                "crash::crash_test::windows::原生访问违例当场写入windowsException记录",
                 "--test-threads=1",
             ])
-            .env("CRASH_TEST_HOME", dir.path())
+            .env("CRASH_TEST_CHILD_HOME", dir.path())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()

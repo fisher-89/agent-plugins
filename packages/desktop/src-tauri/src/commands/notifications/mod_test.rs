@@ -1605,9 +1605,16 @@ async fn notification_channel_test成功发送不要求enabled且不写库() {
         serde_json::from_slice(&requests[1].body).expect("请求体应为 JSON");
     assert_eq!(payload["type"], serde_json::json!("text"));
     assert_eq!(payload["receiver"]["type"], serde_json::json!("user"));
-    assert_eq!(payload["receiver"]["id"], serde_json::json!("open-1"));
     assert_eq!(
-        payload["text"]["content"],
+        payload["receiver"]["receiver_id"],
+        serde_json::json!("open-1")
+    );
+    assert_eq!(
+        payload["content"]["text"]["type"],
+        serde_json::json!("plain")
+    );
+    assert_eq!(
+        payload["content"]["text"]["content"],
         serde_json::json!("【Dev Team】WPS 协作通知渠道测试消息：收到即表示配置成功。"),
         "固定测试文本逐字"
     );

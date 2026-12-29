@@ -597,9 +597,16 @@ async fn send_test_message_固定文本与请求形状() {
         serde_json::from_slice(&message.body).expect("请求体应为 JSON");
     assert_eq!(payload["type"], serde_json::json!("text"));
     assert_eq!(payload["receiver"]["type"], serde_json::json!("user"));
-    assert_eq!(payload["receiver"]["id"], serde_json::json!("open-1"));
     assert_eq!(
-        payload["text"]["content"],
+        payload["receiver"]["receiver_id"],
+        serde_json::json!("open-1")
+    );
+    assert_eq!(
+        payload["content"]["text"]["type"],
+        serde_json::json!("plain")
+    );
+    assert_eq!(
+        payload["content"]["text"]["content"],
         serde_json::json!(TEST_MESSAGE_TEXT),
         "固定测试文本逐字"
     );
@@ -709,7 +716,7 @@ async fn send_test_message_接收人入参边界() {
     let payload: serde_json::Value =
         serde_json::from_slice(&fake.requests()[1].body).expect("请求体应为 JSON");
     assert_eq!(
-        payload["receiver"]["id"],
+        payload["receiver"]["receiver_id"],
         serde_json::json!(long_receiver),
         "超长 receiver_id 不截断"
     );
@@ -723,7 +730,7 @@ async fn send_test_message_接收人入参边界() {
     let payload: serde_json::Value =
         serde_json::from_slice(&fake.requests()[1].body).expect("请求体应为 JSON");
     assert_eq!(
-        payload["receiver"]["id"],
+        payload["receiver"]["receiver_id"],
         serde_json::json!(special_receiver),
         "特殊字符 receiver_id 逐字保真"
     );

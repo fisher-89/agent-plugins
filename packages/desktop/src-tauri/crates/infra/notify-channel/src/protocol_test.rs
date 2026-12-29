@@ -111,7 +111,7 @@ fn 协议层纯函数_表单编码特殊字符正确转义() {
     }
 }
 
-/// 正向 / 边界：JSON 请求体键面 `type` / `receiver` / `text` 与 spec 一致；含 `\n` emoji 保真。
+/// 正向 / 边界：JSON 请求体键面 `type` / `receiver` / `content` 与实测成功体一致；含 `\n` emoji 保真。
 #[test]
 fn 协议层纯函数_JSON请求体键面与特殊字符保真() {
     let content = "第一行\n第二行 😀\0";
@@ -120,12 +120,19 @@ fn 协议层纯函数_JSON请求体键面与特殊字符保真() {
 
     assert_eq!(value["type"], serde_json::json!("text"));
     assert_eq!(value["receiver"]["type"], serde_json::json!("user"));
-    assert_eq!(value["receiver"]["id"], serde_json::json!("open-1"));
-    assert_eq!(value["text"]["content"], serde_json::json!(content));
+    assert_eq!(
+        value["receiver"]["receiver_id"],
+        serde_json::json!("open-1")
+    );
+    assert_eq!(value["content"]["text"]["type"], serde_json::json!("plain"));
+    assert_eq!(
+        value["content"]["text"]["content"],
+        serde_json::json!(content)
+    );
     assert_eq!(
         value.as_object().expect("请求体应为对象").len(),
         3,
-        "键面恰 type / receiver / text"
+        "键面恰 type / receiver / content"
     );
 }
 

@@ -111,16 +111,17 @@ pub(crate) fn encode_form(pairs: &[(&str, &str)]) -> Result<Vec<u8>, ChannelErro
         .map_err(|error| ChannelError::Protocol(format!("表单编码失败：{error}")))
 }
 
-/// `messages/create` 的 JSON 请求体：`type: "text"` / `receiver: { type, id }` /
-/// `text: { content }`（字段名以实测为准，改动限于本层）。
+/// `messages/create` 的 JSON 请求体：`type: "text"` /
+/// `receiver: { type, receiver_id }` / `content: { text: { type: "plain", content } }`
+/// （以真机实测成功体为准：`receiver_id` 为服务端校验的 `min` 必填字段）。
 pub(crate) fn messages_create_body(
     receiver_id: &str,
     content: &str,
 ) -> Result<Vec<u8>, ChannelError> {
     let payload = serde_json::json!({
         "type": "text",
-        "receiver": { "type": RECEIVER_TYPE_USER, "id": receiver_id },
-        "text": { "content": content },
+        "receiver": { "type": RECEIVER_TYPE_USER, "receiver_id": receiver_id },
+        "content": { "text": { "type": "plain", "content": content } },
     });
     serde_json::to_vec(&payload)
         .map_err(|error| ChannelError::Protocol(format!("请求体编码失败：{error}")))
