@@ -93,6 +93,20 @@ workspace 维度数据 SHALL 落盘于**数据根下按 workspace 分立的 db �
 - **WHEN** 从 prod 构建切到 dev 构建（或反向），并注册同一 workspace 根
 - **THEN** 各自模式下 `workspaces/` 内的库文件独立存在、互不读取；无拷贝种子、无搬移、无模式感知的迁移代码路径
 
+### Requirement: 通知渠道配置归 user 维度
+
+通知渠道配置（`NotificationChannelRecord`——外部 IM 渠道（WPS 协作）的启用开关与接收人，字段面见 desktop-notification-hub「通知渠道配置与命令面」）SHALL 归 **user 维度**：落全局库（与 `WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord` / `NotificationRecord` 同库），MUST NOT 落任何 workspace 库与 workspace repo。维度语义显式：渠道配置是用户级、跨工作区、不随当前根切换。记录 MUST NOT 携带任何凭证字段——应用凭证为构建期内置常量，不落库（见 desktop-notification-hub「应用凭证构建期内置与机密边界」）。
+
+#### Scenario: 渠道配置归 user 维度
+
+- **WHEN** 审查 `NotificationChannelRecord` 的落盘位置与消费方
+- **THEN** 位于全局库（跨 workspace 用户级配置：切换当前根不丢、不随根重写），未落任何 workspace 库与 workspace repo；记录字段无凭证
+
+#### Scenario: workspace 库零渠道配置
+
+- **WHEN** 以 workspace 库 scope 查看模型清单
+- **THEN** `NotificationChannelRecord` 不在其中；workspace 维度模型清单零变化
+
 ## Module Contract
 
 | 模块/概念 | 维度 | 关键契约 |
@@ -111,3 +125,11 @@ workspace 维度数据 SHALL 落盘于**数据根下按 workspace 分立的 db �
 | 全局库（全局数据目录，native_db） | user | 用户维度落盘载体；本变更补 `NotificationRecord`（通知收件箱），与 `WorkspaceRecord` / `AgentProviderRecord` / `AgentInstanceRecord` 同库 |
 | `NotificationRecord` | user | 跨工作区通知历史与未读；`root` 字符串承载工作区归属（禁跨库 join）；字段面见 desktop-notification-hub，库归属见 desktop-workspace-store |
 | workspace 库（`workspaces/` 子树） | workspace | 零改动：收件箱 MUST NOT 落此维度；跨工作区可见性正是选 user 维度的理由 |
+
+### 模型增量：通知渠道配置归 user 维度（notify-wps-collab）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块（FQN） | 维度 | 关键契约 |
+|---|---|---|
+| `Backend.Infra.Store` | user | 全局库模型组补 `NotificationChannelRecord`（`native_model` 新 id = 21 / version = 1）；`MODEL_ENTRIES` 登记一行（user 维度）；`///` doc 派生表与字段说明；读写方法（get / upsert）；记录无凭证字段 |

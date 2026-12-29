@@ -21,6 +21,7 @@ desktop 前端壳态页面导航 SHALL 以 react-router（v7 declarative 模式�
 - `/db` → 数据库检查页（desktop-db-inspector，现状补记）
 - `/agents` → Agent 管理页（desktop-agent-management；provider / agent 定义为全局，默认选择按当前 workspace root 读写）
 - `/architecture` → 架构页（当前工作根的模型图与模块文档关联，desktop-archi-canvas「单一画布组件与两处挂载点」；根不来自 URL 参数）
+- `/settings` → 系统设置页（user 维度全局配置：通知渠道 · WPS 协作，见 desktop-notification-hub「系统设置页（通知渠道 · WPS 协作）」；根不来自 URL 参数）
 - 其余未知路径 → 重定向 `/changes` 兜底
 
 Router 类型 SHALL 为 HashRouter：Tauri 生产构建经自定义协议以静态资源服务，BrowserRouter 的深链 / 刷新 SHALL NOT 采用（无协议层 fallback 配置）。MUST NOT 引入第二路由库。路由表声明 SHALL 独立成组件，MUST NOT 突破 `max-lines-per-function: 50` 管线约束。
@@ -65,6 +66,11 @@ Router 类型 SHALL 为 HashRouter：Tauri 生产构建经自定义协议以静�
 - **WHEN** URL 为 `/architecture` 且壳态存在当前工作区根
 - **THEN** 渲染架构页，画布数据与元素详情均以当前根发起取数；根不来自 URL 参数（路由不新增根段），只读与增量两种能力差异由挂载点决定（见 desktop-archi-canvas）
 
+#### Scenario: 设置页按全局配置渲染
+
+- **WHEN** URL 为 `/settings`（壳态）
+- **THEN** 渲染系统设置页（通知渠道 · WPS 协作区），渠道配置取数与授权均不携带 workspace root；欢迎态不可达（路由仅在壳态挂载）
+
 ### Requirement: change 选中态 URL 化
 
 壳态下 change 选中状态 SHALL 由路由参数承载，MUST NOT 保留独立的 `selectedChange` 本地 state 与路由双轨并存：
@@ -97,7 +103,7 @@ Router 类型 SHALL 为 HashRouter：Tauri 生产构建经自定义协议以静�
 
 ### Requirement: Sidebar 页面导航 NavLink 化
 
-`AppSidebar` 页面导航组 SHALL 以 `NavLink`（或等价路由感知组件）承载，active 态 SHALL 由当前 URL 派生，MUST NOT 经独立 `page` state 或 `onPageChange` 回调同步。「页面」组 SHALL 为 [基础信息] [变更] [探索] [架构] [配置] 五项（五项同属 workspace 域内容页；`/explores` 与 `/explores/:name` 均使探索项 active，`/info` 使基础信息项 active，`/architecture` 使架构项 active，`/config` 使配置项 active；组内排序由 design 定夺）。「系统工具」组 SHALL 为 [Agent 调试] [Agent 管理] [数据库] 三项（[Agent 管理] 项 `data-testid="nav-agents"`，`/agents` 使其 active；组内排序由 design 定夺）。`TopPage` 类型导出 SHALL 保持删除状态。测试挂钩 `data-testid="nav-changes"` / `data-testid="nav-agent"` SHALL 保持不变，`data-testid="nav-explores"` 随探索页变更新增，`data-testid="nav-info"` 随基础信息页变更新增，`data-testid="nav-config"` 随配置页变更新增，`data-testid="nav-agents"` 随管理页变更新增，`data-testid="nav-architecture"` 随架构页变更新增。
+`AppSidebar` 页面导航组 SHALL 以 `NavLink`（或等价路由感知组件）承载，active 态 SHALL 由当前 URL 派生，MUST NOT 经独立 `page` state 或 `onPageChange` 回调同步。「页面」组 SHALL 为 [基础信息] [变更] [探索] [架构] [配置] 五项（五项同属 workspace 域内容页；`/explores` 与 `/explores/:name` 均使探索项 active，`/info` 使基础信息项 active，`/architecture` 使架构项 active，`/config` 使配置项 active；组内排序由 design 定夺）。「系统工具」组 SHALL 为 [Agent 调试] [Agent 管理] [数据库] [系统设置] 四项（[Agent 管理] 项 `data-testid="nav-agents"`，`/agents` 使其 active；[系统设置] 项 `data-testid="nav-settings"`，`/settings` 使其 active；组内排序由 design 定夺）。`TopPage` 类型导出 SHALL 保持删除状态。测试挂钩 `data-testid="nav-changes"` / `data-testid="nav-agent"` SHALL 保持不变，`data-testid="nav-explores"` 随探索页变更新增，`data-testid="nav-info"` 随基础信息页变更新增，`data-testid="nav-config"` 随配置页变更新增，`data-testid="nav-agents"` 随管理页变更新增，`data-testid="nav-architecture"` 随架构页变更新增，`data-testid="nav-settings"` 随系统设置页变更新增。
 
 #### Scenario: active 态由 URL 派生
 
@@ -138,7 +144,12 @@ Router 类型 SHALL 为 HashRouter：Tauri 生产构建经自定义协议以静�
 #### Scenario: 导航 testid 稳定（含架构项）
 
 - **WHEN** 检查 `AppSidebar` 渲染产物
-- **THEN** `nav-changes` / `nav-agent` testid 存在且语义与路由化前一致，`nav-explores` / `nav-info` / `nav-config` / `nav-architecture` 在「页面」组内可达，`nav-agents` 在「系统工具」组内可达
+- **THEN** `nav-changes` / `nav-agent` testid 存在且语义与路由化前一致，`nav-explores` / `nav-info` / `nav-config` / `nav-architecture` 在「页面」组内可达，`nav-agents` / `nav-settings` 在「系统工具」组内可达
+
+#### Scenario: 设置入口 active 态
+
+- **WHEN** URL 为 `/settings`
+- **THEN** `nav-settings` 呈现 active 态，`nav-agents` / `nav-changes` / `nav-config` 非 active
 
 ### Requirement: 欢迎态路由隔离
 
@@ -202,3 +213,12 @@ Router SHALL 仅在壳态（`root` 非 null）挂载：欢迎态（`root === nul
 | `packages/desktop/src/views/changes/change-detail-view.tsx` | 变更详情页（自取数 + 选中态 id 化） | `useParams<'id'>` 承载选中；`useChangeDetail(root, id)` 按路由参数取数；返回显式 `navigate('/changes')`；workspace 切换（根变更且带旧选中）过渡轮抑制取数并 replace 落 `/changes` |
 | `packages/desktop/src/views/changes/hooks/`（use-change-list / use-change-detail） | 取数契约 | hook 本体不变（目录随页面就近）；显式刷新模型不变 |
 | `packages/desktop/src/app.test.tsx` + 路由级测试 | 深链与选中断言 id 化 | 深链 `#/changes/<id>` → `get_change_detail` 携 `{ root, id }`；切页 / 切根重置语义不变；data-testid 挂钩；MemoryRouter vs HashRouter 挂载 design 定夺有据 |
+
+### 模块增量：系统设置页路由与侧栏入口（notify-wps-collab）
+
+主基线既有行逐字沿用；本变更受影响模块如下：
+
+| 模块（FQN） | 落点 | 关键契约 |
+|---|---|---|
+| `Desktop.Shell` | `packages/desktop/src/routes.tsx`、`packages/desktop/src/components/app-sidebar.tsx` | 路由表加 `/settings`（挂系统设置视图入口）；侧栏「系统工具」组四项（+ [系统设置]，`data-testid="nav-settings"`，`/settings` 使 active）；「页面」组与既有 testid 零改动 |
+| `Desktop.Views.Settings` | `packages/desktop/src/views/settings/` | 新视图（module，`index.ts` 入口）：路由 `/settings` 挂载；内容契约见 desktop-notification-hub「系统设置页（通知渠道 · WPS 协作）」 |
