@@ -99,53 +99,6 @@ fn slice(root: &Path, input: ResolveInput) -> ResolveReport {
     run(root, input).expect("坐标切片应成功")
 }
 
-/// 仓库根（`<root>/packages/desktop/src-tauri/crates/core/archi` 上溯六层）。
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(6)
-        .expect("仓库根应可上溯六层")
-        .to_path_buf()
-}
-
-fn assert_repo_corpus(root: &Path) {
-    assert!(
-        archi_models_dir(root).is_dir(),
-        "本仓语料应在盘：{}",
-        archi_models_dir(root).display()
-    );
-}
-
-/// 递归复制目录（源 → 目标）：只建目标父目录并逐文件字节复制。
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).expect("创建目标目录失败");
-    for entry in fs::read_dir(from).expect("读源目录失败").flatten() {
-        let path = entry.path();
-        let target = to.join(entry.file_name());
-        if path.is_dir() {
-            copy_dir(&path, &target);
-        } else {
-            fs::copy(&path, &target).expect("复制语料文件失败");
-        }
-    }
-}
-
-/// 夹具根（C13 / DD19）：临时根承载本仓模型语料副本（`.dev-team/architecture/graph/model`
-/// + `models`）并写新形态 `config.json`（两键 + 成对条目 `checks: ["unfulfilledDeclaration"]`）。
-///
-/// 换根不换事实：本仓 `.dev-team/architecture/config.json` 按 D9 v4 零改动（旧 pair 条目
-/// 在新严格解析下缺 `checks` 即 `Err`），四条读本仓根的用例因此改读这份夹具根。
-fn corpus_root(tag: &str) -> TempDir {
-    let source = repo_root();
-    let temp = TempDir::new(tag);
-    copy_dir(&archi_models_dir(&source), &archi_models_dir(temp.root()));
-    copy_dir(&archi_models_dir(&source), &archi_models_dir(temp.root()));
-    temp.write_config(
-        "{\n  \"ignore\": [\n    { \"from\": \"Desktop.Views.Changes.Agent\", \"to\": \"Desktop.Components.Ui\", \"checks\": [\"unfulfilledDeclaration\"], \"reason\": \"该元素对仅测试文件引用（本仓测试文件跨元素引用不产生违例），非架构依赖\" }\n  ],\n  \"exclude\": [\"openspec/**\"]\n}\n",
-    );
-    temp
-}
-
 /// 对象键集（`serde_json` 的插入序）。
 fn keys(value: &Value) -> Vec<String> {
     value

@@ -359,48 +359,8 @@ const RELATION_PLAN_SOURCE: &str = concat!(
     "to = \"C\"\n",
 );
 
-/// 简单两元素一关系模型（plan 面通用起点）。
-const TWO_ELEMENTS_SOURCE: &str = concat!(
-    "[element.\"A\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"B\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"A\"\n",
-    "to = \"B\"\n",
-);
-
 /// parser 面结构诊断源（`package` 至多一条包根 ⇒ `invalidValue`）。
 const DIAGNOSTIC_SOURCE: &str = "[element.\"App\"]\nkind = \"package\"\npath = [\"a\", \"b\"]\n";
-
-/// 跨文件关系的 `from` 侧文件（复刻本仓 `Desktop → Desktop.Components.Ui` 的形态：
-/// `from` 元素在 `01-app.toml`、该关系声明在 `06-frontend.toml`）。
-const SPLIT_FROM_SOURCE: &str = concat!(
-    "# 01 · app（1 元素 / 0 关系）\n",
-    "[element.\"Desktop\"]\n",
-    "kind = \"package\"\n",
-);
-
-/// 跨文件关系的声明侧文件（表头计数准确；两条关系都是祖先 → 后代，无结构诊断）。
-const SPLIT_RELATION_SOURCE: &str = concat!(
-    "# 06 · frontend（2 元素 / 2 关系）\n",
-    "[element.\"Desktop.Components\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"Desktop.Components.Ui\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"Desktop\"\n",
-    "to = \"Desktop.Components.Ui\"\n",
-    "desc = \"旧说明\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"Desktop\"\n",
-    "to = \"Desktop.Components\"\n",
-);
 
 /// 同一源内 `(from, to)` 两处声明（文件面 `RelationDuplicated` 的起点）。
 const DUPLICATED_IN_SOURCE: &str = concat!(
@@ -427,9 +387,6 @@ const DUPLICATED_APP_SOURCE: &str = concat!(
     "from = \"A\"\n",
     "to = \"B\"\n",
 );
-
-/// 模型面重复声明的第二处（`06-frontend.toml`：跨文件同一对再声明一次）。
-const DUPLICATED_FRONTEND_SOURCE: &str = "[[relation]]\nfrom = \"A\"\nto = \"B\"\n";
 
 /// 关系身份键的元素侧 + 同对第一处（`01-app.toml`）。
 const IDENTITY_APP_SOURCE: &str = concat!(
@@ -3161,71 +3118,6 @@ fn warnings测试登记在册() {
 // 本变更：写入序规范化（`apply_*` 产出 `Reorder`、`plan_*` 直供、AC-4 等价形态）
 // ===========================================================================
 
-/// R1 违例夹具：`A` 组被 `B → Y` 切成两段（并回后组内源序原样保留）。
-const SPLIT_GROUP_SOURCE: &str = concat!(
-    "[element.\"A\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"B\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"X\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"Y\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"Z\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"A\"\n",
-    "to = \"X\"\n",
-    "desc = \"旧说明\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"B\"\n",
-    "to = \"Y\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"A\"\n",
-    "to = \"Z\"\n",
-);
-
-/// 两组 `from` 各自被切开（删一条后剩余序仍违例）。
-const SPLIT_BOTH_GROUPS_SOURCE: &str = concat!(
-    "[element.\"A\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"B\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"W\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"X\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[element.\"Y\"]\n",
-    "kind = \"module\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"A\"\n",
-    "to = \"X\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"B\"\n",
-    "to = \"Y\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"A\"\n",
-    "to = \"Y\"\n",
-    "\n",
-    "[[relation]]\n",
-    "from = \"B\"\n",
-    "to = \"X\"\n",
-);
-
 /// 未搬迁 `06` 形态的合成副本：`Views` 组末尾追加三个 `Changes.*` 子块
 ///（`summary` 显式写出同值，使「同值重放」只剩位置面在变）。
 fn six_copy_source() -> String {
@@ -3358,20 +3250,6 @@ fn 搬迁不产诊断且计数逐项不变() {
 // ---------------------------------------------------------------------------
 // 元素根重复在写面的投影（AC-3 的消费面：`plan_element_upsert` 补 `model` 实参）
 // ---------------------------------------------------------------------------
-
-/// 两元素不同根（`App.Auth` / `App.Billing`）：写回一侧后可与另一侧同根。
-const ROOT_PLAN_SOURCE: &str = concat!(
-    "[element.\"App\"]\n",
-    "kind = \"package\"\n",
-    "\n",
-    "[element.\"App.Auth\"]\n",
-    "kind = \"module\"\n",
-    "path = [\"src/auth\"]\n",
-    "\n",
-    "[element.\"App.Billing\"]\n",
-    "kind = \"module\"\n",
-    "path = [\"src/billing\"]\n",
-);
 
 /// 正向：模型含跨元素同根、写回该元素 ⇒ `WriteOutcome.warnings` 含一条 `duplicatePath`
 /// （写面走通用例的 `warnings` 集合按新判据复核；装订期同一个诊断词让整图停摆）。

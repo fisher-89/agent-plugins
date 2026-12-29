@@ -283,11 +283,7 @@ fn lib出口面接线逐字不动与零退役名() {
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect();
-    for line in [
-        "#[path = \"lib.i.rs\"]",
-        "mod _api;",
-        "pub use _api::*;",
-    ] {
+    for line in ["#[path = \"lib.i.rs\"]", "mod _api;", "pub use _api::*;"] {
         assert_eq!(
             code.iter().filter(|row| row.trim() == line).count(),
             1,

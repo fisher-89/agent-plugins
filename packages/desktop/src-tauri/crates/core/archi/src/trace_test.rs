@@ -74,25 +74,6 @@ fn root_of(temp: &TempDir) -> String {
     temp.root().to_string_lossy().into_owned()
 }
 
-/// 仓库根（`<root>/packages/desktop/src-tauri/crates/core/archi` 上溯六层）。
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(6)
-        .expect("仓库根应可上溯六层")
-        .to_path_buf()
-}
-
-fn repo_root_str() -> String {
-    let root = repo_root();
-    assert!(
-        archi_models_dir(&root).is_dir(),
-        "本仓语料应在盘：{}",
-        archi_models_dir(&root).display()
-    );
-    root.to_string_lossy().into_owned()
-}
-
 fn expand(root: &str, element: &str, direction: TraceDirection, depth: i64) -> ExpandReport {
     trace_expand(
         root,
@@ -1108,7 +1089,7 @@ fn split_model_source(content: &str) -> Vec<(String, String)> {
 fn write_element_model(root: &Path, fqn: &str, body: &str) {
     let segments: Vec<&str> = fqn.split('.').collect();
     let leaf = segments.last().copied().unwrap_or(fqn);
-    let mut dir = foundation::layout::archi_models_dir(root);
+    let mut dir = archi_models_dir(root);
     for segment in &segments[..segments.len().saturating_sub(1)] {
         dir = dir.join(segment);
     }

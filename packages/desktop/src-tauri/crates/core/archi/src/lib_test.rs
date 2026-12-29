@@ -187,9 +187,11 @@ impl TempDir {
     }
 }
 
+type ElementAndRelations = (Vec<(String, String)>, Vec<(String, String)>);
+
 /// 把一份（可能多元素的）模型源拆成 `(元素清单, 出边清单)`：元素表归属自身，关系条目
 /// 归属其 `from` 元素（出边住 `from` 自己的文件）。
-fn split_model_source(content: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+fn split_model_source(content: &str) -> ElementAndRelations {
     let mut elements: Vec<(String, String)> = Vec::new();
     let mut relations: Vec<(String, String)> = Vec::new();
     let mut current: Option<(String, String)> = None;
@@ -2417,25 +2419,10 @@ fn 根出口apply空源与坏源边界() {
 /// （去 `cascade`）；其余三函数既有签名逐参在位。
 #[test]
 fn 根出口plan四函数签名回归() {
-    let delete_fn: fn(&Path, &str, Option<&str>) -> Result<crate::WriteOutcome, crate::EditError> =
-        plan_element_delete;
-    let upsert_element: fn(&Path, &ElementSpec) -> Result<crate::WriteOutcome, crate::EditError> =
-        plan_element_upsert;
-    let upsert_relation: fn(
-        &Path,
-        &str,
-        &str,
-        Option<Option<&str>>,
-        Option<&[String]>,
-        Option<&[String]>,
-        Option<&str>,
-    ) -> Result<crate::WriteOutcome, crate::EditError> = plan_relation_upsert;
-    let delete_relation: fn(
-        &Path,
-        &str,
-        &str,
-        Option<&str>,
-    ) -> Result<crate::WriteOutcome, crate::EditError> = plan_relation_delete;
+    let delete_fn = plan_element_delete;
+    let upsert_element = plan_element_upsert;
+    let upsert_relation = plan_relation_upsert;
+    let delete_relation = plan_relation_delete;
 
     // 四函数可命名即签名成立（编译期锚）；下列调用只为使用绑定
     let root = Path::new("/tmp/不存在的工作区-π");
@@ -2589,11 +2576,7 @@ fn 协议零改且接线两行在位() {
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect();
-    for line in [
-        "#[path = \"lib.i.rs\"]",
-        "mod _api;",
-        "pub use _api::*;",
-    ] {
+    for line in ["#[path = \"lib.i.rs\"]", "mod _api;", "pub use _api::*;"] {
         assert_eq!(
             entry_code.iter().filter(|row| row.trim() == line).count(),
             1,

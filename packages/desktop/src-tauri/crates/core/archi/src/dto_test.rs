@@ -116,9 +116,11 @@ impl TempDir {
     }
 }
 
+type ElementAndRelations = (Vec<(String, String)>, Vec<(String, String)>);
+
 /// 把一份（可能多元素的）模型源拆成 `(元素清单, 出边清单)`：元素表归属自身，关系条目
 /// 归属其 `from` 元素（出边住 `from` 自己的文件）。
-fn split_model_source(content: &str) -> (Vec<(String, String)>, Vec<(String, String)>) {
+fn split_model_source(content: &str) -> ElementAndRelations {
     let mut elements: Vec<(String, String)> = Vec::new();
     let mut relations: Vec<(String, String)> = Vec::new();
     let mut current: Option<(String, String)> = None;
@@ -207,15 +209,6 @@ fn code_lines(source: &str) -> Vec<&str> {
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect()
-}
-
-/// 子串所在行号（1 起始）。
-fn line_at(source: &str, needle: &str) -> u32 {
-    let index = source
-        .lines()
-        .position(|line| line.contains(needle))
-        .unwrap_or_else(|| panic!("源文本中找不到 {needle:?}"));
-    index as u32 + 1
 }
 
 const CORE: &str = concat!(
