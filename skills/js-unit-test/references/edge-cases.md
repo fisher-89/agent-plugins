@@ -6,9 +6,9 @@
 
 | 类型 | 边界值 | 最少用例数 |
 |---|---|---|
-| `number` | `0`、`-1`、`MAX_SAFE_INTEGER`、`NaN`、`Infinity` | 5 |
+| `number` | `0`、`-1`、`MAX_SAFE_INTEGER`、`-0`、`NaN`、`±Infinity` | 7 |
 | `string` | `''`（空）、超长（> 1000 字符）、特殊字符（`\n` `\0` emoji）、仅空白 | 4 |
-| `boolean` | `true`、`false` | 2 |
+| `boolean` | `true`、`false`、缺省未传 | 3 |
 | `T[]` / `Array<T>` | `[]`（空）、单元素、超大数组、含重复项 | 4 |
 | `Record<K, V>` / 对象 | `{}`（空）、缺失必填字段、多余字段、字段为 `null` | 4 |
 | `T \| null` / `T \| undefined` | `null` / `undefined` 本身 | 1（可与其他边界合并） |

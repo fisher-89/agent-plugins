@@ -6159,6 +6159,10 @@ fn 边界表三表同口径() {
             !text.contains("| float |"),
             "{name} 内独立 `| float |` 行零命中"
         );
+        assert!(
+            text.contains("只适用浮点参数"),
+            "{name} 的边界表含「只适用浮点参数」注记"
+        );
         for token in ["0", "-1", "MAX_INT", "None"] {
             assert!(text.contains(token), "{name} 的边界 token {token} 仍在");
         }

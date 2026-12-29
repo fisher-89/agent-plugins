@@ -57,3 +57,5 @@
 | Enum | 每个枚举值, 非法枚举值 | N+1 |
 
 > 对嵌套泛型（如 `List[Dict[str, int]]`），将外层容器边界值（空、单元素、超大、None）与内层类型边界值组合，每个组合覆盖一个不同的嵌套深度。
+
+> `NaN` / `±Infinity` / `-0` 只适用浮点参数（Rust `f64` / `f32`、TS `number`）；整数类型（`u64` / `i64` / `u32` / `i32` / `usize`）取 `0` / `-1` / `MAX_INT` 一类，MUST NOT 套用 `NaN` / `±Infinity`。整数类型按 4 edge + 1 normal 计（`0` / `-1` / `MAX_INT` / `None/undefined`），不按 `7 edge` 计。

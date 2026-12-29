@@ -84,3 +84,5 @@
 | dict / object | {} (empty), 缺失必填字段, 多余字段, None | 4 edge + 1 normal |
 | Optional[T] | None | 1 (merge with other boundaries) |
 | Enum | 每个枚举值, 非法枚举值 | N+1 |
+
+> `NaN` / `±Infinity` / `-0` 只适用浮点参数（Rust `f64` / `f32`、TS `number`）；整数类型（`u64` / `i64` / `u32` / `i32` / `usize`）取 `0` / `-1` / `MAX_INT` 一类，MUST NOT 套用 `NaN` / `±Infinity`。整数类型按 4 edge + 1 normal 计（`0` / `-1` / `MAX_INT` / `None/undefined`），不按 `7 edge` 计。
