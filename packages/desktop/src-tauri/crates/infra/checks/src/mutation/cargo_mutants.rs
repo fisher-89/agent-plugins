@@ -152,13 +152,33 @@ pub(crate) async fn run_suite(
     //   把 scratch 自身复制进每个副本；`target` 名亦被复用门扫描剪枝。
     // 建目录失败即不注入（静默回退到系统临时目录，行为与未加本改动一致）。
     let scratch = exec_dir.join("target").join(MUTANTS_SCRATCH_DIR);
-    if std::fs::create_dir_all(&scratch).is_ok() {
+    let scratch_ready = std::fs::create_dir_all(&scratch).is_ok();
+    if scratch_ready {
         let scratch = scratch.into_os_string();
         for key in ["TEMP", "TMP", "TMPDIR"] {
             env.push((OsString::from(key), scratch.clone()));
         }
     }
-
+    // git 向上回溯封死：worker 副本落在 `target/mutants-scratch` 内（无 `.git`），
+    // 测试进程在该目录起 git 时若沿途无仓，会沿父目录回溯到真 worktree（或任何
+    // 外层仓）——`git rev-parse --show-toplevel` / `git status` / `git reset` 都会
+    // 命中外层仓而非报「非仓库」。GIT_CEILING_DIRECTORIES 钉住 ceiling 边界（git
+    // 不再向 ceiling 及其祖先回溯；ceiling 自身仍可被识别为仓）：取 `exec_dir` 的
+    // `target` 子树——真实 worktree 根在 `exec_dir` 内（`exec_dir` 自身或其祖先为
+    // git 根），ceiling 之上才可能有外层仓。已有值（外部环境显式设置）保留，
+    // 本段追加 `target` 入口。scratch 未建（静默回退系统临时目录）时不注入——此时
+    // scratch 不在 worktree 内，无回溯面。
+    if scratch_ready {
+        let ceiling = exec_dir.join("target").into_os_string();
+        let key = OsString::from("GIT_CEILING_DIRECTORIES");
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        let mut combined = std::env::var_os(&key).unwrap_or_default();
+        if !combined.is_empty() {
+            combined.push(sep.to_string());
+        }
+        combined.push(ceiling);
+        env.push((key, combined));
+    }
     // argv 先收成显式清单：同一份清单既喂 `SystemCommand`，也用于 `.cmd` sidecar
     // 的命令文本（面板「最上方显示执行的命令」面）——两处不可能漂移。
     let argv: Vec<String> = vec![

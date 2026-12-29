@@ -3042,6 +3042,38 @@ fn restore_baseline_非git目录err沿git语境() {
     assert_git_context(&error);
 }
 
+/// 嵌套普通目录落在某仓内（fail-closed 护栏真件锚）：在仓内建一个非仓根的普通
+/// 子目录（模拟 mutation 把 TEMP 重定向到真 worktree 的 `target/mutants-scratch`
+/// 后，测试夹具在该目录上跑 restore）→ `rev-parse --show-toplevel` 指向外层仓根，
+/// 与 canonicalize(子目录) 不等 → Err 且在判定之前一次 git 变更都不发生（外层仓
+/// tracked / untracked 改动原样）。若护栏缺失，此处 `reset --hard` 会把外层仓打回
+/// HEAD。
+#[test]
+fn restore_baseline_仓内非根目录_拒绝且外层仓零副作用() {
+    let _guard = lock_path();
+    let (_dir, root) = init_repo("restore-nested-inside");
+    let nested = root.join("target").join("mutants-scratch");
+    std::fs::create_dir_all(&nested).expect("建嵌套普通目录失败");
+    fs_write(&root, "a.txt", "外层仓 tracked 改动\n");
+    fs_write(&root, "outside-junk.txt", "外层仓 untracked 残留\n");
+
+    let error = git::restore_baseline(&nested, &[".*", "openspec"])
+        .expect_err("仓内非根目录应 Err（fail-closed）");
+    assert!(
+        error.contains("不是 git 仓根"),
+        "Err 携拒绝因与仓根对照，实际: {error}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.txt")).expect("读回外层仓 a.txt"),
+        "外层仓 tracked 改动\n",
+        "外层仓 tracked 改动原样（零 reset）"
+    );
+    assert!(
+        root.join("outside-junk.txt").is_file(),
+        "外层仓 untracked 残留原样（零 clean）"
+    );
+}
+
 /// 嵌套排除名（边界 / design 待决注记真件护栏面）：排除目录内再建同名子目录
 ///（`node_modules/node_modules`）——`-e` 形态匹配下两层同保（git clean -e 按
 /// 路径段匹配，嵌套同名不漏清不误清）。
@@ -3918,10 +3950,11 @@ fn restore_baseline_传host_域外tracked与untracked双恢复() {
 }
 
 /// `restore_baseline`（边界，误传锚形态）：同一夹具传 exec root（host/rel 子
-/// 目录）→ `reset --hard` 仍全域生效，但 `clean -fd` **缩域**（域外 untracked
-/// 留存）——与传 host 的对照面形成可辨差异。
+/// 目录）→ fail-closed 护栏拒绝（路径不是 git 仓根），外层仓零副作用：域外
+/// tracked 改动与 untracked 残留、域内 untracked 残留原样都在。与传 host 的对照
+/// 面形成「误传锚不放大为对外层仓的 reset」的可辨差异。
 #[test]
-fn restore_baseline_传执行根_reset全域而clean缩域() {
+fn restore_baseline_传执行根_拒绝且零副作用() {
     let _guard = lock_path();
     let (_dir, root) = init_repo("restore-exec-root");
     let (_wt_dir, host) = worktree_slot("restore-exec-root");
@@ -3933,20 +3966,29 @@ fn restore_baseline_传执行根_reset全域而clean缩域() {
     fs_write(&host, "outside-junk.txt", "域外 untracked 残留\n");
     fs_write(&exec_root, "inside-junk.txt", "域内 untracked 残留\n");
 
-    git::restore_baseline(&exec_root, &[".*", "openspec"]).expect("恢复应 Ok");
+    let error = git::restore_baseline(&exec_root, &[".*", "openspec"])
+        .expect_err("传 exec root 非 git 仓根应 Err");
+    assert!(
+        error.contains("不是 git 仓根"),
+        "Err 携拒绝因与仓根对照，实际: {error}"
+    );
+    assert!(
+        error.contains(&host.to_string_lossy().to_string()),
+        "Err 携真实 git 根路径，实际: {error}"
+    );
 
     assert_eq!(
         std::fs::read_to_string(host.join("a.txt")).expect("读回 a.txt"),
-        "initial\n",
-        "reset --hard 与 cwd 无关（域外 tracked 改动仍被恢复）"
+        "域外 tracked 改动\n",
+        "外层仓 tracked 改动原样（零 reset）"
     );
     assert!(
         host.join("outside-junk.txt").is_file(),
-        "clean -fd 缩域：域外 untracked 残留留存（锚点不可替换的反向对照）"
+        "外层仓 untracked 残留原样（零 clean）"
     );
     assert!(
-        !exec_root.join("inside-junk.txt").exists(),
-        "缩域内的 untracked 仍被清除"
+        exec_root.join("inside-junk.txt").is_file(),
+        "执行根内 untracked 残留同样原样（零副作用）"
     );
 }
 

@@ -431,6 +431,7 @@ const MUTANTS_SCRIPT: &str = r#"#!/bin/sh
   printf 'env|TEMP=%s\n' "${TEMP:-<unset>}"
   printf 'env|TMP=%s\n' "${TMP:-<unset>}"
   printf 'env|TMPDIR=%s\n' "${TMPDIR:-<unset>}"
+  printf 'env|GIT_CEILING_DIRECTORIES=%s\n' "${GIT_CEILING_DIRECTORIES:-<unset>}"
 } >> "${FAKE_SPAWN_LOG:?}"
 if [ -n "${FAKE_SPAWN_PIDFILE:-}" ]; then
   fake_winpid=$(cat "/proc/$$/winpid" 2>/dev/null || printf '%s' "$$")

@@ -852,6 +852,28 @@ pub(crate) fn commit_paths(main_root: &Path, paths: &[&str], message: &str) -> R
 
 /// worktree 基线恢复
 pub(crate) fn restore_baseline(worktree: &Path, exclusions: &[&str]) -> Result<String, String> {
+    // fail-closed 护栏：workspace 自身必须是 git 仓根（`rev-parse --show-toplevel`
+    // 与 canonicalize(worktree) 等值）。git 对非仓目录向上回溯，普通目录落在某仓内
+    // （如 mutation 重定向后的 TEMP 落在真 worktree 的 `target/mutants-scratch`）时
+    // `reset --hard` / `clean` 命中的是外层仓——把「路径不是仓库根」的输入放大成对
+    // 外层仓的破坏性 reset。不等即 Err，零副作用（在任何写盘 / git 变更之前判定）。
+    let toplevel = git(worktree, &["rev-parse", "--show-toplevel"])?;
+    let toplevel = toplevel.trim();
+    if toplevel.is_empty() {
+        return Err(format!(
+            "worktree {} 的 git 工作树根解析为空（rev-parse --show-toplevel 无输出）",
+            worktree.display()
+        ));
+    }
+    let toplevel_path = PathBuf::from(toplevel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if comparable_path(&toplevel_path) != comparable_path(worktree) {
+        return Err(format!(
+            "拒绝恢复基线 {0}：该路径不是 git 仓根（git 工作树根为 {1}）；\
+             请确认传入的是 worktree 根目录，主仓未受影响",
+            worktree.display(),
+            toplevel_path.display()
+        ));
+    }
     // 先装 ignore 规则再 reset：失败发生在丢弃改动之前（避免半恢复态）。
     // ensure 后 `clean -fd`（不带 -x）会跳过被忽略的保留名文件。
     ensure_windows_reserved_exclude(worktree)?;

@@ -1181,6 +1181,35 @@ fn seed_change_with_worktree(
         .expect("worktree 建档种子应成功");
 }
 
+/// 真件 worktree 夹具：在 `worktree` 处建一个真实 git 仓（`git init` + 初始
+/// 提交 `openspec/changes/<change>/...` 在案之外的种子文件）。initialize 的 Clean
+/// 步会以 `restore_baseline` 对该目录执行 `git reset --hard` / `clean -fd`；若只
+/// 造普通 tempdir 假 worktree，git 会沿父目录回溯到外层仓（mutation 把 TEMP 重
+/// 定向进真 worktree 的 `target/mutants-scratch` 时即命中外层真仓），故夹具须
+/// 自持真 git 仓，测试只依赖「目录是 git 仓根」这一 fail-closed 护栏前提。
+fn init_worktree_repo(worktree: &Path) {
+    let run_git = |args: &[&str], cwd: &Path| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(cwd)
+            .args(args)
+            .output()
+            .unwrap_or_else(|error| panic!("夹具 git 拉起失败: {error}"));
+        assert!(
+            output.status.success(),
+            "夹具 git {} 失败: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    run_git(&["init", "-q"], worktree);
+    run_git(&["config", "user.name", "fixture"], worktree);
+    run_git(&["config", "user.email", "fixture@example.com"], worktree);
+    fs::write(worktree.join("seed.txt"), "seed\n").expect("写 worktree 种子文件失败");
+    run_git(&["add", "seed.txt"], worktree);
+    run_git(&["commit", "-q", "-m", "init"], worktree);
+}
+
 /// 执行根目录缺失拒绝：记录携 `worktree=Some(不存在路径)`（`exec_root` 缺省
 /// 回落 worktree）→ 发起 `Err` 含「执行根目录不存在（可能已被手动删除）」引导
 /// 且零 run 登记；仅带 worktree 记录生效——legacy 记录不经此校验（对照半边）。
@@ -1270,6 +1299,7 @@ async fn exec_root解析成功_相位落workspace库且无第二库文件() {
         .join(CHANGE);
     fs::create_dir_all(worktree.join("openspec/changes").join(CHANGE))
         .expect("预置 worktree openspec 树失败");
+    init_worktree_repo(&worktree);
     seed_change_with_worktree(&app, &root, CHANGE, &worktree);
     seed_sdk_default_instance(&app, &root); // 组合根缺省解析可走通（发起链路半边）
 
@@ -1278,7 +1308,7 @@ async fn exec_root解析成功_相位落workspace库且无第二库文件() {
         discarding_channel(),
         root.clone(),
         CHANGE.to_owned(),
-        false,
+        true,
     )
     .await
     .expect("worktree 在场发起应成功");
@@ -1376,6 +1406,7 @@ async fn exec_root解析_子目录workspace发起成功且库身份不污染() {
     let exec_root = host.join("packages").join("desktop");
     fs::create_dir_all(exec_root.join("openspec/changes").join(CHANGE))
         .expect("预置执行根 openspec 树失败");
+    init_worktree_repo(&host);
     seed_change_with_roots(&app, &root, CHANGE, &host, Some(&exec_root));
     seed_sdk_default_instance(&app, &root);
 
@@ -1384,7 +1415,7 @@ async fn exec_root解析_子目录workspace发起成功且库身份不污染() {
         discarding_channel(),
         root.clone(),
         CHANGE.to_owned(),
-        false,
+        true,
     )
     .await
     .expect("子目录 workspace 发起应成功");
@@ -1495,6 +1526,7 @@ async fn exec_root解析_越界与空串均回落host() {
             .join(CHANGE);
         fs::create_dir_all(host.join("openspec/changes").join(CHANGE))
             .expect("预置 host openspec 树失败");
+        init_worktree_repo(&host);
         let outside = env.data_dir.path().join("outside").join("elsewhere-change");
         let exec_root = match exec_root_value {
             // 越界：host 之外的不存在路径（若被采用 → 存在性校验必 Err）
@@ -1510,7 +1542,7 @@ async fn exec_root解析_越界与空串均回落host() {
             discarding_channel(),
             root.clone(),
             CHANGE.to_owned(),
-            false,
+            true,
         )
         .await;
 

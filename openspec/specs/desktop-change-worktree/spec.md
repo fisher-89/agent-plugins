@@ -394,7 +394,7 @@ create 产出与 change 详情 SHALL 暴露 worktree 绝对路径（记录带 wo
 | `packages/desktop/src/views/changes/` | 前端可见性 | create 对话框路径与警告呈现；详情 worktree 信息行（legacy 不渲染） |
 | （零实现触点——本能力清理条款由 desktop-change-archive Cleanup 步承载） | 边界改写 | worktree 清理自动化偿还归属 archive 相位；branch 生命周期仍手动；git 根同级 `_worktrees/<仓库目录名>/` 落位单点零改动（目录数扫描由 desktop-change-create 前置⑨消费） |
 | `crates/core/workflow/src/write/create.rs`（零改动面） | worktree 建域 | 基线恒 HEAD、目录树语义零改动；bootstrap 走 `projects` 分派（见前条）；initialize 的 clean 步在既有 worktree 面上恢复基线（不新增建域语义） |
-| `crates/infra/vcs`（restore_baseline，新） | 基线恢复 | 经 `ArchiveVcsPort::restore_baseline` 缝执行 `reset --hard` + `clean -fd` 排除面（foundation 名单 + `openspec/`）；仅 worktree 在场时被调用（walker 保证），主仓零重置 |
+| `crates/infra/vcs`（restore_baseline，新） | 基线恢复 | 经 `ArchiveVcsPort::restore_baseline` 缝执行 `reset --hard` + `clean -fd` 排除面（foundation 名单 + `openspec/`）；仅 worktree 在场时被调用（walker 保证），主仓零重置；fail-closed 护栏：先 `rev-parse --show-toplevel` 并与 canonicalize(worktree) 比对，不等即 `Err`（任何「路径不是仓库根但落在某仓内」的输入 MUST NOT 被放大为对外层仓的 reset；写盘 / reset 之前判定，拒绝面零副作用） |
 
 ### 模块增量：worktree 回收两段式（worktree-remove-orphan-defect）
 

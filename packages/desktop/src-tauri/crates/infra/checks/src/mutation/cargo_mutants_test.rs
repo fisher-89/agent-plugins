@@ -316,6 +316,16 @@ async fn spawn模板展开_argv逐参等值与报告权威落位() {
     }
     assert_eq!(values[0], values[1], "TEMP / TMP 同值");
     assert_eq!(values[1], values[2], "TMP / TMPDIR 同值");
+    // git 向上回溯封死：GIT_CEILING_DIRECTORIES 钉到 `<exec_dir>/target`——worker
+    // 副本（落在 scratch 内）起 git 时不再回溯到真 worktree 的 `.git`，测试夹具的
+    // 普通 tempdir 不会被外层真仓的 `reset --hard` 打回 HEAD。
+    let ceiling = env_of(&records[0], "GIT_CEILING_DIRECTORIES")
+        .unwrap_or_else(|| panic!("GIT_CEILING_DIRECTORIES 已注入"))
+        .replace('\\', "/");
+    assert!(
+        ceiling.ends_with("app/target"),
+        "ceiling 指向 <exec_dir>/target: {ceiling}"
+    );
     assert!(
         ws.exec_dir.join("target").join("mutants-scratch").is_dir(),
         "scratch 目录在 spawn 前已建（建不成则不注入，静默回退系统临时目录）"
@@ -378,6 +388,50 @@ async fn cargo_target_dir相对值覆盖继承的绝对路径() {
             "段 {index} 子进程看到相对 target（父进程绝对值被覆盖）"
         );
     }
+}
+
+/// 边界：外部环境已显式设置 `GIT_CEILING_DIRECTORIES` 时，段注入不覆盖丢弃
+/// 它——保留原值并把 `<exec_dir>/target` 追加在其后（多入口按平台分隔符拼接），
+/// 这样既保住调用方既有 ceiling 约束，又封死本条新增的 worktree 回溯面。
+#[tokio::test]
+async fn git_ceiling保留外部既有值并追加target入口() {
+    let ws = SpawnWs::new("ceiling-merge");
+    let window = SpawnWindow::enter("cargo-ceiling");
+    window.install_fake_cargo(&ws.exec_dir);
+    window.set_cargo_outcomes(CARGO_SEG_CANNED);
+    let existing = ws._tmp.path().join("external-ceiling");
+    std::env::set_var("GIT_CEILING_DIRECTORIES", &existing);
+
+    let patch = ws.write_patch(0, "diff --git a/app/src/a.rs b/app/src/a.rs\n");
+    run_suite(
+        &patch,
+        &ws.exec_dir,
+        1,
+        foundation::cancel::CancelFlag::never(),
+        None,
+        None,
+    )
+    .await
+    .expect("段执行应 Ok");
+
+    let ceiling = env_of(&window.records()[0], "GIT_CEILING_DIRECTORIES")
+        .expect("GIT_CEILING_DIRECTORIES 已注入")
+        .replace('\\', "/");
+    let existing_posix = existing.to_string_lossy().replace('\\', "/");
+    assert!(
+        ceiling.contains(&existing_posix),
+        "既有外部 ceiling 保留: {ceiling}"
+    );
+    assert!(
+        ceiling.ends_with("app/target"),
+        "目标 <exec_dir>/target 追加在后: {ceiling}"
+    );
+    let sep = if cfg!(windows) { ';' } else { ':' };
+    assert_eq!(
+        ceiling.matches(sep).count(),
+        1,
+        "两入口按平台分隔符拼接: {ceiling}"
+    );
 }
 
 /// 正向（TAURI_CONFIG 版本覆盖）：`tauri.conf.json` 的 `version` 为相对路径时
