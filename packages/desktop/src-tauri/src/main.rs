@@ -10,6 +10,7 @@ use dev_team::commands::all_commands;
 use dev_team::commands::notifications::NotificationBus;
 use dev_team::commands::updater::UpdateSession;
 use dev_team::commands::watch::WatchRegistry;
+use dev_team::crash;
 use dev_team::env;
 use dev_team::selfcheck;
 use orchestration::control::ChangeFlowControl;
@@ -101,6 +102,11 @@ fn main() {
     if want_self_check {
         std::process::exit(selfcheck::run(&app, &data_root));
     }
+
+    // 崩溃原因采集（panic / Windows 原生异常 / OOM）：装完才进事件循环，
+    // 覆盖 setup 期与运行期 panic；日志固定落 <home>/.dev-team/logs/crash.log，
+    // 不随数据根分裂（日志不是数据）。自检路径在其之前退出，不受影响。
+    crash::install(&home, &app.package_info().version.to_string());
 
     // `App::run` 无返回值（启动期失败在内部 panic）：setup 失败的 fail fast 面
     // 由 `expect`（build）与 setup 返回的 Err 共同承载，这里只进事件循环。

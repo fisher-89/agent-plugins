@@ -133,6 +133,7 @@ MUST NOT 以 `tauri::is_dev()`、`import.meta.env.DEV` 作模式判据；MUST NO
 - 落点 MUST 锚定 **prod 根**（`<home>/.dev-team/logs/`）：env 已被判无效，不能拿它当落点；这是**日志不是数据**，不违反「prod 不认该变量」；
 - 两条通道 SHALL 由同一渲染函数产出同一段文字（只差"往哪写"），MUST NOT 各写一份文案；
 - 启动失败日志 MUST NOT 与引擎异常日志（`<数据根>/logs/engine.log`，随数据根分裂）混写；
+- 崩溃原因日志 SHALL 锚定同一 prod 根 `logs/crash.log`（`dev_team::env::crash_log_path` 单点推导；与 `boot-error.log` / `ignored-env.log` 同列，同属「日志不是数据」，不受数据根分裂影响，dev 与 prod 共用该文件并以 `mode` 字段区分）；`crash::install` 在 `--self-check` 分支之后、`app.run` 之前安装，安装本身不触盘，目录 / 文件只在真实崩溃时创建；
 - 退出码 SHALL 为 2（用法或环境非法）。
 
 #### Scenario: 双写落两处

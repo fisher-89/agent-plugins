@@ -18,7 +18,14 @@ macro_rules! command_path_names {
 #[test]
 fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_surface() {
     let source = include_str!("lib.rs");
-    for module in ["bindings", "commands", "env", "selfcheck", "shutdown"] {
+    for module in [
+        "bindings",
+        "commands",
+        "crash",
+        "env",
+        "selfcheck",
+        "shutdown",
+    ] {
         assert_eq!(
             source.matches(&format!("pub mod {module};")).count(),
             1,
@@ -27,8 +34,8 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     }
     assert_eq!(
         source.matches("pub mod ").count(),
-        5,
-        "出口面恰五个 `pub mod`（零增删）"
+        6,
+        "出口面恰六个 `pub mod`（零增删）"
     );
     assert_eq!(
         source

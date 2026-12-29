@@ -499,6 +499,41 @@ desktop 前端样式 SHALL 以 Tailwind v4 为唯一样式体系:
 - **WHEN** dev 构建与安装版先后退出（两者同一 identifier、可并存）
 - **THEN** 各自读写 `.window-state.dev.json` / `.window-state.json`，一方退出不改变另一方下次启动的窗口几何
 
+### Requirement: 崩溃原因日志
+
+壳层 SHALL 在**能当场确认成因**的崩溃退出路径上记录一份 JSON Lines 日志到 `<home>/.dev-team/logs/crash.log`（锚 prod 根 `logs/`，与 `boot-error.log` / `ignored-env.log` 同列，不受数据根分裂影响；日志不是数据）。覆盖三类：
+
+- **Rust panic**（主线程或逃逸 worker 线程）：panic hook 先追加 `kind = "panic"` 行（字段：`at` / `pid` / `version` / `mode` / `thread` / `location` / `message` / `backtrace`，backtrace 经 `Backtrace::force_capture()` 不依赖环境变量；非字符串载荷写占位文本），再链式转发既有 hook（`engine.log` 的 `panic:` 行与 stderr 输出不变）；hook 自身不得向上抛 panic。
+- **Windows 原生异常**（访问违例 / 除零 / 栈溢出等经 `SetUnhandledExceptionFilter` 到达）：写 `kind = "windowsException"` 行（`exceptionCode` / `address` / 模块名 + `moduleOffset`（`GetModuleHandleExW` + `GetModuleFileNameW` 派生，不依赖运行时符号化）/ 寄存器快照 / 自 `rsp` 起的原始栈字），零堆分配、无锁，写完后交回系统终止流程。
+- **堆 OOM**（分配器返回空指针）：`GlobalAlloc` 包装透传 `System`，空指针时记录一次 `kind = "oom"`（`size` / `align` / `thread`），写盘同样零堆分配，随后原样返回空指针交给 std 的分配失败路径。
+
+约束：
+
+- 安装点（`crash::install`）在 `main` 中 `--self-check` 分支之后、`app.run` 之前，且**不触盘**——目录与文件只在真正发生崩溃时按需创建（正常启动 / 正常退出不产生 `crash.log`，dev 构建默认启动不在 prod 根新增写入）；
+- 外部强杀（`taskkill /F` 等）、断电、fastfail/abort 无执行机会的路径**不记录、不猜测**，MUST NOT 做启动期「上次异常退出」类补记；
+- 写盘失败一律静默，不得阻断启动、panic 传播或系统终止；
+- 不引入 IPC 命令、DTO 或前端触点；bindings 零 diff。
+
+#### Scenario: panic 当场落盘
+
+- **WHEN** 进程内触发一次 Rust panic
+- **THEN** `crash.log` 追加一行 `kind = "panic"`（含线程 / 位置 / 消息 / backtrace），同一次 panic 的 `engine.log` `panic:` 行照常出现
+
+#### Scenario: 原生访问违例当场落盘
+
+- **WHEN** 进程触发一次原生访问违例（0xC0000005）
+- **THEN** 进程被系统终止前，`crash.log` 写入一行 `kind = "windowsException"`（异常码 / 地址 / 命中模块名 + 偏移 / 寄存器 / 栈字），log 可按 JSON 解析
+
+#### Scenario: 正常启动与正常退出零写入
+
+- **WHEN** 应用正常启动并正常退出（含 `--self-check` 路径）
+- **THEN** `<home>/.dev-team/logs/crash.log` 不被创建（或没有新增行），`logs/` 目录不因安装而提前创建
+
+#### Scenario: 强杀不产生记录
+
+- **WHEN** 进程被强杀（无执行机会的死法）
+- **THEN** 不产生任何崩溃记录，也不在下次启动补写猜测性记录
+
 ## Module Contract
 
 | 模块 | 职责 | 关键契约 |
@@ -588,6 +623,9 @@ desktop 前端样式 SHALL 以 Tailwind v4 为唯一样式体系:
 | 模块 | 职责 | 关键契约 |
 |---|---|---|
 | `packages/desktop/src-tauri/src/commands/store_task.rs`（新） | 冷开统一出口 | `run_store_task<R, T, F>(context, app: AppHandle<R>, task: FnOnce(&WorkspaceStores) -> Result<T, String>)`：闭包内 `app.state::<WorkspaceStores>()` 后执行；`JoinError` → `format!("{context}: {error}")`；零计时 |
+| `packages/desktop/src-tauri/src/crash.rs`（新） | 崩溃原因日志 | `install(home, version)`：配置单点 + panic hook（链式转发既有 hook）+ Windows 原生异常滤镜 + `GlobalAlloc` 包装的 OOM 记录；落 `<prod 根>/logs/crash.log` JSON Lines，写盘失败静默；安装不触盘 |
+| `packages/desktop/src-tauri/src/crash_win.rs`（新，`cfg(windows)`） | Windows 零分配写盘与异常格式化 | `SetUnhandledExceptionFilter` + `SetThreadStackGuarantee(64KiB)` + 原始 `CreateFileW`/`WriteFile` 追加行；`format_exception_json` / `format_oom_json` 写进栈缓冲，超界放弃该行 |
+| `dev_team::env::crash_log_path` | Function | `<prod 根>/logs/crash.log` 路径推导单点（复用 `PROD_DIR` / `LOGS_DIR_NAME` / `CRASH_LOG_NAME` 常量） |
 | `packages/desktop/src-tauri/src/commands/mod.rs`（改） | 模块登记 + 测试判据 | `pub(crate) mod store_task;`；`#[cfg(test)] assert_offloaded`（`Waker::noop` 首 poll 断言） |
 | `packages/desktop/src-tauri/src/commands/changes/mod.rs`（改） | 七命令 async 化 | `list_changes` / `get_change_detail` / `read_artifact` / `exec_output_path` / `read_exec_command` / `read_exec_output_delta` / `archive_change`：`pub async fn` + `*_with`（泛型测试缝）+ `*_inner`（语义单点）；`list_changes` 开库失败仍空列表、`get_change_detail` 开库失败仍 `Ok(None)`、读失败仍 `Err` |
 | `packages/desktop/src-tauri/src/commands/workspaces/mod.rs`（改） | 注册预开 async 化 | `add_workspace`：注册 + 预开整体落阻塞池；`add_workspace_inner(&WorkspaceStores, &Path)` 保留 |

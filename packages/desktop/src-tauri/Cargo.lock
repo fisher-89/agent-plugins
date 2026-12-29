@@ -2645,6 +2645,7 @@ dependencies = [
  "tokio",
  "vcs-runtime",
  "watch",
+ "windows-sys 0.61.2",
  "workflow",
 ]
 

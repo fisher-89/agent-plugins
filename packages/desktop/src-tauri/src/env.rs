@@ -21,6 +21,9 @@ pub const BOOT_ERROR_LOG_NAME: &str = "boot-error.log";
 /// prod 侧 env 留痕日志文件名（锚 prod 根）。
 pub const IGNORED_ENV_LOG_NAME: &str = "ignored-env.log";
 
+/// 崩溃原因日志文件名（锚 prod 根 `logs/`，与启动类日志同列）。
+pub const CRASH_LOG_NAME: &str = "crash.log";
+
 /// 数据根单值（Tauri 管理态承载）：`main` 单点解析一次后 `manage`，`setup`
 /// 钩子与 `--self-check` 共用同一份值。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +194,12 @@ pub fn append_ignored_env(home: &Path) {
         IGNORED_ENV_LOG_NAME,
         &format!("ignored_env={DATA_ROOT_ENV} (release build ignores it)"),
     );
+}
+
+/// 崩溃原因日志路径：`<prod 根>/logs/crash.log`（纯推导零 IO；日志不是数据，
+/// 不受数据根分裂影响）。
+pub fn crash_log_path(home: &Path) -> PathBuf {
+    prod_dir(home).join(LOGS_DIR_NAME).join(CRASH_LOG_NAME)
 }
 
 /// prod 目录路径（`PROD_DIR` 唯一落点）。

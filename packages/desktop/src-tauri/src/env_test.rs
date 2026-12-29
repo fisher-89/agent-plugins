@@ -6,9 +6,9 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use store::{GLOBAL_DB_FILE_NAME, WORKSPACES_DIR_NAME};
 
 use super::{
-    append_boot_error, append_ignored_env, mode, prod_root, render_root_error, resolve_dev_root,
-    resolve_root, DataRoot, RootError, RootSource, BOOT_ERROR_LOG_NAME, DATA_ROOT_ENV, DEV_SUBDIR,
-    IGNORED_ENV_LOG_NAME, LOGS_DIR_NAME, PROD_DIR,
+    append_boot_error, append_ignored_env, crash_log_path, mode, prod_root, render_root_error,
+    resolve_dev_root, resolve_root, DataRoot, RootError, RootSource, BOOT_ERROR_LOG_NAME,
+    CRASH_LOG_NAME, DATA_ROOT_ENV, DEV_SUBDIR, IGNORED_ENV_LOG_NAME, LOGS_DIR_NAME, PROD_DIR,
 };
 
 // ---------------------------------------------------------------------------
@@ -101,18 +101,19 @@ fn log_lines(content: &str) -> Vec<&str> {
 }
 
 // ---------------------------------------------------------------------------
-// 六个常量：字面量单点 / 形态守卫 / 嵌套关系（AC-5 / AC-8 / AC-9 / AC-15）
+// 七个常量：字面量单点 / 形态守卫 / 嵌套关系（AC-5 / AC-8 / AC-9 / AC-15）
 // ---------------------------------------------------------------------------
 
 #[test]
-fn 六个常量字面量单点且与设计口径逐字一致() {
-    let cases: [(&str, &str); 6] = [
+fn 七个常量字面量单点且与设计口径逐字一致() {
+    let cases: [(&str, &str); 7] = [
         (PROD_DIR, ".dev-team"),
         (DEV_SUBDIR, "dev"),
         (DATA_ROOT_ENV, "DEV_TEAM_DATA_ROOT"),
         (LOGS_DIR_NAME, "logs"),
         (BOOT_ERROR_LOG_NAME, "boot-error.log"),
         (IGNORED_ENV_LOG_NAME, "ignored-env.log"),
+        (CRASH_LOG_NAME, "crash.log"),
     ];
     for (actual, want) in cases {
         assert_eq!(actual, want, "常量值必须与 spec 口径逐字一致");
@@ -120,7 +121,7 @@ fn 六个常量字面量单点且与设计口径逐字一致() {
 }
 
 #[test]
-fn 六个常量形态守卫均非空无空白无分隔符无上级段() {
+fn 七个常量形态守卫均非空无空白无分隔符无上级段() {
     let cases = [
         PROD_DIR,
         DEV_SUBDIR,
@@ -128,6 +129,7 @@ fn 六个常量形态守卫均非空无空白无分隔符无上级段() {
         LOGS_DIR_NAME,
         BOOT_ERROR_LOG_NAME,
         IGNORED_ENV_LOG_NAME,
+        CRASH_LOG_NAME,
     ];
     for value in cases {
         assert!(!value.is_empty(), "常量不得为空串");
@@ -167,14 +169,27 @@ fn 常量嵌套关系落位与启动类日志分文件约束成立() {
             "启动类日志落 home/PROD_DIR/LOGS_DIR_NAME（与数据根无关）"
         );
     }
+    assert_eq!(
+        crash_log_path(home),
+        logs.join(CRASH_LOG_NAME),
+        "崩溃原因日志锚 prod 根 logs/（日志不是数据，不受数据根分裂影响）"
+    );
 
     assert_ne!(
         BOOT_ERROR_LOG_NAME, IGNORED_ENV_LOG_NAME,
         "启动失败日志与留痕日志分文件"
     );
-    for file_name in [BOOT_ERROR_LOG_NAME, IGNORED_ENV_LOG_NAME] {
+    for file_name in [BOOT_ERROR_LOG_NAME, IGNORED_ENV_LOG_NAME, CRASH_LOG_NAME] {
         assert_ne!(file_name, "engine.log", "启动类日志与引擎日志分文件");
     }
+    assert_ne!(
+        CRASH_LOG_NAME, BOOT_ERROR_LOG_NAME,
+        "崩溃日志与启动失败日志分文件"
+    );
+    assert_ne!(
+        CRASH_LOG_NAME, IGNORED_ENV_LOG_NAME,
+        "崩溃日志与留痕日志分文件"
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -50,6 +50,18 @@ tokei = { workspace = true }
 tokio = { workspace = true }
 vcs-runtime = { workspace = true }
 
+# Windows 崩溃取证（原生异常滤镜 + OOM 记录）：平台条件依赖，非 Windows 目标零
+# 新增编译依赖（与 crates/infra/exec 同形态、同版本线；锁内既有 0.61.2）。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 native_db = { workspace = true }
