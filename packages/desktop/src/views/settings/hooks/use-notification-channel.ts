@@ -3,10 +3,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ipc } from '../../../lib/ipc';
-import type {
-  DeviceAuthEvent,
-  NotificationChannelRecord,
-} from '../../../types/generated/bindings';
+import type { DeviceAuthEvent, NotificationChannelRecord } from '../../../types/generated/bindings';
 
 /** 渠道配置草稿（保存前只在本页态；接收人只由授权成功回填，不提供手输入口） */
 export interface ChannelDraft {

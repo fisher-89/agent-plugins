@@ -270,9 +270,7 @@ describe('ChannelSection：测试发送', () => {
     fireEvent.click(screen.getByTestId('settings-channel-test'));
 
     await waitFor(() => expect(screen.getByTestId('settings-channel-notice')).toBeTruthy());
-    expect(screen.getByTestId('settings-channel-notice').textContent).toContain(
-      '测试消息已发送',
-    );
+    expect(screen.getByTestId('settings-channel-notice').textContent).toContain('测试消息已发送');
     expect(screen.queryByTestId('settings-channel-error')).toBeNull();
     expect(callsOf('notification_channel_test')).toHaveLength(1);
     expect(toastCount()).toBe(0);
@@ -291,9 +289,7 @@ describe('ChannelSection：测试发送', () => {
     expect(callsOf('notification_channel_test')).toHaveLength(1);
 
     await act(async () => {
-      rejectTest?.(
-        new Error('接收人不在应用可用范围内：请在开放平台把当前用户加入可用范围'),
-      );
+      rejectTest?.(new Error('接收人不在应用可用范围内：请在开放平台把当前用户加入可用范围'));
     });
 
     await waitFor(() => expect(screen.getByTestId('settings-channel-error')).toBeTruthy());
