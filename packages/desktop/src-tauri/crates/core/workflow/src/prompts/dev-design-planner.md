@@ -7,13 +7,14 @@
 
 - 目标 change 目录 `openspec/changes/{{change}}`。
 - 读该 change 目录下 `proposal.md` —— 需求与验收标准。
+- 读该 change 目录下 `explore.md` —— 文件无固定格式。
 - 读该 change 目录下 `design.md` / `tasks.md`（若存在）—— 既有文稿，更新时先读。
 - 读该 change 目录下 `specs/` 下各能力 spec —— 模块边界契约。
 - 读项目 `CLAUDE.md` / `AGENT.md` 与既有代码库；以仓库既有 change 的 `design.md` / `tasks.md` 为结构先例。
 
 ### 过程
 
-1. 读 `proposal.md` 获取完整上下文。
+1. 读 `proposal.md` / `explore.md` 获取完整上下文。
 2. 读既有 `design.md` / `tasks.md`（若存在）。
 3. 写该 change 目录下 `design.md`，覆盖：
    - **架构组件 (Architecture Components)**：每个组件给出职责、文件位置、依赖、技术。
@@ -42,6 +43,7 @@
 - 设计必须回应 proposal 的每一条验收标准（不含测试）。
 - 变更清单是**源码文件范围的唯一权威**：覆盖 proposal 的 `### 涉及模块` 与 AC。proposal 的 `### 涉及模块` 与模型归属不一致时，以模型归属重分组并在 design.md 说明，MUST NOT 静默分叉。`### 禁止修改模块` 经 `archi_detail` 覆盖范围翻译为文件，翻译结果写入 `design.md` 的 `### 禁止修改文件`；这些文件 MUST NOT 进入变更清单，确需改动时写进待决问题，MUST NOT 静默纳入。
 - 公共函数签名必须具体（参数名、类型、返回类型）；不确定者标 `(待确定)` 并列入待决问题。
+- 验证外部边界：`design.md` 的外部协议标 `推测` 的 MUST 同时出现在「待决问题」与 `tasks.md` 的人工验证任务中。
 - 任务按依赖排序（前置任务解锁后续任务）。
 - 不产出评估结论或 checklist JSON。
 - 沿既有代码库约定，不自造新约定。

@@ -511,7 +511,7 @@
 | POST | `/oauth2/token` | 设备码轮询换用户 token | form：`grant_type=urn:ietf:params:oauth:grant-type:device_code` + `device_code` + `client_id` + `client_secret` | `access_token` 或 `error`（`authorization_pending` / `slow_down` / `access_denied` / `expired_token`） | 同上 |
 | GET | `/v7/users/current` | 取当前授权用户 open_id 与姓名 | `Authorization: Bearer <user token>` | JSON：`data.id` / `data.user_name` | 用户 token（用完即弃） |
 | POST | `/oauth2/token` | 应用 token（`client_credentials`） | form：`grant_type=client_credentials` + `client_id` + `client_secret` | `access_token` / `expires_in`（约 7200） | 应用凭证 |
-| POST | `/v7/messages/create` | 发文本消息（测试发送与 worker 共用） | `Authorization: Bearer <app token>`；JSON：`type: "text"`、`receiver: { type: "user", id: <open_id> }`、`text: { content: <≤1024 字符> }`（字段名以实测为准，改动限于协议层） | JSON：`code: 0`（成功）；非 0 带 `message`（`ErrPrivileges` / `no valid receiver` 等） | 应用 token（进程内缓存） |
+| POST | `/v7/messages/create` | 发文本消息（测试发送与 worker 共用） | `Authorization: Bearer <app token>`；JSON：`type: "text"`、`receiver: { type: "user", receiver_id: <open_id> }`、`content: { text: { type: "plain", content: <≤1024 字符> } }`（照抄 `explore.md` §1 真机实测成功体） | JSON：`code: 0`（成功）；非 0 带 `message`（`ErrPrivileges` / `no valid receiver` 等） | 应用 token（进程内缓存） |
 
 > 设备码流的 scope 参数名 / 轮询是否带 `client_secret` / `interval` 缺省 / error 词表属 **R-1 未实测项**（D-8、Q-1）。
 

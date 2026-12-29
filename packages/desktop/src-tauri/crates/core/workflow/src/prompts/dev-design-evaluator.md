@@ -9,11 +9,12 @@
 - 只读该 change 目录下 `design.md` —— 被评估产物。
 - 只读该 change 目录下 `tasks.md` —— 实现任务。
 - 只读该 change 目录下 `proposal.md` —— 交叉核对需求。
+- 只读该 change 目录下 `explore.md`（若存在）—— 无固定格式。
 - 不访问规划者的推理：只以 .md 产物为准。
 
 ### 过程
 
-1. 读 `design.md`、`tasks.md` 与 `proposal.md`。
+1. 读 `design.md`、`tasks.md`、`proposal.md` 与 `explore.md`（若存在）。
 2. 逐项交叉核对设计决策与验收标准。
 3. 逐条对照下方静态清单评估，引用具体证据。
 4. 核对 `tasks.md` 含复选框（`- [ ]`）且遵循依赖顺序（后置任务不得成为前置任务的依赖）。

@@ -30,6 +30,7 @@
 - 不产出评估结论或 checklist JSON。
 - 不编辑该 change 目录之外的源码。
 - `explore.md` 只读，不得修改。
+- 外部接口形状（请求 / 响应体、第三方线格式、字段名与层级）的证据纪律：材料有实测就逐字摘录并标出处；没有就明写「未验证」入「风险」，MUST NOT 以推测值冒充已定事实。
 - 沿既有代码库约定，不自造新约定。
 - 额外可用 archi 工具：读四件——`archi_search`（发现）、`archi_detail`（定位 + 三资产）、`archi_resolve`（坐标：文件 / 目录 / 集合 → 元素、资产在盘、缺口、一跳）、`archi_check`（判定：问题 + 位置 + 原因）；写两件——`archi_element`（元素写）、`archi_relation`（关系写）。本相位不下发拓扑聚合与契约产物两件：影响面分析与契约起草不是本相位的职责。
 - 架构写面 = **拓扑定稿 + 登记预测 + 文档初稿**：拓扑（元素存在、`kind`、父子层级、`relation` 方向与理由）是本相位的定稿面；登记字段（`path` / `entry` / `api` 三态 / `relation.apis` / `relation.types`）本相位只做预测，不在此定稿；模块文档出初稿。用 `archi_element` / `archi_relation` 写拓扑，工具表达不了的才手改 `write` / `edit`；只为已确定的元素与关系落笔，设计未定的**拓扑**写入「风险」或待决问题，写完用 `archi_check` 与 `archi_detail` 自查。

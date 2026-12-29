@@ -136,10 +136,10 @@
 | `run_worker()` 未启用静默（`enabled = false`） | 边界 | 真实全局库 `enabled = false` 且 receiver 有值；投一条终态 Event | 静默丢弃：fake 传输零请求、零报错、零落库 | 新增 |
 | `run_worker()` 接收人缺失静默（空串） | 边界 | 真实全局库 `enabled = true` 且 `receiver_id = ""`；投一条终态 Event | 静默丢弃：fake 传输零请求、零报错、零落库 | 新增 |
 | `run_worker()` 接收人缺失静默（空白串） | 边界 | 真实全局库 `enabled = true` 且 `receiver_id = "   "`；投一条终态 Event | 静默丢弃：fake 传输零请求、零报错、零落库 | 新增 |
-| `run_worker()` 正常发送链路（FIFO + 请求形状） | 正向 | 全局库 `enabled = true`、`receiver_id = "open-1"`；投 2 条终态 Event（一条 body 非空 / 一条 body None）；fake：`client_credentials` → 200 `{access_token, expires_in}`，`messages/create` → 200 `{code: 0}` ×2 | 单 worker 按 FIFO 顺序发送；请求形状：POST `https://openapi.wps.cn/oauth2/token`（form `grant_type=client_credentials` + `client_id` + `client_secret`）→ POST `https://openapi.wps.cn/v7/messages/create`（`Authorization: Bearer <app token>`；JSON `type: "text"`、`receiver: { type: "user", id: "open-1" }`、`text: { content: message + "\n" + body }` / 无 body 时不拼换行）；token 只取一次（进程内缓存） | 新增 |
+| `run_worker()` 正常发送链路（FIFO + 请求形状） | 正向 | 全局库 `enabled = true`、`receiver_id = "open-1"`；投 2 条终态 Event（一条 body 非空 / 一条 body None）；fake：`client_credentials` → 200 `{access_token, expires_in}`，`messages/create` → 200 `{code: 0}` ×2 | 单 worker 按 FIFO 顺序发送；请求形状：POST `https://openapi.wps.cn/oauth2/token`（form `grant_type=client_credentials` + `client_id` + `client_secret`）→ POST `https://openapi.wps.cn/v7/messages/create`（`Authorization: Bearer <app token>`；JSON `type: "text"`、`receiver: { type: "user", receiver_id: "open-1" }`、`content: { text: { type: "plain", content: message + "\n" + body } }` / 无 body 时不拼换行）；token 只取一次（进程内缓存） | 新增 |
 | `run_worker()` 消息文本 1024 字符截断 | 边界 | message 为 1024 字符（不截断）/ 1025 字符（超长）/ 1023 字符 + emoji（多字节跨界）；`message + "\n" + body` 合计超长 | 正文 ≤ 1024 Unicode 字符；超长取前 1023 字符 + `…`；按 Unicode 字符截断（不劈裂 UTF-8）；未超长逐字保留 | 新增 |
 | `run_worker()` 配置逐条读取（不缓存）：改 `enabled = false` | 边界 | 发送第 1 条后修改全局库 `enabled = false`，再投第 2 条 | 第 2 条按最新配置判定（未启用 ⇒ fake 零请求）——逐条 `get_notification_channel()` | 新增 |
-| `run_worker()` 配置逐条读取（不缓存）：更换 `receiver_id` | 边界 | 发送第 1 条后修改全局库 `receiver_id`，再投第 2 条 | 第 2 条按最新配置发送，请求 `receiver.id` 为新值——逐条 `get_notification_channel()` | 新增 |
+| `run_worker()` 配置逐条读取（不缓存）：更换 `receiver_id` | 边界 | 发送第 1 条后修改全局库 `receiver_id`，再投第 2 条 | 第 2 条按最新配置发送，请求 `receiver.receiver_id` 为新值——逐条 `get_notification_channel()` | 新增 |
 | `run_worker()` 5xx 指数退避重试 3 次 | 异常 | fake：`messages/create` 连续 4 次 500；`#[tokio::test(start_paused = true)]` 虚拟时间推进 | 共 4 次尝试（初次 + 3 次重试）；退避间隔 1s → 2s → 4s（虚拟时间 `advance` 驱动，不真实等待）；4 次后放弃、留痕一行、不外抛、不重发通知 | 新增 |
 | `run_worker()` 网络层瞬态错误连续 4 次同退避 | 异常 | fake：`messages/create` 返回 `TransportError`（连接失败 / 超时）连续 4 次；`#[tokio::test(start_paused = true)]` 虚拟时间推进 | 同 5xx 口径（初次 + 3 次，1s/2s/4s）；4 次后放弃、留痕一行 | 新增 |
 | `run_worker()` 网络层瞬态错误第 2 次成功 | 异常 | fake：`messages/create` 第 1 次返回 `TransportError`、第 2 次 200 | 第 2 次成功即停止重试并继续消费下一条 | 新增 |
@@ -170,7 +170,7 @@
 | `poll_device_authorization()` 异常响应：`users/current` 非 JSON | 异常 | `users/current` 返回非 JSON | `Err(ChannelError::Protocol(..))`（中文指引串，不含凭证） | 新增 |
 | `poll_device_authorization()` 异常响应：缺 `data.id` | 异常 | `users/current` 返回 JSON 但缺 `data.id` | `Err(ChannelError::Protocol(..))`（中文指引串，不含凭证） | 新增 |
 | `poll_device_authorization()` 网络层 `TransportError` | 异常 | `users/current` 返回网络层 `TransportError` | `Err(ChannelError::Transport(..))`（中文指引串，不含凭证） | 新增 |
-| `send_test_message()` 固定文本与请求形状 | 正向 | fake：`client_credentials` 200 → `messages/create` 200 `{code: 0}`；`receiver_id = "open-1"` | 请求序列：token（应用身份）→ POST `https://openapi.wps.cn/v7/messages/create`（`Authorization: Bearer <app token>`；JSON `type: "text"`、`receiver: { type: "user", id: "open-1" }`、`text.content = "【Dev Team】WPS 协作通知渠道测试消息：收到即表示配置成功。"`）；返回 `Ok(())` | 新增 |
+| `send_test_message()` 固定文本与请求形状 | 正向 | fake：`client_credentials` 200 → `messages/create` 200 `{code: 0}`；`receiver_id = "open-1"` | 请求序列：token（应用身份）→ POST `https://openapi.wps.cn/v7/messages/create`（`Authorization: Bearer <app token>`；JSON `type: "text"`、`receiver: { type: "user", receiver_id: "open-1" }`、`content.text = { type: "plain", content: "【Dev Team】WPS 协作通知渠道测试消息：收到即表示配置成功。" }`）；返回 `Ok(())` | 新增 |
 | `send_test_message()` 失败分类：`no valid receiver` | 异常 | fake 返回 `no valid receiver` | `Err(ChannelError::NoValidReceiver)`；`Display` 含可用范围中文指引；不含凭证原文 | 新增 |
 | `send_test_message()` 失败分类：`invalid_scope` | 异常 | fake 返回 `invalid_scope` | `Err(ChannelError::InvalidScope)`；`Display` 含权限审批中文指引；不含凭证原文 | 新增 |
 | `send_test_message()` 失败分类：`ErrPrivileges` | 异常 | fake 返回 `ErrPrivileges` | `Err(ChannelError::Privileges)`；`Display` 含企业套餐权益中文指引；不含凭证原文 | 新增 |
@@ -206,7 +206,7 @@
 | `ReqwestTransport()` 唯一触点（crate 源码扫描） | 异常 | 从 workspace 根（`CARGO_MANIFEST_DIR/../../..`，副本内仍可达）递归扫描产品源码（排除 `*_test.rs`）：`reqwest` 类型仅出现在 `reqwest_transport.rs` | 静态扫描零命中其他文件（URL 字面量断言允许） | 新增 |
 | `ReqwestTransport::new()` 测试零构造 | 异常 | 从 workspace 根（`CARGO_MANIFEST_DIR/../../..`）扫描 `*_test.rs`：`ReqwestTransport` / `reqwest::Client` / `reqwest::get` 构造 | 零命中；`ReqwestTransport::new()` 仅壳侧调用（`NotificationBus::new` / 命令面），测试零构造 | 新增 |
 | `协议层纯函数` URL 常量与无 env 注入 | 正向 | 读 protocol 常量与源码 | 四 URL 常量逐字：`https://openapi.wps.cn/oauth2/token` / `/oauth2/device/authorize` / `/v7/users/current` / `/v7/messages/create`；源码零 env 注入 base URL 读取面 | 新增 |
-| `协议层纯函数` 表单编码与 JSON 请求体 | 正向 / 边界 | 特殊字符 client_id / secret（`&` / `=` / `%` / `+` / 空格）；消息文本含 `\n` / emoji | 表单经 `serde_urlencoded` 编码（键序稳定、值正确转义）；JSON 请求体键面 `type` / `receiver` / `text` 与 spec 一致 | 新增 |
+| `协议层纯函数` 表单编码与 JSON 请求体 | 正向 / 边界 | 特殊字符 client_id / secret（`&` / `=` / `%` / `+` / 空格）；消息文本含 `\n` / emoji | 表单经 `serde_urlencoded` 编码（键序稳定、值正确转义）；JSON 请求体键面 `type` / `receiver` / `content`（`receiver.receiver_id`、`content.text.type = "plain"`、`content.text.content`）与 `explore.md` §1 实测成功体一致 | 新增 |
 | `协议层纯函数` 错误分类：`invalid_client` | 异常 | 输入 `invalid_client` | 映射 `ChannelError::InvalidClient` | 新增 |
 | `协议层纯函数` 错误分类：`invalid_scope` | 异常 | 输入 `invalid_scope` | 映射 `ChannelError::InvalidScope` | 新增 |
 | `协议层纯函数` 错误分类：`400000003` | 异常 | 输入 `400000003` | 映射 `ChannelError::InvalidScope` | 新增 |
@@ -399,7 +399,7 @@
 | `notification_channel_save()` workspace 维度库 Err | 异常 | `notification_channel_save_with(&workspace_store, …)` | `Err(String)`；零写入 | 新增 |
 | `notification_channel_test()` 未配置接收人显式 Err | 异常 | 全局库 `receiver_id = ""`；`notification_channel_test_with(&store, fake, Some(cred))` | `Err("尚未配置接收人：请先点击「授权获取」")`；fake 传输零请求 | 新增 |
 | `notification_channel_test()` 凭证未内置显式 Err | 异常 | 全局库已配置接收人；`credentials = None` | `Err` 为 `ChannelError::CredentialsAbsent` 的指引串（含「设 env 再构建或装正式版」口径），不含凭证；fake 传输零请求 | 新增 |
-| `notification_channel_test()` 成功发送（不要求 enabled） | 正向 | 全局库 `enabled = false` + receiver 已配置；`credentials = Some(fake)`；fake：token 200 + `messages/create` 200 | 返回 `Ok(())`；fake 记录请求序列（token → `messages/create`；固定测试文本、`receiver.id` = 配置值）；不要求 `enabled = true`；不写库 | 新增 |
+| `notification_channel_test()` 成功发送（不要求 enabled） | 正向 | 全局库 `enabled = false` + receiver 已配置；`credentials = Some(fake)`；fake：token 200 + `messages/create` 200 | 返回 `Ok(())`；fake 记录请求序列（token → `messages/create`；固定测试文本、`receiver.receiver_id` = 配置值）；不要求 `enabled = true`；不写库 | 新增 |
 | `notification_channel_test()` 失败映射指引串：`no valid receiver` | 异常 | fake 返回 `no valid receiver` | `Err(String)` 含可用范围中文指引；不含凭证原文；错误为 inline 文案来源 | 新增 |
 | `notification_channel_test()` 失败映射指引串：`invalid_scope` | 异常 | fake 返回 `invalid_scope` | `Err(String)` 含权限审批中文指引；不含凭证原文；错误为 inline 文案来源 | 新增 |
 | `notification_channel_test()` 失败映射指引串：`ErrPrivileges` | 异常 | fake 返回 `ErrPrivileges` | `Err(String)` 含企业套餐权益中文指引；不含凭证原文；错误为 inline 文案来源 | 新增 |
