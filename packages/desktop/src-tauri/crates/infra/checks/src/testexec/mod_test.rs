@@ -2912,18 +2912,36 @@ fn 测试执行总预算常量锚定() {
     );
 }
 
-/// 正向（AC-6 组合锚）：超预算余下 plan 零 spawn——两 plan 装置 + 3 s 预算
-/// （首个 plan 的真实 spawn 耗时 6 s ≫ 预算，故「首边界不触发 / 第二边界必越」
-/// 确定成立）→ marker 仅 1 行（余下 plan **零 spawn**）、`fault =
+/// 跨 plan 总预算档位标定：生产口径预算起点在 `detect` **之前**，逐 suite 版本
+/// 探测的 shell spawn 真实耗时直接扣预算余量——门禁全量并发下 detect 实测
+/// 2.5–4.6 s，固定 3 / 4 s 档位会被探测吃穿，首个 plan 边界即判超预算（零
+/// spawn）。本函数以同 fixture / 同壳 / 同 shim 先实测一次 `detect_plans` 的
+/// 耗时，再抬固定余量作预算——预算相对探测耗时留足余量，不随门禁负载翻转。
+///
+/// 标定经版本探测臂（`--version` 在 shim 层短接）完成：不写 marker / attempt
+/// 记账，不扰用例断言面。
+fn calibrated_budget(ws: &ChainWs) -> std::time::Duration {
+    const DETECT_HEADROOM: std::time::Duration = std::time::Duration::from_secs(5);
+    let report = config::load(ws.root());
+    let started = std::time::Instant::now();
+    super::detect::detect_plans(ws.root(), &report.config.tests).expect("标定 detect 应 Ok");
+    started.elapsed() + DETECT_HEADROOM
+}
+
+/// shim 睡眠档位（毫秒串）：向整秒取上界 ≥ 标定预算——首个 plan 的真实 sleep
+/// 恒越过预算，第二个 plan 边界必越（「余下 plan 零 spawn」不依赖墙钟抖动）。
+fn sleep_ms_at_least(budget: std::time::Duration) -> String {
+    let secs = budget.as_secs() + u64::from(budget.subsec_nanos() > 0);
+    (secs * 1000).to_string()
+}
+
+/// 正向（AC-6 组合锚）：超预算余下 plan 零 spawn——两 plan 装置 + 标定档位
+/// 预算（[`calibrated_budget`]：detect 实测耗时 + 固定余量），首个 plan 的睡眠
+/// 取 [`sleep_ms_at_least`]（≥ 预算）→ 首边界不触发 / 第二边界必越，确定成立 →
+/// marker 仅 1 行（余下 plan **零 spawn**）、`fault =
 /// Some(Environment(text))` 且 `text` 含「测试执行总时长超预算」与「余下 1 个
 /// suite 未执行」、`conclusion == Fail` 占位、四计数 0、诊断双双空串、
 /// `report_dir` / `exec_id` 回填、`reports/test` 无 `summary.json`。
-///
-/// **预算档位选值口径**：预算起点在 detect **之前**（见 `execute` 文档），故
-/// 「首边界不触发」要求 `预算 > detect 耗时`。detect 逐 suite 各 spawn 一次版本
-/// 探测，冷启成本受机器负载支配（.cmd 短接后数十毫秒级，此前经 PowerShell 时
-/// 高负载实测 0.7–2.5 s）——本用例取 3 s 预算，为首边界留出两个数量级余量，
-/// MUST NOT 回退到 1 s 档（门禁并发下必 flake）。
 #[tokio::test]
 async fn 超预算余下plan零spawn() {
     let _window = path_window();
@@ -2933,16 +2951,17 @@ async fn 超预算余下plan零spawn() {
     let marker = ws.root().join("shim-marker.log");
     set_shim_env(&spec_src, &ws.results_dest(), Some(&marker), None);
     set_shim_dest_2(&ws.reports_dir().join("app2_node-test").join("results.txt"));
-    // 首个 plan 的真实 spawn 耗时 ≫ 预算（6 s vs 3 s）——不依赖时序抖动
-    std::env::set_var("SHIM_SLEEP_MS", "6000");
     ws.prepend_path();
+    let budget = calibrated_budget(&ws);
+    // 首个 plan 的真实 spawn 耗时 ≥ 预算——不依赖时序抖动
+    std::env::set_var("SHIM_SLEEP_MS", sleep_ms_at_least(budget));
 
     let output = execute(
         &ws.root_str(),
         CHANGE,
         ReportSlot::Test,
         foundation::cancel::CancelFlag::never(),
-        std::time::Duration::from_secs(3),
+        budget,
         None,
     )
     .await
@@ -3075,9 +3094,9 @@ async fn 零预算边界全部plan零spawn() {
     assert!(empty_log.is_empty(), "零 spawn → 合并流为空");
 }
 
-/// 异常（AC-6）：预算不覆盖既有 `Stopped`——预置 cancel + 一个量级不触发首边界
-/// 的预算（5 s）→ `fault == Some(Stopped)`（不是超预算文案）；入口短路零 spawn
-/// （`Stopped` 面既有 break 先于后续 plan 的预算判定）。
+/// 异常（AC-6）：预算不覆盖既有 `Stopped`——预置 cancel + 标定档位预算
+/// （[`calibrated_budget`]，不触发首边界）→ `fault == Some(Stopped)`（不是超预算
+/// 文案）；入口短路零 spawn（`Stopped` 面既有 break 先于后续 plan 的预算判定）。
 #[tokio::test]
 async fn 预算不覆盖既有stopped() {
     let _window = path_window();
@@ -3087,6 +3106,7 @@ async fn 预算不覆盖既有stopped() {
     let marker = ws.root().join("shim-marker.log");
     set_shim_env(&spec_src, &ws.results_dest(), Some(&marker), None);
     ws.prepend_path();
+    let budget = calibrated_budget(&ws);
 
     let cancel = foundation::cancel::CancelFlag::never();
     cancel.handle().set();
@@ -3095,7 +3115,7 @@ async fn 预算不覆盖既有stopped() {
         CHANGE,
         ReportSlot::Test,
         cancel,
-        std::time::Duration::from_secs(5),
+        budget,
         None,
     )
     .await
@@ -3112,17 +3132,25 @@ async fn 预算不覆盖既有stopped() {
     assert_eq!(ws.marker_count(), 0, "入口短路零 spawn");
 }
 
+/// jest 档逐次尝试的注入睡眠档位（毫秒串）：整秒向取上界，5 次尝试累计睡眠
+/// 恒 ≥ 1.25 × 标定预算（`预算不覆盖既有environment` 的第二 plan 边界必越）。
+fn per_attempt_sleep_ms(budget: std::time::Duration) -> String {
+    let secs = budget.as_secs() / 4 + 1;
+    (secs * 1000).to_string()
+}
+
 /// 异常（AC-6 异常臂）：预算不覆盖既有 `Environment`——三 plan 混合装置中 **jest
 /// 档打头**（首个 plan 即瞬态耗尽 → `Environment(锁文案)`，`fault.is_none()` 守卫
-/// 使其不被随后的预算文案覆盖）+ 4 s 预算 < jest 档 5 次尝试的注入睡眠
-/// （5 × 1.5 s = 7.5 s）→ 第二 plan 边界必越，余下两个 node-test plan 零 spawn；
-/// 最终 `fault` 仍为首个 `Environment`（文案含锁文本、**不含**「超预算」）。
+/// 使其不被随后的预算文案覆盖）+ 标定档位预算（[`calibrated_budget`]，首边界不
+/// 越）< jest 档 5 次尝试的注入睡眠（[`per_attempt_sleep_ms`] 累计 ≥ 1.25 倍预算）
+/// → 第二 plan 边界必越，余下两个 node-test plan 零 spawn；最终 `fault` 仍为首个
+/// `Environment`（文案含锁文本、**不含**「超预算」）。
 ///
-/// **两个边界的判据都靠注入量而非真耗时**：首个 plan 边界 MUST NOT 越预算——
-/// 三档版本探测均在 `.cmd` 层短接（零 PowerShell 冷启），detect 为数十毫秒量级，
-/// 4 s 预算留两个数量级余量；第二 plan 边界 MUST 越——由 jest 档 7.5 s 注入睡眠
-/// 保证。旧装置把「detect + 首个 plan 的真实成本」放在预算之内，门禁并发下
-/// PowerShell 冷启涨到数秒即令预算在故障 plan 之前触发（预算文案覆盖可观测面）。
+/// **虚拟时钟步长取 250 ms**：`start_paused` 下 `advance_until` 每轮推进 `step`
+/// 虚拟时间只真实让出 10 ms，且 `run_shell` 的重试总预算（1500 s，tokio 虚拟
+/// 时钟）会被真实睡眠期间的虚拟累积吃穿——1 s 步长时 5 × 2 s 注入睡眠 ≈ 10 s
+/// 真实 ≈ 1000 s 虚拟，加上退避与子进程建立开销偶发在第 5 次尝试前早停（实测
+/// 4 次即停）。250 ms 步长把累积率降到 1/4，退避 75 s 也仍在 120 s 真实上界内。
 #[tokio::test(start_paused = true)]
 async fn 预算不覆盖既有environment() {
     let _gate = ClockGate::new();
@@ -3134,8 +3162,9 @@ async fn 预算不覆盖既有environment() {
     let second_results = ws.results_dest_of("app2_node-test");
     set_shim_env(&spec_src, &second_results, Some(&marker), None);
     set_shim_dest_2(&ws.results_dest_third());
-    std::env::set_var("NPX_SLEEP_MS", "1500");
     ws.prepend_path();
+    let budget = calibrated_budget(&ws);
+    std::env::set_var("NPX_SLEEP_MS", per_attempt_sleep_ms(budget));
 
     let ws_root = ws.root_str();
     let runner = tokio::spawn(async move {
@@ -3144,14 +3173,14 @@ async fn 预算不覆盖既有environment() {
             CHANGE,
             ReportSlot::Test,
             foundation::cancel::CancelFlag::never(),
-            std::time::Duration::from_secs(4),
+            budget,
             None,
         )
         .await
     });
     advance_until(
         || runner.is_finished(),
-        std::time::Duration::from_secs(1),
+        std::time::Duration::from_millis(250),
         std::time::Duration::from_secs(120),
     )
     .await;
@@ -3193,9 +3222,8 @@ async fn 预算不覆盖既有environment() {
 /// 边界（AC-6 连带 + AC-8）：复用门不进——预算收口后 `reports/test` 无 summary
 /// → 同一输入再跑（全预算常量）→ 不复用（marker 增长，重新 spawn）并写 summary。
 ///
-/// 预算档位与睡眠档位同 [`超预算余下plan零spawn`]（3 s / 6 s）：预算须大于
-/// detect 的版本探测耗时，而首个 plan 的 spawn 须大于预算——两者之间的窗口由
-/// detect 的探测成本决定，1 s 档在门禁并发下不足（flake 根因）。
+/// 预算档位与睡眠档位同 [`超预算余下plan零spawn`]（标定预算 / 首个 plan 睡眠 ≥
+/// 预算）：首边界不越由标定余量保证，第二边界必越由注入睡眠保证。
 #[tokio::test]
 async fn 预算收口后复用门不进() {
     let _window = path_window();
@@ -3205,15 +3233,16 @@ async fn 预算收口后复用门不进() {
     let marker = ws.root().join("shim-marker.log");
     set_shim_env(&spec_src, &ws.results_dest(), Some(&marker), None);
     set_shim_dest_2(&ws.reports_dir().join("app2_node-test").join("results.txt"));
-    std::env::set_var("SHIM_SLEEP_MS", "6000");
     ws.prepend_path();
+    let budget = calibrated_budget(&ws);
+    std::env::set_var("SHIM_SLEEP_MS", sleep_ms_at_least(budget));
 
     let first = execute(
         &ws.root_str(),
         CHANGE,
         ReportSlot::Test,
         foundation::cancel::CancelFlag::never(),
-        std::time::Duration::from_secs(3),
+        budget,
         None,
     )
     .await
