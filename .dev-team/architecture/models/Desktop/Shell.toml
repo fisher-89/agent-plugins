@@ -66,3 +66,8 @@ desc = "入口按工作区状态渲染引导页"
 from = "Desktop.Shell"
 to = "Desktop.GeneratedBindings"
 desc = "经生成的 IPC 绑定取通知类型"
+
+[[relation]]
+from = "Desktop.Shell"
+to = "Desktop.Views.Settings"
+desc = "路由表挂载系统设置视图"

@@ -389,6 +389,28 @@ export const commands = {
 	 *  `agent_interrupt`（miss 幂等）。
 	 */
 	agentQueuePrompt: (root: string, sessionId: string, text: string) => __TAURI_INVOKE<null>("agent_queue_prompt", { root, sessionId, text }),
+	/**
+	 *  通知渠道配置读面（user 维度全局库，不携带 workspace root）：未配置返回默认
+	 * （`enabled = false`、接收人空白）；凭证状态行数据源 = `builtin_credentials().is_some()`。
+	 */
+	notificationChannelGet: () => __TAURI_INVOKE<NotificationChannelView>("notification_channel_get"),
+	/**
+	 *  通知渠道配置保存（upsert 单行，无凭证入参）：trim 后启用须有接收人（否则显式
+	 *  `Err`）；`receiver_name` trim 后空归一为 `None`；`updated_at` 由服务端补。
+	 */
+	notificationChannelSave: (enabled: boolean, receiverId: string, receiverName: string | null) => __TAURI_INVOKE<NotificationChannelRecord>("notification_channel_save", { enabled, receiverId, receiverName }),
+	/**
+	 *  渠道测试发送（async 网络 IO，留 tokio 运行时、不落阻塞池）：以应用身份向已
+	 *  配置接收人发一条测试文本消息；未配置接收人 / 未内置凭证显式 `Err`；失败 `Err`
+	 *  为后端映射的指引串（不含凭证）。不要求 `enabled = true`（先测后开是自然顺序）。
+	 */
+	notificationChannelTest: () => __TAURI_INVOKE<null>("notification_channel_test"),
+	/**
+	 *  设备码授权（async 网络 IO，留 tokio 运行时、不落阻塞池）：发起授权 → 经
+	 *  `onEvent` 下发验证链接 / 用户码 / 有效期 → 轮询 token → 取当前用户 open_id 与
+	 *  姓名返回；用户 token 用完即弃、不落库；未内置凭证显式 `Err`。
+	 */
+	notificationChannelAuthorize: (onEvent: Channel<DeviceAuthEvent>) => __TAURI_INVOKE<ChannelReceiver>("notification_channel_authorize", { onEvent }),
 };
 
 /* Types */
@@ -1863,6 +1885,17 @@ export type ChangeTestReport = {
 	plans: PlanTestReport[],
 };
 
+/**
+ *  渠道接收人回填（设备码授权成功产物）：`receiverId` 为当前授权用户 open_id、
+ *  `receiverName` 为姓名回显（可空）。
+ */
+export type ChannelReceiver = {
+	/**  接收人 open_id。 */
+	receiverId: string,
+	/**  接收人姓名（可空）。 */
+	receiverName: string | null,
+};
+
 /**  checklist 检查项。 */
 export type ChecklistItem = {
 	item: string,
@@ -1975,8 +2008,8 @@ export type CreateProgressEvent = {
  */
 export type DbDimension = 
 /**
- *  user 维度（全局库，`WorkspaceRecord` 与 agent 管理两模型——user 维度
- *  已落地代表，desktop-data-dimensions 留痕）
+ *  user 维度（全局库：`WorkspaceRecord` 与 agent 管理两模型、通知收件箱、
+ *  通知渠道配置——user 维度已落地代表，desktop-data-dimensions 留痕）
  */
 "user" | 
 /**
@@ -1996,6 +2029,16 @@ export type DeleteOutcome = {
 	removedWorktree: boolean,
 	/**  非阻断注记（worktree 保留告知等）；空清单 = 无注记 */
 	warnings: string[],
+};
+
+/**  设备码授权事件（`onEvent` 通道载荷）：发起授权成功后先下发一次。 */
+export type DeviceAuthEvent = {
+	/**  完整验证链接（页面展示并经系统浏览器打开）。 */
+	verificationUriComplete: string,
+	/**  用户码（形如 `XXXX-XXXX`）。 */
+	userCode: string,
+	/**  授权窗口时长（秒）。 */
+	expiresIn: number,
 };
 
 /**
@@ -2329,6 +2372,42 @@ export type Notification = {
 	sourceRef: string | null,
 	/**  产生时刻（UTC unix 毫秒） */
 	createdAt: number,
+};
+
+/**
+ *  通知渠道配置记录（通知域，**user 维度**落全局库）：外部 IM 渠道（WPS 协作）
+ *  的启用开关与接收人。单行单键（`id` 恒 `wpsCollaboration`）；无凭证字段——应用
+ *  凭证为构建期内置常量，不落库；access token 不落库。
+ * 
+ *  表与字段说明由 `///` doc 经 `describe` 自动派生（db 查看器零模型特定代码）。
+ * 
+ *  `native_model` id 取现役最大值 + 1（= 21）而非补历史空洞 3 / 14：空洞无法证
+ *  明从未被占用，上界之外必不冲突。本模型为**新增**模型而非既有模型字段演进 ⇒
+ *  无版本链、零 `from` 链、零迁移代码路径。
+ */
+export type NotificationChannelRecord = {
+	/**  稳定标识（主键）：恒 `wpsCollaboration` */
+	id: string,
+	/**  渠道类别：`wpsCollaboration` */
+	kind: string,
+	/**  启用开关（false ⇒ worker 静默丢弃） */
+	enabled: boolean,
+	/**  接收人类型：`user`（open_id） */
+	receiverType: string,
+	/**  接收人 open_id（空串 = 未配置） */
+	receiverId: string,
+	/**  接收人姓名（授权回显；可空） */
+	receiverName: string | null,
+	/**  最近更新时间（UTC unix 毫秒） */
+	updatedAt: number,
+};
+
+/**  通知渠道配置读面视图：渠道配置记录 + 内置凭证状态（不含凭证值）。 */
+export type NotificationChannelView = {
+	/**  渠道配置记录（未配置时是 `default_wps()`）。 */
+	channel: NotificationChannelRecord,
+	/**  构建是否内置 WPS 应用凭证（已内置 / 未内置）。 */
+	credentialsBuiltin: boolean,
 };
 
 /**

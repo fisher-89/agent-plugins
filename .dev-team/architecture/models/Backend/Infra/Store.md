@@ -3,10 +3,10 @@
 ## 职能
 
 本元素是**本地持久化的唯一边界**：native_db（redb 之上的模型层）在硬盘上的两个库——**全局库**
-（user 维度：workspace 注册表、agent provider / 实例管理、通知收件箱）与**每 workspace 一个
-库**（workspace 维度：轮统计行、会话与转录、explore、会话系统提示词快照、change 流程状态、
-run 执行图、默认 agent 治理记录、库级格式版本标记）。库的文件名、workspace 子树名与占位名
-前缀是代码常量，壳层 MUST NOT 复写。
+（user 维度：workspace 注册表、agent provider / 实例管理、通知收件箱、通知渠道配置）与**每
+workspace 一个库**（workspace 维度：轮统计行、会话与转录、explore、会话系统提示词快照、change
+流程状态、run 执行图、默认 agent 治理记录、库级格式版本标记）。库的文件名、workspace 子树名与
+占位名前缀是代码常量，壳层 MUST NOT 复写。
 
 它同时承担四件与持久化强绑定的事：
 
@@ -63,6 +63,10 @@ run 执行图、默认 agent 治理记录、库级格式版本标记）。库的
   线，投递面是「不可变的一条内容」。sink 是旁路：落库失败只降级打一行日志，MUST NOT 上抛、
   MUST NOT 让业务动作失败、MUST NOT 因失败再发通知。`kind` 两档共用一张表（事件进列表与
   未读，反馈只落库不展示）。
+- **通知渠道配置单行无凭证**：渠道配置是 user 维度单行记录（主键恒 `wpsCollaboration`、接收人
+  类型恒 `user`），无凭证字段——应用凭证为构建期内置、不落库；access token 亦不落库。记录只由
+  渠道命令面读写（store 只做 upsert 与主键直查，不校验业务），未配置时读面返回 `None`（默认值
+  由命令层构造）；workspace 维度库未注册该模型，误读即 `StoreError::Db`。
 - **信封 API 是注册表机制**：静态注册表（表名 → 计数 / 扫描 / 主键字段的 fn 指针三元组）是
   「新模型 = 定义 struct + 登记一行」的最小机制，也是查看器零模型特定代码的落点。native_db
   类型不越信封：信封值经 serde_json 编解码（人可读 JSON）。分页信封的 `total` 与页内行集同一
@@ -89,7 +93,8 @@ run 执行图、默认 agent 治理记录、库级格式版本标记）。库的
 
 - **两维度**：`user`（全局库）/ `workspace`（每 workspace 一库）；信封维度标签与查看命令
   scope 入参共用同一枚举。
-- **模型组**：全局 5 个注册模型（注册表 + provider + 实例 v1 迁移源 + 实例 v2 + 通知）；workspace
+- **模型组**：全局 6 个注册模型（注册表 + provider + 实例 v1 迁移源 + 实例 v2 + 通知 + 通知渠道
+  配置）；workspace
   14 个（轮统计行 / 会话 / 转录 / explore / change 四模型 / run 图三模型 / 系统提示词快照 /
   默认 agent 记录 / 格式标记）。注册面 additive，删除模型只剩「版本 bump 重建」一条路。
 - **轮统计行**的 turn id 是**所属 workspace 库域内**自增（写事务内 max+1），跨库不假定全局
@@ -115,6 +120,8 @@ run 执行图、默认 agent 治理记录、库级格式版本标记）。库的
   已读灰态由前端会话本地态承载。
 - **Q：`db_query` 为什么不能按查看页的页宽上限限制？** 查看页是 IPC 载重口径，查询是 agent
   表达力口径——复用会让模型拿不到足够行，也把两个变化原因耦在一起。
+- **Q：通知渠道配置写入 workspace 库会怎样？** 该模型只注册在全局库，workspace 库的读写直接
+  `StoreError::Db`（维度隔离是结构性的：模型组里根本没有它）。
 
 ## 契约面
 

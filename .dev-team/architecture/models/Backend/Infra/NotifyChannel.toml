@@ -1,0 +1,20 @@
+# Backend.Infra.NotifyChannel
+
+[element."Backend.Infra.NotifyChannel"]
+kind = "package"
+entry = "./packages/desktop/src-tauri/crates/infra/notify-channel/src/lib.rs"
+path = ["./packages/desktop/src-tauri/crates/infra/notify-channel/"]
+summary = "WPS 协作外部 IM 通知渠道：Sink 实现、发送 worker、协议层与构建期凭证"
+
+[[relation]]
+from = "Backend.Infra.NotifyChannel"
+to = "Backend.Core.Notification"
+desc = "实现通知投递缝（渠道 sink）并复用通知词表"
+apis = ["NotificationKind"]
+types = ["Notification", "NotificationLevel", "Sink"]
+
+[[relation]]
+from = "Backend.Infra.NotifyChannel"
+to = "Backend.Infra.Store"
+desc = "读全局库通知渠道配置（启用状态与接收人）"
+types = ["Store"]

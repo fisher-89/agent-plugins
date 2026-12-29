@@ -96,6 +96,7 @@ const channelCommands = [
   'watchSubscribe',
   'notificationSubscribe',
   'updateDownload',
+  'notificationChannelAuthorize',
 ] as const;
 
 /** 互相可赋值面等价判据：`zod` 的 `.and()` 推面会把交叉联合展平（成员补可选位），
@@ -216,6 +217,23 @@ describe('三表 runtime 面：键集与 commands 逐一对应', () => {
       const table = Reflect.get(channelArgs, key) as Record<string, unknown>;
       expect(Object.keys(table)).toEqual(['onEvent']);
       expect(table.onEvent).toBeInstanceOf(ZodType);
+    }
+  });
+
+  it('通知渠道四命令：仅 authorize 有 onEvent 信封面，其余三命令无键', () => {
+    const authorize = Reflect.get(channelArgs, 'notificationChannelAuthorize') as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(authorize)).toEqual(['onEvent']);
+    expect(authorize.onEvent).toBeInstanceOf(ZodType);
+
+    for (const key of [
+      'notificationChannelGet',
+      'notificationChannelSave',
+      'notificationChannelTest',
+    ]) {
+      expect(Object.keys(Reflect.get(channelArgs, key) as object)).toEqual([]);
     }
   });
 
@@ -1263,8 +1281,8 @@ describe('ArchiModulePage / ArchiRollupGroup 与关系详情退役（生成物�
     ]) {
       expect(source, `bindings.zod.ts 零命中退役名 ${retired}`).not.toContain(retired);
     }
-    // `degraded(...)` 标记面零新增（既有 9 处全部为 Channel 形参位）
-    expect(source.match(/degraded\(/g) ?? []).toHaveLength(9);
+    // `degraded(...)` 标记面恰 10 处（全部为 Channel 形参位）
+    expect(source.match(/degraded\(/g) ?? []).toHaveLength(10);
     // 两表键集随命令面收缩（无退役命令表项）
     expect(Object.keys(resultSchemas)).not.toContain('archiRelation');
     expect(Object.keys(argsSchemas)).not.toContain('archiRelation');

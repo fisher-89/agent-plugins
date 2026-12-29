@@ -548,9 +548,9 @@ describe('AppSidebar：页面导航组 nav-config 扩员（AC-4）', () => {
 
 // ---------------------------------------------------------------------------
 // 系统工具组 [Agent 管理] 入口（AC-1）：nav-agents 归属「系统工具」组且居组
-// 内首位（组序 Agent 管理 → Agent 调试 → 数据库），active 由 pathname ===
-// '/agents' 派生。新增项不改变他项——「页面」组四项与既有 nav testid 零变化
-// （回归锚定）。
+// 内首位（组序 Agent 管理 → Agent 调试 → 数据库 → 系统设置），active 由
+// pathname === '/agents' 派生。新增项不改变他项——「页面」组四项与既有 nav
+// testid 零变化（回归锚定）。
 // ---------------------------------------------------------------------------
 
 describe('AppSidebar：系统工具组 nav-agents 入口（AC-1）', () => {
@@ -580,14 +580,14 @@ describe('AppSidebar：系统工具组 nav-agents 入口（AC-1）', () => {
     expect(within(toolsGroup).queryByTestId('nav-changes')).toBeNull();
   });
 
-  it('组内排序恰为 [Agent 管理] [Agent 调试] [数据库]（DOM 结构断言）', () => {
+  it('组内排序恰为 [Agent 管理] [Agent 调试] [数据库] [系统设置]（DOM 结构断言）', () => {
     mountNav('/changes');
 
     const toolsGroup = groupOf('nav-agents');
     const navOrder = within(toolsGroup)
       .getAllByTestId(/^nav-/)
       .map((nav) => nav.getAttribute('data-testid'));
-    expect(navOrder).toEqual(['nav-agents', 'nav-agent', 'nav-db']);
+    expect(navOrder).toEqual(['nav-agents', 'nav-agent', 'nav-db', 'nav-settings']);
   });
 
   it('/agents 路径下 nav-agents active 态成立、他路径下不成立（active 由 URL 派生）', () => {
@@ -724,5 +724,105 @@ describe('AppSidebar：探索项 active 派生（既有挂钩回归）', () => {
       expect(screen.getByTestId('nav-explores').hasAttribute('data-active')).toBe(false);
       view.unmount();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 系统工具组 nav-settings 扩员（AC-5 / AC-8）：[系统设置] 尾追加于「系统工具」
+// 组（组序 Agent 管理 → Agent 调试 → 数据库 → 系统设置），active 由
+// pathname === '/settings' 派生；「页面」组五项与既有 testid 零位移。
+// ---------------------------------------------------------------------------
+
+describe('AppSidebar：系统工具组 nav-settings 入口（AC-5 / AC-8）', () => {
+  let restore: () => void;
+
+  beforeEach(() => {
+    restore = stubEnvironment();
+  });
+
+  afterEach(() => {
+    restore();
+  });
+
+  it('nav-settings 在场且居「系统工具」组末位：tagName A、href=/settings、文案「系统设置」、含 svg 图标', () => {
+    mountNav('/changes');
+
+    const navSettings = screen.getByTestId('nav-settings');
+    expect(navSettings.tagName).toBe('A');
+    expect(navSettings.getAttribute('href')).toBe('/settings');
+    expect(navSettings.textContent).toContain('系统设置');
+    expect(navSettings.querySelector('svg') !== null).toBe(true);
+
+    const toolsGroup = groupOf('nav-settings');
+    expect(toolsGroup).toBe(groupOf('nav-agents'));
+    const navOrder = within(toolsGroup)
+      .getAllByTestId(/^nav-/)
+      .map((nav) => nav.getAttribute('data-testid'));
+    expect(navOrder).toEqual(['nav-agents', 'nav-agent', 'nav-db', 'nav-settings']);
+  });
+
+  it('pathname=/settings → nav-settings data-active=true 且其余 nav 均为 false', () => {
+    mountNav('/settings');
+
+    expect(screen.getByTestId('nav-settings').hasAttribute('data-active')).toBe(true);
+    for (const id of [
+      'nav-agents',
+      'nav-agent',
+      'nav-db',
+      'nav-changes',
+      'nav-config',
+      'nav-info',
+      'nav-explores',
+      'nav-architecture',
+    ]) {
+      expect(screen.getByTestId(id).hasAttribute('data-active')).toBe(false);
+    }
+  });
+
+  it('点击 nav-settings → location-probe 呈 /settings，且不触发 workspace 回调', () => {
+    const { onAdd, onOpen, onRemove } = mountNav('/changes');
+
+    fireEvent.click(screen.getByTestId('nav-settings'));
+
+    expect(screen.getByTestId('location-probe').textContent).toBe('/settings');
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+
+  it('既有 testid 与组序零位移：页面组五项不变、nav-settings 不在页面组、/bogus 下不激活', () => {
+    const onChanges = mountNav('/changes');
+
+    const pageGroup = groupOf('nav-changes');
+    const pageOrder = within(pageGroup)
+      .getAllByTestId(/^nav-/)
+      .map((nav) => nav.getAttribute('data-testid'));
+    expect(pageOrder).toEqual([
+      'nav-info',
+      'nav-changes',
+      'nav-explores',
+      'nav-architecture',
+      'nav-config',
+    ]);
+    expect(within(pageGroup).queryByTestId('nav-settings')).toBeNull();
+
+    onChanges.unmount();
+    mountNav('/bogus');
+    expect(screen.getByTestId('nav-settings').hasAttribute('data-active')).toBe(false);
+  });
+
+  it('清单边界：workspaces 为空 / 50 项 / 超长 root（>1000 字符）时侧栏渲染不崩、nav-settings 照常在场', () => {
+    const empty = mountNav('/changes', []);
+    expect(screen.getByTestId('nav-settings')).toBeTruthy();
+    empty.unmount();
+
+    const many = Array.from({ length: 50 }, (_, index) => record(`C:\\ws\\proj-${index}`));
+    const filled = mountNav('/changes', many);
+    expect(screen.getByTestId('nav-settings')).toBeTruthy();
+    filled.unmount();
+
+    const longRoot = `C:\\ws\\${'a'.repeat(1200)}`;
+    mountNav('/changes', [record(longRoot)]);
+    expect(screen.getByTestId('nav-settings')).toBeTruthy();
   });
 });

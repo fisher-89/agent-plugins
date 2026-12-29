@@ -31,6 +31,8 @@ exec = { workspace = true }
 foundation = { workspace = true }
 # 通知命令面与事件投影的装配根（Hub 装配 + 五命令的词表入参）
 notification = { workspace = true }
+# 通知渠道：壳装配渠道 sink / worker 与渠道命令面（设备码授权 / 测试发送）
+notify-channel = { workspace = true }
 orchestration = { workspace = true }
 watch = { workspace = true }
 workflow = { workspace = true }
@@ -83,6 +85,7 @@ members = [
     "crates/infra/archi",
     "crates/infra/checks",
     "crates/infra/exec",
+    "crates/infra/notify-channel",
     "crates/infra/store",
     "crates/infra/vcs",
     "crates/infra/watch",
@@ -110,6 +113,7 @@ ignore = "0.4"
 futures = "0.3"
 notify = "8"
 notification = { path = "crates/core/notification" }
+notify-channel = { path = "crates/infra/notify-channel" }
 orchestration = { path = "crates/core/orchestration" }
 # TS / JS 解析面
 oxc_allocator = "=0.146.0"
@@ -134,12 +138,14 @@ workflow = { path = "crates/core/workflow" }
 native_db = "=0.8.2"
 native_model = "=0.4.20"
 regex = "1"
+reqwest = "0.12"
 rig = { version = "=0.43.0", default-features = false, features = [
     "reqwest",
     "native-tls",
     "memory",
 ] }
 serde = { version = "1", features = ["derive"] }
+serde_urlencoded = "0.7"
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
 specta = { version = "=2.0.0-rc.26", features = ["derive", "serde_json", "time"] }

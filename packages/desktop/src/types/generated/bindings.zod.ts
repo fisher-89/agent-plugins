@@ -326,6 +326,18 @@ export const argsSchemas = {
 			"sessionId": z.string(),
 			"text": z.string(),
 		}); },
+	get "notificationChannelGet"() { return z.strictObject({
+		}); },
+	get "notificationChannelSave"() { return z.strictObject({
+			"enabled": z.boolean(),
+			"receiverId": z.string(),
+			"receiverName": z.string().nullable(),
+		}); },
+	get "notificationChannelTest"() { return z.strictObject({
+		}); },
+	get "notificationChannelAuthorize"() { return z.strictObject({
+			"onEvent": degraded("channel: 非 JSON 可表达，跳过值校验"),
+		}); },
 } as const;
 
 /** 逐命令结果 schema（`Result` 取 Ok 臂；`Option` 出 nullable） */
@@ -405,6 +417,10 @@ export const resultSchemas = {
 	get "sessionToolSurface"() { return z.array(z.lazy(() => SessionToolInfoSchema)); },
 	get "agentInterrupt"() { return z.null(); },
 	get "agentQueuePrompt"() { return z.null(); },
+	get "notificationChannelGet"() { return z.lazy(() => NotificationChannelViewSchema); },
+	get "notificationChannelSave"() { return z.lazy(() => NotificationChannelRecordSchema); },
+	get "notificationChannelTest"() { return z.null(); },
+	get "notificationChannelAuthorize"() { return z.lazy(() => ChannelReceiverSchema); },
 } as const;
 
 /** 逐命令 `Channel<T>` 形参的信封 schema（键 = 形参名；无 Channel 的命令为空对象） */
@@ -567,6 +583,15 @@ export const channelArgs = {
 	get "agentInterrupt"() { return {
 		}; },
 	get "agentQueuePrompt"() { return {
+		}; },
+	get "notificationChannelGet"() { return {
+		}; },
+	get "notificationChannelSave"() { return {
+		}; },
+	get "notificationChannelTest"() { return {
+		}; },
+	get "notificationChannelAuthorize"() { return {
+			get "onEvent"() { return z.lazy(() => DeviceAuthEventSchema); },
 		}; },
 } as const;
 export const ActivePhaseSchema = z.strictObject({
@@ -1242,6 +1267,11 @@ export const ChangeTestReportSchema = z.strictObject({
 	get plans() { return z.array(PlanTestReportSchema); },
 });
 
+export const ChannelReceiverSchema = z.strictObject({
+	get receiverId() { return z.string(); },
+	get receiverName() { return z.string().nullable(); },
+});
+
 export const ChecklistItemSchema = z.strictObject({
 	get item() { return z.string(); },
 	get pass() { return z.boolean(); },
@@ -1297,6 +1327,12 @@ export const DeleteOutcomeSchema = z.strictObject({
 	get name() { return z.string(); },
 	get removedWorktree() { return z.boolean(); },
 	get warnings() { return z.array(z.string()); },
+});
+
+export const DeviceAuthEventSchema = z.strictObject({
+	get verificationUriComplete() { return z.string(); },
+	get userCode() { return z.string(); },
+	get expiresIn() { return z.number(); },
 });
 
 export const DiagnosticKindSchema = z.union([z.literal("fileMissing"), z.literal("readFailed"), z.literal("jsonInvalid"), z.literal("invalidValue"), z.literal("defaultApplied")]);
@@ -1438,6 +1474,21 @@ export const NotificationSchema = z.strictObject({
 	get root() { return z.string().nullable(); },
 	get sourceRef() { return z.string().nullable(); },
 	get createdAt() { return z.number(); },
+});
+
+export const NotificationChannelRecordSchema = z.strictObject({
+	get id() { return z.string(); },
+	get kind() { return z.string(); },
+	get enabled() { return z.boolean(); },
+	get receiverType() { return z.string(); },
+	get receiverId() { return z.string(); },
+	get receiverName() { return z.string().nullable(); },
+	get updatedAt() { return z.number(); },
+});
+
+export const NotificationChannelViewSchema = z.strictObject({
+	get channel() { return NotificationChannelRecordSchema; },
+	get credentialsBuiltin() { return z.boolean(); },
 });
 
 export const NotificationFeedbackInputSchema = z.strictObject({

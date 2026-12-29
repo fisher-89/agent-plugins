@@ -2623,6 +2623,7 @@ dependencies = [
  "foundation",
  "native_db",
  "notification",
+ "notify-channel",
  "orchestration",
  "serde",
  "serde_json",
@@ -6102,6 +6103,19 @@ dependencies = [
  "objc2-core-services",
  "walkdir",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "notify-channel"
+version = "0.1.0"
+dependencies = [
+ "notification",
+ "reqwest 0.12.28",
+ "serde_json",
+ "serde_urlencoded",
+ "store",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

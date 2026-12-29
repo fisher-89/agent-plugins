@@ -141,7 +141,7 @@ fn add_ok(store: &Store, dir: &Path) -> WorkspaceRecord {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn open_global列user维度四模型_open_workspace仅列workspace维度十三行() {
+fn open_global列user维度五模型_open_workspace仅列workspace维度十三行() {
     let env = Env::new("registry-split");
 
     let global = open_global_ok(&env.db_path("global"));
@@ -155,9 +155,10 @@ fn open_global列user维度四模型_open_workspace仅列workspace维度十三�
             "workspace",
             "agent_provider",
             "agent_instance",
-            "notification"
+            "notification",
+            "notification_channel"
         ],
-        "user 组静态注册恰 workspace 注册表 + agent 管理两模型 + 通知收件箱（空库计数 0 也列出）"
+        "user 组静态注册恰 workspace 注册表 + agent 管理两模型 + 通知收件箱 + 通知渠道配置（空库计数 0 也列出）"
     );
     assert!(global_models.iter().all(|model| model.count == 0));
     drop(global);
@@ -595,9 +596,10 @@ fn 组合链open注册后for_root落库会话与explore且全局库无混入() {
             ("workspace", 1),
             ("agent_provider", 0),
             ("agent_instance", 0),
-            ("notification", 0)
+            ("notification", 0),
+            ("notification_channel", 0)
         ],
-        "全局库仅 user 维度模型行（四模型组）"
+        "全局库仅 user 维度模型行（五模型组）"
     );
     // workspace 库含会话 / explore 行，注册表记录不混入
     let ws_models = store.list_models().unwrap();
@@ -2102,9 +2104,10 @@ fn list_models分维度计数与各库实有记录数一致() {
             ("workspace", 2),
             ("agent_provider", 0),
             ("agent_instance", 0),
-            ("notification", 0)
+            ("notification", 0),
+            ("notification_channel", 0)
         ],
-        "全局库 workspace 计数与注册记录数一致（agent 管理两模型与通知收件箱计数 0 也列出）"
+        "全局库 workspace 计数与注册记录数一致（agent 管理两模型与通知收件箱 / 渠道配置计数 0 也列出）"
     );
     drop(global);
 
@@ -4682,7 +4685,7 @@ fn 组合链provider新建_sdkagent新建引用_workspace默认写入解析命�
             .expect("解析命中");
         assert_eq!(resolved, agent.id);
 
-        // 全局库四模型行共存：定义面计数与实有记录一致（workspace 维度模型不在本库）
+        // 全局库五模型行共存：定义面计数与实有记录一致（workspace 维度模型不在本库）
         let models = stores.global().list_models().unwrap();
         assert_eq!(
             models
@@ -4693,9 +4696,10 @@ fn 组合链provider新建_sdkagent新建引用_workspace默认写入解析命�
                 ("workspace", 1),
                 ("agent_provider", 1),
                 ("agent_instance", 1),
-                ("notification", 0)
+                ("notification", 0),
+                ("notification_channel", 0)
             ],
-            "全局库单库贯通：四模型行共存，计数与实有记录一致"
+            "全局库单库贯通：五模型行共存，计数与实有记录一致"
         );
         (
             provider,
@@ -9271,8 +9275,8 @@ fn store_describe两库行集与list_models逐名一致() {
     );
     assert_eq!(
         global.describe().expect("global describe").len(),
-        4,
-        "user 四行"
+        5,
+        "user 五行"
     );
 }
 
@@ -11148,4 +11152,203 @@ fn close_all_关闭全局与缓存workspace_且不再开新库() {
         "关库后 for_root 不应再开新库"
     );
     stores.close_all(); // 幂等
+}
+
+// ---------------------------------------------------------------------------
+// notify-wps-collab：通知渠道配置域（`get_notification_channel` /
+// `save_notification_channel`；user 维度全局库、单行单键、零业务校验）
+// ---------------------------------------------------------------------------
+
+/// 边界：空全局库 `get_notification_channel()` 返回 `Ok(None)`（不报错）。
+#[test]
+fn get_notification_channel空全局库返回None() {
+    let env = Env::new("channel-empty");
+    let global = open_global_ok(&env.db_path("global"));
+
+    assert_eq!(
+        global.get_notification_channel().expect("读面应成功"),
+        None,
+        "未配置 ⇒ Ok(None)（不报错、不补默认行）"
+    );
+    assert_eq!(
+        global
+            .scan("notification_channel", 0, 10)
+            .expect("scan 应成功")
+            .total,
+        0,
+        "读面不写库（仍零行）"
+    );
+}
+
+/// 正向：`save_notification_channel()` → `get_notification_channel()` 闭环逐字段相等。
+#[test]
+fn save_notification_channel与get闭环逐字段相等() {
+    let env = Env::new("channel-roundtrip");
+    let global = open_global_ok(&env.db_path("global"));
+    let record = crate::NotificationChannelRecord {
+        enabled: true,
+        receiver_id: "open-1".to_owned(),
+        receiver_name: Some("张三".to_owned()),
+        updated_at: 1_727_000_000_000,
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+
+    let saved = global
+        .save_notification_channel(record.clone())
+        .expect("保存应成功");
+    assert_eq!(saved, record, "返回落库记录逐字段相等");
+
+    let loaded = global
+        .get_notification_channel()
+        .expect("读取应成功")
+        .expect("已配置应有行");
+    assert_eq!(loaded, record, "get 得到同一记录");
+}
+
+/// 边界：同 id 连续 save 两次——库中仍 1 行、后值覆盖前值；store 不做业务校验
+///（`enabled = true` + `receiver_id = ""` 照常落库）。
+#[test]
+fn save_notification_channel主键upsert单行覆盖且不做业务校验() {
+    let env = Env::new("channel-upsert");
+    let global = open_global_ok(&env.db_path("global"));
+
+    let first = crate::NotificationChannelRecord {
+        enabled: false,
+        receiver_id: "open-1".to_owned(),
+        receiver_name: Some("张三".to_owned()),
+        updated_at: 100,
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    global
+        .save_notification_channel(first)
+        .expect("第一次保存应成功");
+
+    // 业务非法形态（启用但接收人空）由命令层校验，store 只做主键 upsert
+    let second = crate::NotificationChannelRecord {
+        enabled: true,
+        receiver_id: String::new(),
+        receiver_name: None,
+        updated_at: 200,
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    let saved = global
+        .save_notification_channel(second.clone())
+        .expect("第二次保存应成功（store 不做业务校验）");
+
+    assert_eq!(saved, second);
+    let page = global
+        .scan("notification_channel", 0, 10)
+        .expect("scan 应成功");
+    assert_eq!(page.total, 1, "同 id 仍单行（主键 upsert）");
+    let loaded = global
+        .get_notification_channel()
+        .expect("读取应成功")
+        .expect("已配置应有行");
+    assert_eq!(loaded, second, "后值覆盖前值");
+}
+
+/// 异常：维度隔离——workspace 库实例上两方法均 `Err(StoreError::Db)`；workspace 库
+/// 零 `notification_channel` 行，MUST NOT 静默写入或跨库委派。
+#[test]
+fn 通知渠道配置维度隔离_workspace库实例两方法均Db错误() {
+    let env = Env::new("channel-dimension");
+    let workspace = open_workspace_ok(&env.db_path("workspace"));
+
+    let read_error = workspace
+        .get_notification_channel()
+        .expect_err("workspace 库读应 Err");
+    assert!(
+        matches!(read_error, StoreError::Db(_)),
+        "跨维度读应 StoreError::Db，实际: {read_error:?}"
+    );
+
+    let write_error = workspace
+        .save_notification_channel(crate::NotificationChannelRecord::default_wps())
+        .expect_err("workspace 库写应 Err");
+    assert!(
+        matches!(write_error, StoreError::Db(_)),
+        "跨维度写应 StoreError::Db，实际: {write_error:?}"
+    );
+
+    assert!(
+        !workspace
+            .list_models()
+            .expect("list_models 应成功")
+            .iter()
+            .any(|model| model.name == "notification_channel"),
+        "workspace 库模型清单零 notification_channel"
+    );
+}
+
+/// 边界：store 只做主键 upsert——空 `id` / 非默认主键 `id = "other"` / 空
+/// `receiver_type` 照常落库，且非默认主键不影响 `wpsCollaboration` 行读取。
+#[test]
+fn save_notification_channel空入参与非默认主键照常落库() {
+    let env = Env::new("channel-edges");
+    let global = open_global_ok(&env.db_path("global"));
+
+    let default_row = crate::NotificationChannelRecord {
+        enabled: true,
+        receiver_id: "open-1".to_owned(),
+        updated_at: 1,
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    global
+        .save_notification_channel(default_row.clone())
+        .expect("默认主键保存应成功");
+
+    // 非默认主键：照常落库、不影响 wpsCollaboration 行读取
+    let other = crate::NotificationChannelRecord {
+        id: "other".to_owned(),
+        kind: "wpsCollaboration".to_owned(),
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    global
+        .save_notification_channel(other.clone())
+        .expect("非默认主键保存应成功");
+    assert_eq!(
+        global
+            .get_notification_channel()
+            .expect("读取应成功")
+            .expect("默认主键行仍在"),
+        default_row,
+        "非默认主键不影响 wpsCollaboration 行读取"
+    );
+    assert_eq!(
+        global
+            .scan("notification_channel", 0, 10)
+            .expect("scan 应成功")
+            .total,
+        2,
+        "两行共存（主键各自独立）"
+    );
+
+    // 空 id：照常落库（不校验业务）
+    let empty_id = crate::NotificationChannelRecord {
+        id: String::new(),
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    global
+        .save_notification_channel(empty_id.clone())
+        .expect("空主键保存应成功");
+    let page = global
+        .scan("notification_channel", 0, 10)
+        .expect("scan 应成功");
+    assert!(
+        page.records
+            .iter()
+            .any(|record| record.key == serde_json::json!("")),
+        "空 id 行照常落库"
+    );
+
+    // 空 receiver_type：照常落库
+    let empty_type = crate::NotificationChannelRecord {
+        id: "no-type".to_owned(),
+        receiver_type: String::new(),
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    let saved = global
+        .save_notification_channel(empty_type.clone())
+        .expect("空 receiver_type 保存应成功");
+    assert_eq!(saved, empty_type);
 }

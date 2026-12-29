@@ -9,6 +9,7 @@ import {
   Network,
   PlusIcon,
   Settings,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router';
 
@@ -52,8 +53,8 @@ function parentDir(root: string): string {
   return index === -1 ? '' : root.slice(0, index);
 }
 
-/** 页面导航单项：SidebarMenuItem + NavLink 路由入口（active 由当前 URL 派生） */
-function PageNavItem({
+/** 侧栏导航单项（页面组与系统工具组共用）：SidebarMenuItem + NavLink 路由入口（active 由当前 URL 派生） */
+function NavItem({
   to,
   testId,
   icon,
@@ -88,7 +89,7 @@ function PageNavGroup(): React.JSX.Element {
   return (
     <>
       {/* 基础信息项：/info（workspace 域内容页首位） */}
-      <PageNavItem
+      <NavItem
         active={pathname === '/info'}
         icon={<Info />}
         label="基础信息"
@@ -96,7 +97,7 @@ function PageNavGroup(): React.JSX.Element {
         to="/info"
       />
       {/* 变更项：/changes 与 /changes/:id（详情）均 active */}
-      <PageNavItem
+      <NavItem
         active={pathname === '/changes' || pathname.startsWith('/changes/')}
         icon={<GitBranch />}
         label="变更"
@@ -104,7 +105,7 @@ function PageNavGroup(): React.JSX.Element {
         to="/changes"
       />
       {/* 探索项：/explores 与 /explores/:name（详情）均 active */}
-      <PageNavItem
+      <NavItem
         active={pathname === '/explores' || pathname.startsWith('/explores/')}
         icon={<Compass />}
         label="探索"
@@ -112,7 +113,7 @@ function PageNavGroup(): React.JSX.Element {
         to="/explores"
       />
       {/* 架构项：/architecture（模型图与模块文档关联，全量只读挂载点） */}
-      <PageNavItem
+      <NavItem
         active={pathname === '/architecture'}
         icon={<Network />}
         label="架构"
@@ -120,7 +121,7 @@ function PageNavGroup(): React.JSX.Element {
         to="/architecture"
       />
       {/* 配置项：/config（workspace 域内容页组内末位） */}
-      <PageNavItem
+      <NavItem
         active={pathname === '/config'}
         icon={<Settings />}
         label="配置"
@@ -131,7 +132,7 @@ function PageNavGroup(): React.JSX.Element {
   );
 }
 
-/** 系统工具导航组：[Agent 管理]（调试的配置前置）[Agent 调试] [数据库]，系统级工具入口 */
+/** 系统工具导航组：[Agent 管理]（调试的配置前置）[Agent 调试] [数据库] [系统设置]，系统级工具入口 */
 function SystemToolsGroup(): React.JSX.Element {
   const { pathname } = useLocation();
   return (
@@ -139,42 +140,34 @@ function SystemToolsGroup(): React.JSX.Element {
       <SidebarGroupLabel>系统工具</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={pathname === '/agents'}
-              tooltip="Agent 管理"
-              render={
-                <NavLink data-testid="nav-agents" to="/agents">
-                  <Boxes />
-                  <span>Agent 管理</span>
-                </NavLink>
-              }
-            />
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={pathname === '/agent'}
-              tooltip="Agent 调试"
-              render={
-                <NavLink data-testid="nav-agent" to="/agent">
-                  <Bot />
-                  <span>Agent 调试</span>
-                </NavLink>
-              }
-            />
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              isActive={pathname === '/db'}
-              tooltip="数据库"
-              render={
-                <NavLink data-testid="nav-db" to="/db">
-                  <Database />
-                  <span>数据库</span>
-                </NavLink>
-              }
-            />
-          </SidebarMenuItem>
+          <NavItem
+            active={pathname === '/agents'}
+            icon={<Boxes />}
+            label="Agent 管理"
+            testId="nav-agents"
+            to="/agents"
+          />
+          <NavItem
+            active={pathname === '/agent'}
+            icon={<Bot />}
+            label="Agent 调试"
+            testId="nav-agent"
+            to="/agent"
+          />
+          <NavItem
+            active={pathname === '/db'}
+            icon={<Database />}
+            label="数据库"
+            testId="nav-db"
+            to="/db"
+          />
+          <NavItem
+            active={pathname === '/settings'}
+            icon={<SlidersHorizontal />}
+            label="系统设置"
+            testId="nav-settings"
+            to="/settings"
+          />
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>

@@ -1,0 +1,14 @@
+
+=== packages_desktop_vite-plus (vite-plus) · files=8 ===
+[32m12:06:31 (468) INFO ProjectReader[39m No incremental result file found at D:/Projects/_worktrees/wps-claude-plugin/notify-wps-collab/openspec/changes/notify-wps-collab/reports/test/packages_desktop_vite-plus/mutation/stryker-incremental.json, a full mutation testing run will be performed.
+[32m12:06:31 (468) INFO ProjectReader[39m Found 8 of 368 file(s) to be mutated.
+[32m12:06:31 (468) INFO Instrumenter[39m Instrumented 8 source file(s) with 352 mutant(s)
+[32m12:06:32 (468) INFO ConcurrencyTokenProvider[39m Creating 8 test runner process(es).
+[32m12:06:35 (468) INFO DryRunExecutor[39m Starting initial test run (vitest test runner with "perTest" coverage analysis). This may take a while.
+[32m12:09:36 (468) INFO DryRunExecutor[39m Initial test run succeeded. Ran 2983 tests in 3 minutes and 1 second (net 89247.28380000066 ms, overhead 92159.71619999934 ms).
+[32m12:14:34 (468) INFO JsonReporter[39m Your report can be found at: file:///D:/Projects/_worktrees/wps-claude-plugin/notify-wps-collab/openspec/changes/notify-wps-collab/reports/test/packages_desktop_vite-plus/mutation/mutation-seg-0.json
+[32m12:14:34 (468) INFO MutationTestExecutor[39m Done in 8 minutes and 3 seconds.
+
+=== packages_desktop_src-tauri_rust (rust) · files=39 ===
+Found 157 mutants to test
+157 mutants tested in 16m: 128 caught, 29 unviable

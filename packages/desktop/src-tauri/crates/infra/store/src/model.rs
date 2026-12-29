@@ -1803,6 +1803,60 @@ pub struct NotificationRecord {
     pub read_at: Option<i64>,
 }
 
+/// 通知渠道配置记录（通知域，**user 维度**落全局库）：外部 IM 渠道（WPS 协作）
+/// 的启用开关与接收人。单行单键（`id` 恒 `wpsCollaboration`）；无凭证字段——应用
+/// 凭证为构建期内置常量，不落库；access token 不落库。
+///
+/// 表与字段说明由 `///` doc 经 `describe` 自动派生（db 查看器零模型特定代码）。
+///
+/// `native_model` id 取现役最大值 + 1（= 21）而非补历史空洞 3 / 14：空洞无法证
+/// 明从未被占用，上界之外必不冲突。本模型为**新增**模型而非既有模型字段演进 ⇒
+/// 无版本链、零 `from` 链、零迁移代码路径。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+#[native_model(id = 21, version = 1)]
+#[native_db]
+pub struct NotificationChannelRecord {
+    /// 稳定标识（主键）：恒 `wpsCollaboration`
+    #[primary_key]
+    pub id: String,
+    /// 渠道类别：`wpsCollaboration`
+    pub kind: String,
+    /// 启用开关（false ⇒ worker 静默丢弃）
+    pub enabled: bool,
+    /// 接收人类型：`user`（open_id）
+    pub receiver_type: String,
+    /// 接收人 open_id（空串 = 未配置）
+    pub receiver_id: String,
+    /// 接收人姓名（授权回显；可空）
+    pub receiver_name: Option<String>,
+    /// 最近更新时间（UTC unix 毫秒）
+    pub updated_at: i64,
+}
+
+/// 单一渠道类别与主键（WPS 协作）。
+pub(crate) const NOTIFICATION_CHANNEL_WPS_ID: &str = "wpsCollaboration";
+
+/// 接收人类型：用户 open_id。
+const RECEIVER_TYPE_USER: &str = "user";
+
+impl NotificationChannelRecord {
+    /// 未配置默认（读面补默认，不落库）：`id = kind = "wpsCollaboration"`、
+    /// `receiver_type = "user"`、`enabled = false`、`receiver_id = ""`、
+    /// `receiver_name = None`、`updated_at = 0`。
+    pub fn default_wps() -> NotificationChannelRecord {
+        NotificationChannelRecord {
+            id: NOTIFICATION_CHANNEL_WPS_ID.to_owned(),
+            kind: NOTIFICATION_CHANNEL_WPS_ID.to_owned(),
+            enabled: false,
+            receiver_type: RECEIVER_TYPE_USER.to_owned(),
+            receiver_id: String::new(),
+            receiver_name: None,
+            updated_at: 0,
+        }
+    }
+}
+
 /// 会话系统提示词快照记录（agent 会话域，workspace 维度落 workspace 库）：会话首轮拍存一次、此后逐字复用。
 ///
 /// 写一次不可变——无行 = 未快照（存量会话）；空串 [`Self::content`] = 快照成立但

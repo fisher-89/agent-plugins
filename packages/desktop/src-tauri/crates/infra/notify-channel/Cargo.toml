@@ -1,0 +1,16 @@
+[package]
+name = "notify-channel"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+notification = { workspace = true }
+store = { workspace = true }
+reqwest = { workspace = true }
+serde_json = { workspace = true }
+serde_urlencoded = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "test-util"] }
+tempfile = { workspace = true }

@@ -1236,6 +1236,7 @@ fn 十四模型注册workspace组全覆盖_新id与既有id无冲突_list_models
             <AgentProviderRecord as native_model::Model>::native_model_id(),
             <AgentInstanceRecord as native_model::Model>::native_model_id(),
             <crate::model::NotificationRecord as native_model::Model>::native_model_id(),
+            <crate::model::NotificationChannelRecord as native_model::Model>::native_model_id(),
         ])
         .collect();
     ids.sort_unstable();
@@ -1243,7 +1244,7 @@ fn 十四模型注册workspace组全覆盖_新id与既有id无冲突_list_models
     deduped.dedup();
     assert_eq!(
         ids, deduped,
-        "全册 id 无冲突（既有 1/2/4/5/6/7/8 + 9..17 + 18 通知 + 本变更 19 快照）"
+        "全册 id 无冲突（既有 1/2/4/5/6/7/8 + 9..17 + 18 通知 + 本变更 19 快照 + 21 渠道配置）"
     );
 
     // list_models 覆盖持衡：信封注册面每模型一行即可浏览（run 执行图三模型
@@ -6371,4 +6372,182 @@ fn crate根路径session_preamble_record编解码往返逐字段() {
     assert_eq!(version, 1);
     assert_eq!(decoded, record, "根路径实例往返逐字段相等");
     assert_eq!(decoded.content, "", "空串正文保真（快照成立但无正文）");
+}
+
+// ---------------------------------------------------------------------------
+// notify-wps-collab：`NotificationChannelRecord`（id 21 新增模型）
+// ---------------------------------------------------------------------------
+
+/// 正向：`native_model` id 21 / version 1（现役最大值 +1，不复用历史空洞）。
+#[test]
+fn notification_channel_record_native_model_id为二十一且版本一() {
+    assert_eq!(
+        <crate::model::NotificationChannelRecord as native_model::Model>::native_model_id(),
+        21,
+        "id 取现役最大值 + 1（= 21），不复用历史空洞 3 / 14"
+    );
+    assert_eq!(
+        <crate::model::NotificationChannelRecord as native_model::Model>::native_model_version(),
+        1,
+        "新增模型首版"
+    );
+}
+
+/// 正向：`default_wps()` 七字段默认值与 serde 线形（camelCase、无凭证字段）。
+#[test]
+fn notification_channel_record默认构造与线形七字段无凭证() {
+    let record = crate::model::NotificationChannelRecord::default_wps();
+    assert_eq!(record.id, "wpsCollaboration");
+    assert_eq!(record.kind, "wpsCollaboration");
+    assert!(!record.enabled, "未配置默认不启用");
+    assert_eq!(record.receiver_type, "user");
+    assert_eq!(record.receiver_id, "");
+    assert_eq!(record.receiver_name, None);
+    assert_eq!(record.updated_at, 0);
+
+    let value = serde_json::to_value(&record).expect("序列化应成功");
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .expect("线形为对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec![
+            "enabled",
+            "id",
+            "kind",
+            "receiverId",
+            "receiverName",
+            "receiverType",
+            "updatedAt",
+        ],
+        "七字段且多词键为 camelCase（无凭证字段）"
+    );
+    let back: crate::model::NotificationChannelRecord =
+        serde_json::from_value(value).expect("解码应成功");
+    assert_eq!(back, record, "编解码往返逐字段相等");
+}
+
+/// 结构锚：`native_model(id = 21, version = 1)` 恰一处、`id` 为唯一主键、七字段
+/// doc 齐备（表与字段说明的唯一派生源）。
+#[test]
+fn notification_channel_record结构锚_id属性与字段doc齐备() {
+    let source = include_str!("model.rs");
+    assert_eq!(
+        source
+            .matches("#[native_model(id = 21, version = 1)]")
+            .count(),
+        1,
+        "id 21 的模型声明恰一处"
+    );
+    let start = source
+        .find("pub struct NotificationChannelRecord {")
+        .expect("model.rs 应含 NotificationChannelRecord 声明");
+    let body = &source[start..];
+    let end = body.find("\n}").expect("结构体应有闭合行");
+    let block = &body[..end];
+    assert_eq!(
+        block.matches("#[primary_key]").count(),
+        1,
+        "七字段中恰 id 为主键"
+    );
+    let mut documented = 0usize;
+    for field in [
+        "pub id: String,",
+        "pub kind: String,",
+        "pub enabled: bool,",
+        "pub receiver_type: String,",
+        "pub receiver_id: String,",
+        "pub receiver_name: Option<String>,",
+        "pub updated_at: i64,",
+    ] {
+        let position = block
+            .find(field)
+            .unwrap_or_else(|| panic!("结构体缺字段：{field}"));
+        let before = &block[..position];
+        let previous_line = before
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default()
+            .trim();
+        assert!(
+            previous_line.starts_with("///") || previous_line.starts_with("#[primary_key]"),
+            "字段 {field} 的上一行应为 doc 注释，实际：{previous_line}"
+        );
+        documented += 1;
+    }
+    assert_eq!(documented, 7, "七字段逐字段说明齐备");
+}
+
+/// 边界：`receiver_id` / `receiver_name` / `updated_at` / `enabled` 的边界取值经
+/// serde 与 `native_model` 往返逐字保真、不 panic、不截断（纯字段模型零校验）。
+#[test]
+fn notification_channel_record字段边界往返逐字保真() {
+    let long_receiver_id = "r".repeat(1200);
+    let long_receiver_name = "名".repeat(1200);
+
+    let receiver_ids = ["", long_receiver_id.as_str(), "😀🧑‍💻", "a\nb"];
+    let receiver_names = [None, Some(String::new()), Some(long_receiver_name.clone())];
+    let updated_ats = [0i64, -1, i64::MAX];
+
+    for (index, receiver_id) in receiver_ids.iter().enumerate() {
+        for receiver_name in &receiver_names {
+            let updated_at = updated_ats[index % updated_ats.len()];
+            for enabled in [true, false] {
+                let record = crate::model::NotificationChannelRecord {
+                    id: "wpsCollaboration".to_owned(),
+                    kind: "wpsCollaboration".to_owned(),
+                    enabled,
+                    receiver_type: "user".to_owned(),
+                    receiver_id: (*receiver_id).to_owned(),
+                    receiver_name: receiver_name.clone(),
+                    updated_at,
+                };
+
+                let json = serde_json::to_string(&record).expect("序列化应成功");
+                let back: crate::model::NotificationChannelRecord =
+                    serde_json::from_str(&json).expect("反序列化应成功");
+                assert_eq!(
+                    back,
+                    record,
+                    "serde 往返逐字段保真（receiver_id 字符数 {} / enabled={enabled}）",
+                    receiver_id.chars().count()
+                );
+                assert_eq!(
+                    back.receiver_id, *receiver_id,
+                    "receiver_id 逐字保真、不截断"
+                );
+                assert_eq!(
+                    back.receiver_name, *receiver_name,
+                    "receiver_name 逐字保真（含 None 态）"
+                );
+                assert_eq!(back.updated_at, updated_at, "updated_at 逐值保真");
+                assert_eq!(back.enabled, enabled, "enabled 两态保真");
+
+                let bytes = native_model::encode(&record).expect("native_model encode 应成功");
+                let (decoded, version) =
+                    native_model::decode::<crate::model::NotificationChannelRecord>(bytes)
+                        .expect("native_model decode 应成功");
+                assert_eq!(version, 1, "native_model 21:v1 版本封装");
+                assert_eq!(decoded, record, "native_model 往返逐字段相等");
+            }
+        }
+    }
+
+    // `updated_at` 三边界值逐值覆盖（不依赖上面按索引取模的组合）
+    for updated_at in updated_ats {
+        let mut record = crate::model::NotificationChannelRecord::default_wps();
+        record.updated_at = updated_at;
+        let json = serde_json::to_string(&record).expect("序列化应成功");
+        let back: crate::model::NotificationChannelRecord =
+            serde_json::from_str(&json).expect("反序列化应成功");
+        assert_eq!(
+            back.updated_at, updated_at,
+            "updated_at 边界值逐值保真（{updated_at}）"
+        );
+    }
 }

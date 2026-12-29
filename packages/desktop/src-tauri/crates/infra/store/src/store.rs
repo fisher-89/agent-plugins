@@ -20,11 +20,11 @@ use crate::envelope::{self, ModelInfo, RecordsPage};
 use crate::model::{
     now_millis, pack_session_event_key, AgentEngineKind, AgentInstanceRecord,
     AgentInstanceRecordV1, AgentProviderRecord, AgentRunRecord, ChangeActivePhase, ChangeRecord,
-    ChecklistItemRecord, ExploreRecord, NotificationRecord, PhaseRecord, RunEdgeRecord,
-    RunNodeRecord, RunRecord, SessionConfigSnapshot, SessionEventRecord, SessionEventRecordKey,
-    SessionPreambleRecord, SessionRecord, StepRecord, StoreMetaRecord, WorkspaceDefaultAgentRecord,
-    WorkspaceRecord, CLI_TENANT_RETIRED, WORKSPACE_DEFAULT_AGENT_KEY, WORKSPACE_STORE_FORMAT_KEY,
-    WORKSPACE_STORE_FORMAT_VERSION,
+    ChecklistItemRecord, ExploreRecord, NotificationChannelRecord, NotificationRecord, PhaseRecord,
+    RunEdgeRecord, RunNodeRecord, RunRecord, SessionConfigSnapshot, SessionEventRecord,
+    SessionEventRecordKey, SessionPreambleRecord, SessionRecord, StepRecord, StoreMetaRecord,
+    WorkspaceDefaultAgentRecord, WorkspaceRecord, CLI_TENANT_RETIRED, NOTIFICATION_CHANNEL_WPS_ID,
+    WORKSPACE_DEFAULT_AGENT_KEY, WORKSPACE_STORE_FORMAT_KEY, WORKSPACE_STORE_FORMAT_VERSION,
 };
 use crate::query::{self, QueryError, QueryPage, QuerySpec};
 use workflow::model::{ChecklistItem, Verdict};
@@ -325,8 +325,8 @@ fn is_valid_workflow_type(value: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum DbDimension {
-    /// user 维度（全局库，`WorkspaceRecord` 与 agent 管理两模型——user 维度
-    /// 已落地代表，desktop-data-dimensions 留痕）
+    /// user 维度（全局库：`WorkspaceRecord` 与 agent 管理两模型、通知收件箱、
+    /// 通知渠道配置——user 维度已落地代表，desktop-data-dimensions 留痕）
     User,
     /// workspace 维度（per-workspace 库，轮统计行 / 会话 / 转录 / explore /
     /// 会话系统提示词快照 / change 流程状态 / run 运行史 / 默认 agent 选择
@@ -356,6 +356,9 @@ pub(crate) fn global_models() -> &'static Models {
         models
             .define::<NotificationRecord>()
             .expect("定义 NotificationRecord 失败");
+        models
+            .define::<NotificationChannelRecord>()
+            .expect("定义 NotificationChannelRecord 失败");
         models
     })
 }
@@ -2619,6 +2622,36 @@ impl Store {
         }
         rw.commit()
             .map_err(db_err("提交 retire_run_notifications 事务"))
+    }
+
+    // --- 通知渠道配置域（desktop-notification-hub：user 维度全局库；单行单键，
+    // 无凭证字段）-----------------------------------------------------------
+
+    /// 通知渠道配置读面：主键直查（`id` 恒 `wpsCollaboration`）；未配置返回
+    /// `Ok(None)`；workspace 库实例因模型组未注册该模型返回 `StoreError::Db`。
+    pub fn get_notification_channel(
+        &self,
+    ) -> Result<Option<NotificationChannelRecord>, StoreError> {
+        let db = self.db()?;
+        let r = db.r_transaction().map_err(db_err("开启读事务"))?;
+        r.get()
+            .primary::<NotificationChannelRecord>(NOTIFICATION_CHANNEL_WPS_ID)
+            .map_err(db_err("读取通知渠道配置"))
+    }
+
+    /// 通知渠道配置保存（主键 upsert，单行覆盖）：不做业务校验（校验在命令层）；
+    /// 返回落库记录。
+    pub fn save_notification_channel(
+        &self,
+        record: NotificationChannelRecord,
+    ) -> Result<NotificationChannelRecord, StoreError> {
+        let db = self.db()?;
+        let rw = db.rw_transaction().map_err(db_err("开启写事务"))?;
+        rw.upsert(record.clone())
+            .map_err(db_err("写入通知渠道配置"))?;
+        rw.commit()
+            .map_err(db_err("提交 save_notification_channel 事务"))?;
+        Ok(record)
     }
 
     /// 本库已注册模型清单与记录计数

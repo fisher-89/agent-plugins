@@ -177,7 +177,7 @@ fn rows(body: &Value) -> &Vec<Value> {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn db_tables无参返回十七行清单且不展开字段() {
+async fn db_tables无参返回十八行清单且不展开字段() {
     let env = Env::new("tables-list");
     env.seed_providers();
     env.seed_session("ses-db");
@@ -188,7 +188,7 @@ async fn db_tables无参返回十七行清单且不展开字段() {
     let list = body
         .as_array()
         .unwrap_or_else(|| panic!("无参形态为 JSON 数组: {body}"));
-    assert_eq!(list.len(), 17, "两库全列恰 17 行");
+    assert_eq!(list.len(), 18, "两库全列恰 18 行");
     for row in list {
         assert!(row.get("dimension").is_some(), "每行含 dimension: {row}");
         assert!(row.get("table").is_some(), "每行含 table: {row}");
@@ -272,7 +272,7 @@ async fn db_tables_scope三态收窄且下钻按维度派库() {
 
     let user = tables_of(&context, json!({"scope": "user"})).await;
     let user_rows = user.as_array().expect("数组");
-    assert_eq!(user_rows.len(), 4, "scope user → 4 行");
+    assert_eq!(user_rows.len(), 5, "scope user → 5 行");
     assert!(
         user_rows
             .iter()
@@ -293,7 +293,7 @@ async fn db_tables_scope三态收窄且下钻按维度派库() {
     let both = tables_of(&context, json!({"scope": Value::Null})).await;
     assert_eq!(
         both.as_array().expect("数组").len(),
-        17,
+        18,
         "无 scope → 两库全列"
     );
 
@@ -838,8 +838,8 @@ async fn 同一上下文两工具连续调用互不污染() {
     assert_eq!(first_query, second_query, "查询无跨调用状态");
     assert_eq!(
         first_tables.as_array().expect("数组").len(),
-        17,
-        "两库句柄皆在场（17 行）"
+        18,
+        "两库句柄皆在场（18 行）"
     );
     assert_eq!(first_query["matched"], json!(1), "workspace 句柄可读");
     assert!(
@@ -967,5 +967,5 @@ async fn db_tables_session_preamble拼写错误与维度不符均err() {
         "workspace 清单末项为默认 agent 选择表（登记序）"
     );
     let user = tables_of(&context, json!({"scope": "user"})).await;
-    assert_eq!(user.as_array().expect("数组").len(), 4, "user 侧仍 4 行");
+    assert_eq!(user.as_array().expect("数组").len(), 5, "user 侧仍 5 行");
 }

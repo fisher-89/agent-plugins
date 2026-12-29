@@ -7,8 +7,8 @@
 ## 环境背景
 
 - **引导链**：`main.tsx` 把 `App` 挂到 `#root`（并引全局样式）；`App` 持工作区清单与更新状态，装载 `HashRouter` + 侧栏 + 路由表。
-- **路由表**：`/` 与未知路径 replace 重定向 `/changes`；顶层路由覆盖变更、信息、配置、架构、agent 管理、agent 调试、探索、数据库；change 选中与 explore 选中均由 URL 承载。
-- **侧栏分组**：「页面」组 = 基础信息 / 变更 / 探索 / 架构 / 配置（NavLink 路由入口，active 由当前 URL 派生）；「系统工具」组 = Agent 管理 / Agent 调试 / 数据库（本地 state 切页，不走路由）。
+- **路由表**：`/` 与未知路径 replace 重定向 `/changes`；顶层路由覆盖变更、信息、配置、架构、agent 管理、agent 调试、探索、数据库、系统设置（`/settings`，user 维度全局配置，不依赖当前根）；change 选中与 explore 选中均由 URL 承载。
+- **侧栏分组**：「页面」组 = 基础信息 / 变更 / 探索 / 架构 / 配置（NavLink 路由入口，active 由当前 URL 派生）；「系统工具」组 = Agent 调试 / Agent 管理 / 数据库 / 系统设置（同组 NavLink 路由入口，`nav-settings` 由 `/settings` 激活）。
 - **不归它管**：各页面内部业务归各视图元素；通知词表与收件箱投影归后端与 `lib`；侧栏组件本身只用原语层。
 
 ## 模块内共识

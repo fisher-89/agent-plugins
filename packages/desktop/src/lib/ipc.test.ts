@@ -1694,6 +1694,15 @@ function generatedSource(relative: string): string {
   return readFileSync(resolve(process.cwd(), relative), 'utf8');
 }
 
+/** 生成物中从 `marker` 起到首个 `terminator`（含）的声明块文本。 */
+function declarationBlockOf(source: string, marker: string, terminator: string): string {
+  const start = source.indexOf(marker);
+  if (start < 0) throw new Error(`未找到声明 ${marker}`);
+  const end = source.indexOf(terminator, start + marker.length);
+  if (end < 0) throw new Error(`未找到 ${marker} 的收尾 ${terminator}`);
+  return source.slice(start, end + terminator.length);
+}
+
 describe('ipc archi_api_check：四键 DTO', () => {
   it('三键夹具 → safeParse 成功且键集恰 [meta, unformatted, orphaned]', () => {
     const fixture = apiCheck();
@@ -1708,9 +1717,20 @@ describe('ipc archi_api_check：四键 DTO', () => {
     expect(parsesApiCheck({ ...apiCheck(), enabled: false })).toBe(false);
   });
 
-  it('生成绑定文本面零 enabled（类型与 schema 两面同源）', () => {
-    expect(generatedSource('src/types/generated/bindings.ts')).not.toContain('enabled');
-    expect(generatedSource('src/types/generated/bindings.zod.ts')).not.toContain('enabled');
+  it('生成绑定的 archiApiCheck DTO 零 enabled（类型与 schema 两面同源）', () => {
+    const typeBlock = declarationBlockOf(
+      generatedSource('src/types/generated/bindings.ts'),
+      'export type ArchiApiCheck = {',
+      '\n};',
+    );
+    expect(typeBlock).not.toContain('enabled');
+
+    const schemaBlock = declarationBlockOf(
+      generatedSource('src/types/generated/bindings.zod.ts'),
+      'export const ArchiApiCheckSchema = z.strictObject({',
+      '\n});',
+    );
+    expect(schemaBlock).not.toContain('enabled');
   });
 
   it('ipc.archiApiCheck 端到端（零漂移）：命令名 archi_api_check、payload 键集恰 [root]', async () => {

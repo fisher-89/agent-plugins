@@ -132,6 +132,10 @@ macro_rules! all_commands {
             $crate::commands::exec::session_tool_surface,
             $crate::commands::exec::agent_interrupt,
             $crate::commands::exec::agent_queue_prompt,
+            $crate::commands::notifications::notification_channel_get,
+            $crate::commands::notifications::notification_channel_save,
+            $crate::commands::notifications::notification_channel_test,
+            $crate::commands::notifications::notification_channel_authorize,
         ]
     };
 }

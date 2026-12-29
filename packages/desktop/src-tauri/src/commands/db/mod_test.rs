@@ -136,7 +136,7 @@ fn append_events(store: &store::Store, session_id: &str, seqs: &[u64]) {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn db_models_scope_global忽略root仅返回user维度四行且blank_root不影响() {
+fn db_models_scope_global忽略root仅返回user维度五行且blank_root不影响() {
     let env = Env::new("models-global");
     let app = app_with_stores(&env);
     let state = app.state::<WorkspaceStores>();
@@ -155,9 +155,10 @@ fn db_models_scope_global忽略root仅返回user维度四行且blank_root不影�
             ("workspace".to_owned(), 2),
             ("agent_provider".to_owned(), 0),
             ("agent_instance".to_owned(), 0),
-            ("notification".to_owned(), 0)
+            ("notification".to_owned(), 0),
+            ("notification_channel".to_owned(), 0)
         ],
-        "Global scope 仅返回全局库 user 维度四行（通知表 additive：空库计数 0 也列出）"
+        "Global scope 仅返回全局库 user 维度五行（通知表与渠道配置 additive：空库计数 0 也列出）"
     );
 
     // Global 忽略 root：blank root 同口径（不触发空结果分支）
@@ -338,7 +339,7 @@ fn 两库清单互不混列_跨维度模型名扫描err() {
         models.iter().map(|model| model.name.as_str()).collect()
     }
 
-    // Global scope 不出现会话域与 explore 行（user 维度三行）
+    // Global scope 不出现会话域与 explore 行（user 维度五行）
     let global_models =
         db_models(state.clone(), DbDimension::User, root.clone()).expect("Global 清单应成功");
     let global_names = names_of(&global_models);
@@ -348,9 +349,10 @@ fn 两库清单互不混列_跨维度模型名扫描err() {
             "workspace",
             "agent_provider",
             "agent_instance",
-            "notification"
+            "notification",
+            "notification_channel"
         ],
-        "Global scope 恰 user 维度四行"
+        "Global scope 恰 user 维度五行"
     );
     // Workspace scope 不出现 workspace 行
     let ws_models = db_models(state.clone(), DbDimension::Workspace, root.clone())

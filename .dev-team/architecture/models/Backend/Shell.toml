@@ -67,7 +67,7 @@ apis = ["exec_output_log_path_in", "read_exec_command_in", "read_exec_output_del
 from = "Backend.Shell"
 to = "Backend.Infra.Store"
 desc = "按工作区打开本地库句柄"
-apis = ["AgentInstanceRecord", "AgentProviderRecord", "DbDimension", "StoreNotificationSink", "WorkspaceStores"]
+apis = ["AgentInstanceRecord", "AgentProviderRecord", "DbDimension", "NotificationChannelRecord", "StoreNotificationSink", "WorkspaceStores"]
 types = ["AgentEffortTiers", "AgentEngineKind", "AgentModelTiers", "AgentProviderProtocol", "ExploreRecord", "ModelInfo", "RecordsPage", "Store", "StoreError", "WorkspaceRecord"]
 
 [[relation]]
@@ -125,3 +125,10 @@ from = "Backend.Shell"
 to = "Backend.Core.Archi.Dto"
 desc = "架构命令面投影图、模块详情与文档条目"
 types = ["ArchiApiCheck", "ArchiApiWriteOutcome", "ArchiChangeSummary", "ArchiFileTree", "ArchiGraph", "ArchiModulePage"]
+
+[[relation]]
+from = "Backend.Shell"
+to = "Backend.Infra.NotifyChannel"
+desc = "NotificationBus 装配渠道 sink 与 worker；渠道命令面调设备码授权与测试发送"
+apis = ["ChannelError", "ReqwestTransport", "builtin_credentials", "channel_sink", "poll_device_authorization", "request_device_code", "run_worker", "send_test_message"]
+types = ["ChannelSink", "Credentials", "HttpTransport"]

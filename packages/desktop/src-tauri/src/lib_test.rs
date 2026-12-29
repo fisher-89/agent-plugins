@@ -13,10 +13,11 @@ macro_rules! command_path_names {
 
 /// 正向（源码自证 + 编译锚）：壳层入口出口面五 `pub mod` 逐字在位、测试挂载行
 /// 同形；`crate::commands::exec::session_tool_surface` 路径可命名、返回类型为
-/// `::agent::SessionToolInfo`；`all_commands!` 展开清单末项为
-/// `session_tool_surface`（紧接既有尾锚 `get_change_test_report` 之后）。
+/// `::agent::SessionToolInfo`；`all_commands!` 展开清单共 79 条，末四项为通知
+/// 渠道四命令（authorize / test / save / get），原末项 `agent_queue_prompt`
+/// 退位且仍在册，`notification_` 前缀命令恰 9 处。
 #[test]
-fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_surface() {
+fn 壳层入口出口面_五模块在位且all_commands末项为notification_channel_authorize() {
     let source = include_str!("lib.rs");
     for module in [
         "bindings",
@@ -58,11 +59,7 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     // `all_commands!` 单一登记面：末项为 session_tool_surface，前一项为既有尾锚
     let names: Vec<&str> = crate::all_commands!(command_path_names);
     let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
-    assert_eq!(
-        compact.len(),
-        75,
-        "登记面条目数 74 → 75（agent_queue_prompt 排队命令）"
-    );
+    assert_eq!(compact.len(), 79, "登记面条目数 75 → 79（通知渠道四命令）");
     assert!(
         !compact
             .iter()
@@ -71,15 +68,43 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
     );
     let last = compact.last().expect("命令清单非空");
     assert!(
-        last.ends_with("commands::exec::agent_queue_prompt"),
-        "登记面末项为 agent_queue_prompt，实际: {last}"
+        last.ends_with("commands::notifications::notification_channel_authorize"),
+        "登记面末项为 notification_channel_authorize，实际: {last}"
     );
     let previous = compact
         .get(compact.len().saturating_sub(2))
         .expect("清单至少两条");
     assert!(
-        previous.ends_with("commands::exec::agent_interrupt"),
-        "倒数第二项为 agent_interrupt，实际: {previous}"
+        previous.ends_with("commands::notifications::notification_channel_test"),
+        "倒数第二项为 notification_channel_test，实际: {previous}"
+    );
+    let third = compact
+        .get(compact.len().saturating_sub(3))
+        .expect("清单至少三条");
+    assert!(
+        third.ends_with("commands::notifications::notification_channel_save"),
+        "倒数第三项为 notification_channel_save，实际: {third}"
+    );
+    let fourth = compact
+        .get(compact.len().saturating_sub(4))
+        .expect("清单至少四条");
+    assert!(
+        fourth.ends_with("commands::notifications::notification_channel_get"),
+        "倒数第四项为 notification_channel_get，实际: {fourth}"
+    );
+    assert!(
+        compact
+            .iter()
+            .any(|name| name.ends_with("commands::exec::agent_queue_prompt")),
+        "原末项 agent_queue_prompt 退一位且仍在册"
+    );
+    assert_eq!(
+        compact
+            .iter()
+            .filter(|name| name.contains("notification_"))
+            .count(),
+        9,
+        "notification_ 前缀命令恰 9 处（既有 5 + 通知渠道 4）"
     );
     assert_eq!(
         compact
@@ -88,6 +113,19 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
             .count(),
         1,
         "session_tool_surface 在登记面恰一处（无重复登记）"
+    );
+    assert!(
+        compact[0].ends_with("commands::changes::list_changes"),
+        "首锚仍为 list_changes（既有 75 条零位移），实际: {}",
+        compact[0]
+    );
+
+    // 模块登记面：`pub mod notifications;` 恰一处（漏登记即命令不可达）
+    let commands_mod = include_str!("commands/mod.rs");
+    assert_eq!(
+        commands_mod.matches("pub mod notifications;").count(),
+        1,
+        "commands/mod.rs 中 `pub mod notifications;` 恰一处"
     );
 }
 
@@ -98,7 +136,7 @@ fn 壳层入口出口面_五模块在位且all_commands末项为session_tool_sur
 fn all_commands登记_archi段七条且换名不增条() {
     let names: Vec<&str> = crate::all_commands!(command_path_names);
     let compact: Vec<String> = names.iter().map(|name| name.replace(' ', "")).collect();
-    assert_eq!(compact.len(), 75, "登记面条目数持衡（换名不增条）");
+    assert_eq!(compact.len(), 79, "登记面条目数持衡（换名不增条）");
 
     let archi: Vec<&String> = compact
         .iter()

@@ -16,8 +16,8 @@ use specta::Type;
 use crate::describe;
 use crate::model::{
     AgentInstanceRecord, AgentProviderRecord, AgentRunRecord, ChangeRecord, ChecklistItemRecord,
-    ExploreRecord, NotificationRecord, PhaseRecord, RunEdgeRecord, RunNodeRecord, RunRecord,
-    SessionEventRecord, SessionPreambleRecord, SessionRecord, StepRecord,
+    ExploreRecord, NotificationChannelRecord, NotificationRecord, PhaseRecord, RunEdgeRecord,
+    RunNodeRecord, RunRecord, SessionEventRecord, SessionPreambleRecord, SessionRecord, StepRecord,
     WorkspaceDefaultAgentRecord, WorkspaceRecord,
 };
 use crate::query::{db_err as query_db_err, QueryError};
@@ -134,6 +134,15 @@ const MODEL_ENTRIES: &[ModelEntry] = &[
         key_fields: &["id"],
         schema: describe::schema_of::<NotificationRecord>,
         walk: walk_notifications,
+    },
+    ModelEntry {
+        name: "notification_channel",
+        dimension: DbDimension::User,
+        count: count_model::<NotificationChannelRecord>,
+        scan: scan_notification_channels,
+        key_fields: &["id"],
+        schema: describe::schema_of::<NotificationChannelRecord>,
+        walk: walk_notification_channels,
     },
     ModelEntry {
         name: "agent_run",
@@ -412,6 +421,15 @@ fn scan_notifications(
     scan_model::<NotificationRecord>(db, offset, limit, key_fields)
 }
 
+fn scan_notification_channels(
+    db: &Database<'static>,
+    offset: u32,
+    limit: u32,
+    key_fields: KeyFields,
+) -> Result<RecordsPage, StoreError> {
+    scan_model::<NotificationChannelRecord>(db, offset, limit, key_fields)
+}
+
 fn scan_agent_runs(
     db: &Database<'static>,
     offset: u32,
@@ -591,6 +609,14 @@ fn walk_notifications(
     visit: &mut dyn FnMut(&Value, &Value) -> Result<bool, QueryError>,
 ) -> Result<u64, QueryError> {
     walk_model::<NotificationRecord>(db, key_fields, visit)
+}
+
+fn walk_notification_channels(
+    db: &Database<'static>,
+    key_fields: KeyFields,
+    visit: &mut dyn FnMut(&Value, &Value) -> Result<bool, QueryError>,
+) -> Result<u64, QueryError> {
+    walk_model::<NotificationChannelRecord>(db, key_fields, visit)
 }
 
 fn walk_agent_runs(

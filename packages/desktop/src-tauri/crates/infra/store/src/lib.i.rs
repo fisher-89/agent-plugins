@@ -413,6 +413,26 @@ pub struct NotificationRecord {
     pub read_at: Option<i64>,
 }
 
+/// 通知渠道配置记录（user 维度落全局库）：外部 IM 渠道（WPS 协作）的启用开关与接收人。单行单键（`id` 恒 `wpsCollaboration`）；无凭证字段（应用凭证为构建期内置，不落库）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationChannelRecord {
+    /// 稳定标识（主键）：恒 `wpsCollaboration`。
+    pub id: String,
+    /// 渠道类别：`wpsCollaboration`。
+    pub kind: String,
+    /// 启用开关。
+    pub enabled: bool,
+    /// 接收人类型：`user`（open_id）。
+    pub receiver_type: String,
+    /// 接收人 open_id（空串 = 未配置）。
+    pub receiver_id: String,
+    /// 接收人姓名（授权回显；可空）。
+    pub receiver_name: Option<String>,
+    /// 最近更新时间（UTC unix 毫秒）。
+    pub updated_at: i64,
+}
+
 /// 会话系统提示词快照记录（workspace 维度）：会话首轮拍存一次、此后逐字复用。写一次不可变——无行 = 未快照；空串 `content` = 快照成立但无正文（该会话零 System 消息）——两态 MUST NOT 混用。与 `SessionRecord` 是逻辑一对一而非外键（不引申级联）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
@@ -558,7 +578,7 @@ pub struct FieldDoc {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum DbDimension {
-    /// user 维度（全局库：workspace 注册表 + agent 管理两模型 + 通知收件箱）
+    /// user 维度（全局库：workspace 注册表 + agent 管理两模型 + 通知收件箱 + 通知渠道配置）
     User,
     /// workspace 维度（每 workspace 一个库文件：会话 / 转录 / explore / change 流程状态 / run 执行图等）
     Workspace,

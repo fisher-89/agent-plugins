@@ -14,9 +14,9 @@ pub use envelope::{dimension_of, ModelInfo, RecordEnvelope, RecordsPage};
 pub use model::{
     AgentEffortTiers, AgentEngineKind, AgentInstanceRecord, AgentModelTiers, AgentProviderProtocol,
     AgentProviderRecord, AgentRunRecord, ChangeActivePhase, ChangeRecord, ChecklistItemRecord,
-    ExploreRecord, NotificationRecord, PhaseRecord, RunEdgeRecord, RunNodeRecord, RunRecord,
-    SessionConfigSnapshot, SessionEventRecord, SessionPreambleRecord, SessionRecord, StepRecord,
-    WorkspaceRecord, CLI_TENANT_RETIRED,
+    ExploreRecord, NotificationChannelRecord, NotificationRecord, PhaseRecord, RunEdgeRecord,
+    RunNodeRecord, RunRecord, SessionConfigSnapshot, SessionEventRecord, SessionPreambleRecord,
+    SessionRecord, StepRecord, WorkspaceRecord, CLI_TENANT_RETIRED,
 };
 pub use notification::StoreNotificationSink;
 pub use query::{
@@ -34,6 +34,8 @@ mod change_port_test;
 mod describe_test;
 #[cfg(test)]
 mod envelope_test;
+#[cfg(test)]
+mod lib_test;
 #[cfg(test)]
 mod model_test;
 #[cfg(test)]

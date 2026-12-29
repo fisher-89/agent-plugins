@@ -1,0 +1,18 @@
+# Desktop.Views.Settings
+
+[element."Desktop.Views.Settings"]
+kind = "module"
+api = "none"
+entry = "./packages/desktop/src/views/settings/index.ts"
+path = ["./packages/desktop/src/views/settings/"]
+summary = "系统设置页：通知渠道（WPS 协作）配置、授权与测试发送"
+
+[[relation]]
+from = "Desktop.Views.Settings"
+to = "Desktop.GeneratedBindings"
+desc = "经生成的 IPC 绑定读写渠道配置与发起授权"
+
+[[relation]]
+from = "Desktop.Views.Settings"
+to = "Desktop.Components.Ui"
+desc = "使用按钮与表单原语呈现"

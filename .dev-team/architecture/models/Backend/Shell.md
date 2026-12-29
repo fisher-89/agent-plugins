@@ -5,7 +5,7 @@
 Tauri 2 桌面应用的壳层 crate（`packages/desktop/src-tauri/src/`，lib `dev-team` + 同名 bin）：把
 `core/` 与 `infra/` 的域能力装进一个进程，并把这套能力以 IPC 命令面交给前端。五块同居这个 crate：
 
-- **IPC 命令面**（`commands/`）：75 条 Tauri 命令薄包装，按域分轨（changes / archi / exec /
+- **IPC 命令面**（`commands/`）：79 条 Tauri 命令薄包装，按域分轨（changes / archi / exec /
   change_flow / explores / agents / workspaces / db / notifications / config / env / fs / stats /
   updater / watch）；`all_commands!` 宏是命令清单的**唯一登记面**——specta builder 与
   `generate_handler` 同源消费它。
@@ -78,7 +78,9 @@ Tauri 2 桌面应用的壳层 crate（`packages/desktop/src-tauri/src/`，lib `d
   未在 IPC 线程内联执行）。
 - **通知是旁路**：落库与广播都经同一个扇出点；事件通道只承载 `kind = Event` 的实时增量，权威读数
   是收件箱列表的补拉；反馈轨只落库、不广播。广播溢出（lagged）丢弃即丢增量，MUST NOT 让通道成为
-  未读的唯一真相源。
+  未读的唯一真相源。扇出点恒装三条 sink（落库 → in-app → 外部 IM 渠道）：渠道 sink 只在装配时
+  建队列入队（不阻塞前两条），worker 由壳侧异步运行时起、随通道关闭退出；渠道配置读写与设备码
+  授权 / 测试发送落 notifications 轨的渠道四命令（不携带凭证入参）。
 
 ## 关键状态 / 取值口径
 
@@ -92,7 +94,8 @@ Tauri 2 桌面应用的壳层 crate（`packages/desktop/src-tauri/src/`，lib `d
 - **更新会话**：check → download → install 三命令共享一个托管态，busy 闸互斥（锁只在 clone 出入的
   短临界区持有，MUST NOT 跨 await）；`hook_ran` 记录关库钩子是否已执行——库一旦关闭即不可重开，仅供
   install 失败文案判定。
-- **重试 / 等待常量**：退出关库等待上限 3 秒；通知广播通道容量 128（溢出即丢增量）。
+- **重试 / 等待常量**：退出关库等待上限 3 秒；通知广播通道容量 128（溢出即丢增量）；渠道队列容量
+  64（满则丢弃留痕，容量由渠道 crate 单点创建）。
 
 ## 特殊场景
 

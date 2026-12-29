@@ -118,7 +118,7 @@ fn raw_event(seq: u64) -> AgentEvent {
     }
 }
 
-/// 17 张表各一条真实记录（ratchet 的真 serde 键集来源）。表名与记录一一对应，
+/// 18 张表各一条真实记录（ratchet 的真 serde 键集来源）。表名与记录一一对应，
 /// 顺序即注册表登记序。
 fn sample_records() -> Vec<(&'static str, serde_json::Value)> {
     let node_entry = RunNodeEntry {
@@ -167,6 +167,10 @@ fn sample_records() -> Vec<(&'static str, serde_json::Value)> {
                 created_at: 1000,
                 read_at: None,
             }),
+        ),
+        (
+            "notification_channel",
+            value_of(crate::model::NotificationChannelRecord::default_wps()),
         ),
         (
             "agent_run",
@@ -280,7 +284,7 @@ fn sample_records() -> Vec<(&'static str, serde_json::Value)> {
             }),
         ),
     ];
-    assert_eq!(records.len(), entries().len(), "17 张表逐表一条样本");
+    assert_eq!(records.len(), entries().len(), "18 张表逐表一条样本");
     records
 }
 
@@ -323,11 +327,12 @@ const WORKSPACE_TABLES: [&str; 13] = [
     "workspace_default_agent",
 ];
 
-const USER_TABLES: [&str; 4] = [
+const USER_TABLES: [&str; 5] = [
     "workspace",
     "agent_provider",
     "agent_instance",
     "notification",
+    "notification_channel",
 ];
 
 // ---------------------------------------------------------------------------
@@ -485,14 +490,14 @@ fn 空库两维度仍全列且计数全零() {
             .iter()
             .map(|name| (*name, 0u64))
             .collect::<Vec<_>>(),
-        "user 维度空库仍列 4 行且计数全 0"
+        "user 维度空库仍列 5 行且计数全 0"
     );
 }
 
 #[test]
 fn 维度入参决定输出_模型组不匹配即db错误不panic() {
     // 内存库按 workspace 模型组打开，但以 User 维度查询：维度是注册表过滤入参
-    // （不是从库里探测出来的），故输出仍是 user 四行；而 user 四张表不在该库
+    // （不是从库里探测出来的），故输出仍是 user 五行；而 user 五张表不在该库
     // 模型组里 → 计数面显式 `QueryError::Db`（零 panic、零静默 0）。生产不可达：
     // `Store` 打开点即锁定维度与模型组，两面对齐。
     let workspace_group = workspace_db();
@@ -509,7 +514,7 @@ fn 维度入参决定输出_模型组不匹配即db错误不panic() {
                 .map(|doc| doc.table.as_str())
                 .collect::<Vec<_>>(),
             USER_TABLES.to_vec(),
-            "若库层容忍缺表，则行集仍为 user 四行（维度过滤不探测库）"
+            "若库层容忍缺表，则行集仍为 user 五行（维度过滤不探测库）"
         ),
     }
 }
@@ -890,7 +895,7 @@ fn session_event字段索引三字段与手写schema同源() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn ratchet十七表每字段说明非空且线名集与serde键集双向一致() {
+fn ratchet十八表每字段说明非空且线名集与serde键集双向一致() {
     for (table_name, value) in sample_records() {
         let dimension = crate::dimension_of(table_name).expect("样本表名在注册表内");
         let doc = table(dimension, table_name).expect("下钻应成功");
@@ -990,13 +995,13 @@ fn 候选与维度名为自纠文案单点() {
     assert_eq!(dimension_name(DbDimension::Workspace), "workspace");
     assert_eq!(
         candidates(DbDimension::User),
-        "workspace / agent_provider / agent_instance / notification",
+        "workspace / agent_provider / agent_instance / notification / notification_channel",
         "本维度候选按登记序 ` / ` 分隔"
     );
     assert_eq!(
         all_candidates().matches(" / ").count(),
         entries().len() - 1,
-        "全量候选 17 名（16 个分隔符）"
+        "全量候选 18 名（17 个分隔符）"
     );
     assert!(all_candidates().starts_with("workspace"));
     assert!(all_candidates().ends_with("workspace_default_agent"));
@@ -1063,7 +1068,7 @@ fn session_preamble表清单在场且摘要按首句截断() {
         "摘要取自结构体 doc 首句，实际: {summary}"
     );
 
-    // user 维度 4 张不受影响
+    // user 维度 5 张不受影响
     let user_tables: Vec<String> = tables(&global_db(), DbDimension::User)
         .expect("user 维度表清单")
         .into_iter()
@@ -1175,5 +1180,79 @@ fn session_preamble_schema_of给可解析根引用且三次连调逐字相等() 
         table(DbDimension::Workspace, "session_preamble").expect("下钻三"),
         table(DbDimension::Workspace, "session_preamble").expect("下钻四"),
         "跨调用零状态残留"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// notify-wps-collab：`notification_channel` 表与字段说明派生（user 维度）
+// ---------------------------------------------------------------------------
+
+/// 正向：`describe::table(User, "notification_channel")`——表名 / 维度 / 七字段
+/// 逐项 doc 非空（`///` doc 派生）、线名 camelCase 与 serde 键集双向一致。
+#[test]
+fn describe_notification_channel表与字段说明派生() {
+    let doc = table(DbDimension::User, "notification_channel")
+        .expect("user 维度下钻 notification_channel 应成功");
+
+    assert_eq!(doc.table, "notification_channel");
+    assert_eq!(doc.dimension, DbDimension::User, "渠道配置只归 user 维度");
+    assert_eq!(doc.key_fields, vec!["id".to_owned()], "主键字段路径为 id");
+    assert!(!doc.summary.is_empty(), "表介绍由 struct doc 派生");
+    assert_eq!(doc.fields.len(), 7, "七字段");
+
+    let record = crate::model::NotificationChannelRecord::default_wps();
+    let value = serde_json::to_value(&record).expect("序列化应成功");
+    let mut serde_keys: Vec<String> = value
+        .as_object()
+        .expect("线形为对象")
+        .keys()
+        .cloned()
+        .collect();
+    serde_keys.sort();
+    let mut field_names: Vec<String> = doc.fields.iter().map(|field| field.name.clone()).collect();
+    field_names.sort();
+    assert_eq!(
+        field_names, serde_keys,
+        "线名集与 serde 键集双向一致（线名 camelCase 归一）"
+    );
+
+    for field in &doc.fields {
+        assert!(
+            !field.doc.is_empty(),
+            "字段 `{}` 的说明由 `///` doc 派生且非空",
+            field.name
+        );
+        assert!(!field.ty.is_empty(), "字段 `{}` 的类型渲染非空", field.name);
+    }
+    for expected in [
+        "id",
+        "kind",
+        "enabled",
+        "receiverType",
+        "receiverId",
+        "receiverName",
+        "updatedAt",
+    ] {
+        assert!(
+            doc.fields.iter().any(|field| field.name == expected),
+            "字段线名 `{expected}` 应在下钻结果中"
+        );
+    }
+}
+
+/// 异常：`describe::table(Workspace, "notification_channel")` 返回 `Err`（渠道配置
+/// 只归 user 维度，workspace 维度候选表名中不含它）。
+#[test]
+fn describe_notification_channel在workspace维度下钻Err() {
+    let error = table(DbDimension::Workspace, "notification_channel")
+        .expect_err("workspace 维度下钻应 Err");
+    assert!(
+        matches!(error, QueryError::Invalid(_)),
+        "跨维度下钻应 QueryError::Invalid，实际: {error:?}"
+    );
+    let text = error.to_string();
+    assert!(
+        text.contains("user"),
+        "错误串应指认该表属 user 维度，实际: {text}"
     );
 }

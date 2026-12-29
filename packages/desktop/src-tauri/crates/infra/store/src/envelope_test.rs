@@ -107,7 +107,7 @@ fn scan_err(store: &Store, model: &str) -> String {
 fn 注册表按维度分组列出模型且list_models计数与写入量一致() {
     let env = Env::new("registry");
 
-    // 全局库：四模型组（workspace 注册表 + agent 管理两模型 + 通知收件箱），
+    // 全局库：五模型组（workspace 注册表 + agent 管理两模型 + 通知收件箱 + 通知渠道配置），
     // 计数与写入量一致
     let global = open_global_ok(&env.db_path("global"));
     add_ok(&global, &env.ws("one"));
@@ -121,9 +121,10 @@ fn 注册表按维度分组列出模型且list_models计数与写入量一致() 
             ("workspace", 1),
             ("agent_provider", 0),
             ("agent_instance", 0),
-            ("notification", 0)
+            ("notification", 0),
+            ("notification_channel", 0)
         ],
-        "全局库静态注册表为四模型组（agent 管理两行与通知收件箱计数 0 也列出），计数与写入量一致"
+        "全局库静态注册表为五模型组（agent 管理两行与通知收件箱 / 渠道配置计数 0 也列出），计数与写入量一致"
     );
     drop(global);
 
@@ -856,10 +857,10 @@ fn records_page_total为u64大值序列化为合法json_number不溢出不乱码
 }
 
 #[test]
-fn 全部注册模型空库扫描均回空分页信封_十七个per_model包装零新分支() {
+fn 全部注册模型空库扫描均回空分页信封_十八个per_model包装零新分支() {
     let env = Env::new("all-models-scan");
 
-    // 全局库四模型：ScanFn 返回类型随动后空库均恰空分页信封（登记一行接入
+    // 全局库五模型：ScanFn 返回类型随动后空库均恰空分页信封（登记一行接入
     // 不因分页信封漂移）
     let global = open_global_ok(&env.db_path("global"));
     for model in [
@@ -867,6 +868,7 @@ fn 全部注册模型空库扫描均回空分页信封_十七个per_model包装�
         "agent_provider",
         "agent_instance",
         "notification",
+        "notification_channel",
     ] {
         let page = global
             .scan(model, 0, 10)
@@ -975,15 +977,15 @@ fn seed_run(store: &Store, run_id: &str) -> (String, u64, u64) {
     (run_id.to_owned(), nodes.len() as u64, edges.len() as u64)
 }
 
-/// 正向（AC-2）：`entries()` 长度恰 17、名字唯一、序 = 登记序（user 四行在前 /
+/// 正向（AC-2）：`entries()` 长度恰 18、名字唯一、序 = 登记序（user 五行在前 /
 /// workspace 十三行在后），维度分组与名字集一致。
 #[test]
 fn entries长度与登记序与维度分组() {
     let entries = crate::envelope::entries();
     assert_eq!(
         entries.len(),
-        17,
-        "注册表恰十七行（本变更补 workspace_default_agent 一行）"
+        18,
+        "注册表恰十八行（本变更补 notification_channel 一行）"
     );
     let names: Vec<&str> = entries.iter().map(|entry| entry.name).collect();
     assert_eq!(
@@ -993,6 +995,7 @@ fn entries长度与登记序与维度分组() {
             "agent_provider",
             "agent_instance",
             "notification",
+            "notification_channel",
             "agent_run",
             "session",
             "session_event",
@@ -1007,12 +1010,12 @@ fn entries长度与登记序与维度分组() {
             "session_preamble",
             "workspace_default_agent",
         ],
-        "名字逐值有序（user 四行在前 / workspace 十三行在后）"
+        "名字逐值有序（user 五行在前 / workspace 十三行在后）"
     );
     let mut unique = names.clone();
     unique.sort();
     unique.dedup();
-    assert_eq!(unique.len(), 17, "名字唯一");
+    assert_eq!(unique.len(), 18, "名字唯一");
 
     let user: Vec<&str> = entries
         .iter()
@@ -1025,9 +1028,10 @@ fn entries长度与登记序与维度分组() {
             "workspace",
             "agent_provider",
             "agent_instance",
-            "notification"
+            "notification",
+            "notification_channel"
         ],
-        "user 维度四行（registry 登记面 additive）"
+        "user 维度五行（registry 登记面 additive）"
     );
     let workspace: Vec<&str> = entries
         .iter()
@@ -1287,9 +1291,10 @@ fn 通知表登记行维度为user且计数与写入量一致() {
             "workspace",
             "agent_provider",
             "agent_instance",
-            "notification"
+            "notification",
+            "notification_channel"
         ],
-        "user 段序 = 登记序（notification 在 agent_instance 之后）"
+        "user 段序 = 登记序（notification 在 agent_instance 之后，notification_channel 置末）"
     );
     let count_of = |name: &str| {
         models
@@ -1600,5 +1605,142 @@ fn session_preamble登记行拼写错误与跨维度均err() {
     assert!(
         ws.scan("session_preamble", 0, 10).is_ok(),
         "对照：workspace 维度库可达"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// notify-wps-collab：`notification_channel` 信封（scan / walk）
+// ---------------------------------------------------------------------------
+
+/// 正向：save 一条后全局库 `scan("notification_channel", 0, 10)`——信封
+/// `records[].key` = `id` 值、`value` 为 camelCase 记录；空库同调回空分页信封。
+#[test]
+fn scan_notification_channel全局库信封与空库空分页() {
+    let env = Env::new("channel-envelope");
+    let global = open_global_ok(&env.db_path("global"));
+
+    let empty = global
+        .scan("notification_channel", 0, 10)
+        .expect("空库 scan 应成功");
+    assert!(empty.records.is_empty(), "空库回空页");
+    assert_eq!(empty.total, 0, "空库 total = 0（空分页信封）");
+
+    let record = crate::NotificationChannelRecord {
+        enabled: true,
+        receiver_id: "open-1".to_owned(),
+        receiver_name: Some("张三".to_owned()),
+        updated_at: 1_727_000_000_000,
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    global
+        .save_notification_channel(record)
+        .expect("保存应成功");
+
+    let page = global
+        .scan("notification_channel", 0, 10)
+        .expect("scan 应成功");
+    assert_eq!(page.total, 1, "恰一行");
+    assert_eq!(page.records.len(), 1);
+    let envelope = &page.records[0];
+    assert_eq!(
+        envelope.key,
+        serde_json::json!("wpsCollaboration"),
+        "key 为 id 值（主键投影）"
+    );
+    assert_eq!(envelope.value["id"], serde_json::json!("wpsCollaboration"));
+    assert_eq!(
+        envelope.value["kind"],
+        serde_json::json!("wpsCollaboration")
+    );
+    assert_eq!(envelope.value["enabled"], serde_json::json!(true));
+    assert_eq!(envelope.value["receiverType"], serde_json::json!("user"));
+    assert_eq!(envelope.value["receiverId"], serde_json::json!("open-1"));
+    assert_eq!(envelope.value["receiverName"], serde_json::json!("张三"));
+    assert_eq!(
+        envelope.value["updatedAt"],
+        serde_json::json!(1_727_000_000_000i64)
+    );
+    assert_eq!(
+        envelope.value.as_object().expect("value 为对象").len(),
+        7,
+        "value 为 camelCase 七字段记录（零凭证字段）"
+    );
+}
+
+/// 正向 / 边界：`query` 带 `where` 的 `walk` 通路（`where` 非空强制 `query::run`
+/// 走注册表 `walk`，不走 `scan` 快路径）——空库 `total == 0`、一行匹配
+/// `total == 1`、不匹配条件 `total == 1` / `matched == 0` 三态计数与信封逐条对位。
+#[test]
+fn walk_notification_channel带where走注册表walk通路且计数精确() {
+    let env = Env::new("channel-walk");
+    let global = open_global_ok(&env.db_path("global"));
+
+    let match_spec = |pattern: &str| -> crate::QuerySpec {
+        serde_json::from_value(serde_json::json!({
+            "table": "notification_channel",
+            "where": [{ "field": "receiverId", "op": "LIKE", "value": pattern }],
+            "limit": 10
+        }))
+        .expect("spec 可解析")
+    };
+
+    // ① 空库：walk 逐条计数为 0 时 total / matched 均须为 0
+    let empty = global
+        .query(&match_spec("open-%"))
+        .expect("空库 walk 通路查询应成功");
+    assert_eq!(empty.total, 0, "空库全表计数为 0");
+    assert_eq!(empty.matched, 0, "空库命中数为 0");
+    assert!(empty.records.is_empty(), "空库 records 为空");
+
+    // ② 一行匹配：total / matched 均须为 1（walk 返回值即全表计数）
+    let record = crate::NotificationChannelRecord {
+        enabled: true,
+        receiver_id: "open-1".to_owned(),
+        receiver_name: Some("张三".to_owned()),
+        updated_at: 1_727_000_000_000,
+        ..crate::NotificationChannelRecord::default_wps()
+    };
+    global
+        .save_notification_channel(record)
+        .expect("保存应成功");
+
+    let hit = global
+        .query(&match_spec("open-%"))
+        .expect("walk 通路查询应成功");
+    assert_eq!(hit.total, 1, "一行后全表计数为 1");
+    assert_eq!(hit.matched, 1, "匹配条件命中 1 行");
+    assert_eq!(hit.records.len(), 1, "records 与命中数一致");
+    let envelope = &hit.records[0];
+    assert_eq!(
+        envelope.key,
+        serde_json::json!("wpsCollaboration"),
+        "key 为 id 值（主键投影）"
+    );
+    assert_eq!(envelope.value["receiverId"], serde_json::json!("open-1"));
+    assert_eq!(
+        envelope.value.as_object().expect("value 为对象").len(),
+        7,
+        "value 为 camelCase 七字段记录"
+    );
+
+    // ③ 不匹配条件：全表计数与命中数分离（total 仍 1、matched 0）
+    let miss = global
+        .query(&match_spec("nomatch%"))
+        .expect("walk 通路查询应成功");
+    assert_eq!(miss.total, 1, "不匹配时全表计数仍为 1");
+    assert_eq!(miss.matched, 0, "不匹配条件命中 0 行");
+    assert!(miss.records.is_empty(), "不匹配时 records 为空");
+}
+
+/// 异常：workspace 库实例上 `scan("notification_channel", 0, 10)` 返回 `Err`，零行。
+#[test]
+fn scan_notification_channel在workspace库Err() {
+    let env = Env::new("channel-envelope-workspace");
+    let workspace = open_ws_ok(&env.db_path("workspace"));
+
+    let error = scan_err(&workspace, "notification_channel");
+    assert!(
+        error.contains("未知模型"),
+        "workspace 维度库上 notification_channel 跨维度不可达，实际: {error}"
     );
 }

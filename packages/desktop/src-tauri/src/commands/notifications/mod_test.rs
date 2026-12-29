@@ -1,4 +1,5 @@
-//! notifications 命令轨道的装配面与五命令行为面：扇出顺序（先落库后广播）/
+//! notifications 命令轨道的装配面与五命令行为面：扇出顺序（先落库后广播，
+//! 渠道 sink 为旁路第三跳）/
 //! 订阅四步顺序 / 收件箱读写口径 / 反馈落库的空白校验与不广播。
 //!
 //! 进程边界用真实 `tauri::test::mock_app()` + 真实 tempdir `WorkspaceStores`；
@@ -155,11 +156,11 @@ fn seed_events(store: &Store, count: usize) {
 }
 
 // ---------------------------------------------------------------------------
-// NotificationBus：装配序（先落库、后广播）
+// NotificationBus：装配序（先落库、后广播、再渠道旁路）
 // ---------------------------------------------------------------------------
 
 #[test]
-fn bus_publish先落库再广播且两sink各恰一次() {
+fn bus_publish先落库再广播且三sink各恰一次() {
     let env = Env::new("bus-order");
     let app = app_with(&env);
     let captured = Captured::new();
@@ -168,6 +169,8 @@ fn bus_publish先落库再广播且两sink各恰一次() {
         notification_subscribe_with(handle_of(&app), captured.channel()).expect("订阅应成功");
     assert_eq!(initial, 0, "空库初值 0");
 
+    // 事件型 Warning 通知：渠道 sink 只转终态（Success / Error）⇒ 本例零入队，
+    // 观测面仍只有落库与 in-app 两跳。
     bus_of(&app).publish(&event(
         "run:r1:finished",
         "变更「add-feature」已完成全部相位",
@@ -787,7 +790,7 @@ fn context(run_id: &str) -> NotifyContext {
 
 /// 正向：真实 bus（tempdir 全局库）构造 bridge → `deliver(event)` → 库恰一行
 /// （字段逐项一致）+ 已订阅 Channel 恰收一条（`deliver` → `bus.publish` → Hub
-/// 两 sink 的接线闭环）。
+/// 两 sink 的接线闭环；渠道 sink 为旁路、Warning 不入队）。
 #[test]
 fn bridge_deliver落库并入广播各一次() {
     let env = Env::new("bridge-deliver");
@@ -950,5 +953,1121 @@ fn 接线结构锚_壳层零变体过滤与唯一清理面() {
             1,
             "终态清理唯一实现面：{needle}"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// notify-wps-collab：NotificationBus 三 sink 装配（落库 → in-app → 渠道旁路）
+// ---------------------------------------------------------------------------
+
+/// 正向：真实 bus 三 sink 行为——投递 `Event + Success`：落库 1 行、in-app 订阅端
+/// 1 条；渠道 worker 静默丢弃（测试构建凭证未内置 ⇒ 零网络、零 panic）；bus 释放后
+/// worker 随队列关闭退出（不挂起）。
+#[test]
+fn bus_publish终态事件三sink各一跳且渠道静默丢弃() {
+    let env = Env::new("bus-three-sinks");
+    let app = app_with(&env);
+    let captured = Captured::new();
+    notification_subscribe_with(handle_of(&app), captured.channel()).expect("订阅应成功");
+
+    let mut terminal = event("run:r1:finished", "变更「add-feature」已完成全部相位");
+    terminal.level = NotificationLevel::Success;
+    bus_of(&app).publish(&terminal);
+
+    wait_for("in-app 收到终态事件", || captured.len() == 1);
+    let page = notification_list_with(handle_of(&app), 0, 10).expect("列表应成功");
+    assert_eq!(page.total, 1, "落库 sink 恰一行");
+    assert_eq!(
+        captured.items()[0].id,
+        "run:r1:finished",
+        "in-app sink 恰一条"
+    );
+
+    // 渠道 worker 由壳侧 spawn、凭证未内置 ⇒ 静默丢弃（零网络、零 panic）：判据取
+    // 「后续发布照常、进程不崩」
+    let mut second = event("run:r2:finished", "第二条终态");
+    second.level = NotificationLevel::Error;
+    bus_of(&app).publish(&second);
+    wait_for("第二条 in-app 到达", || captured.len() == 2);
+    assert_eq!(
+        notification_list_with(handle_of(&app), 0, 10)
+            .expect("列表应成功")
+            .total,
+        2,
+        "终态事件照常落库"
+    );
+}
+
+/// 正向（源码自证）：三 sink 装配顺序（落库 → in-app → 渠道）与 worker spawn 单点；
+/// `NotificationBus` 不加泛型；`ReqwestTransport::new()` / `builtin_credentials()` 只在
+/// 壳侧装配点（crate 本体零 Tauri）。
+#[test]
+fn 装配结构锚_三sink顺序与worker_spawn单点() {
+    let source = include_str!("mod.rs");
+    assert_eq!(
+        source.matches("channel_sink()").count(),
+        1,
+        "`channel_sink()` 调用恰一处（容量 64 单点在 crate）"
+    );
+    assert_eq!(
+        source.matches("run_worker(").count(),
+        1,
+        "`run_worker(...)` 调用恰一处"
+    );
+    assert_eq!(
+        source.matches("ReqwestTransport::new()").count(),
+        1,
+        "真实传输构造只在壳侧装配点"
+    );
+    assert_eq!(
+        source.matches("builtin_credentials()").count(),
+        1,
+        "凭证读取只在壳侧装配点"
+    );
+    assert!(
+        source.contains("pub struct NotificationBus {"),
+        "NotificationBus 不加泛型"
+    );
+
+    let sinks_start = source.find("let sinks:").expect("mod.rs 应含 sinks 装配块");
+    let sinks_block = &source[sinks_start..];
+    let store_at = sinks_block
+        .find("StoreNotificationSink::new")
+        .expect("落库 sink 在装配中");
+    let in_app_at = sinks_block.find("InAppSink").expect("in-app sink 在装配中");
+    let channel_at = sinks_block
+        .find("Arc::new(channel_sink)")
+        .expect("渠道 sink 在装配中");
+    assert!(
+        store_at < in_app_at && in_app_at < channel_at,
+        "sinks 顺序 = 落库 → in-app → 渠道（不可颠倒）"
+    );
+
+    let bus_start = source.find("impl NotificationBus").expect("impl 块应在场");
+    let bus_block = &source[bus_start..];
+    let new_start = bus_block.find("pub fn new(").expect("new 应在场");
+    let new_block = &bus_block[new_start..];
+    assert!(
+        new_block.contains("tauri::async_runtime::spawn(run_worker("),
+        "worker 由壳侧异步运行时 spawn（crate 本体零 Tauri）"
+    );
+    assert!(
+        new_block.contains("pub fn new(store: Arc<Store>) -> Self"),
+        "NotificationBus::new 签名不变（单参 Arc<Store>，6 处既有调用点零改）"
+    );
+}
+
+/// 正向（源码自证）：扇出点构造函数在壳 crate 恰 6 处调用点（既有装配点零增删，
+/// 签名不变使既有调用点无需改动）。
+#[test]
+fn 装配结构锚_NotificationBus_new调用点恰六处() {
+    fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect(&path, out);
+            } else if path
+                .file_name()
+                .map(|name| name.to_string_lossy().ends_with(".rs"))
+                .unwrap_or(false)
+            {
+                out.push(path);
+            }
+        }
+    }
+
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect(&src_root, &mut files);
+
+    // 扫描针以 concat! 拼装，避免本文件自身命中
+    let needle = concat!("NotificationBus", "::new(");
+    let mut total = 0usize;
+    for file in &files {
+        let source = std::fs::read_to_string(file).unwrap_or_default();
+        total += source.matches(needle).count();
+    }
+    assert_eq!(total, 6, "扇出点构造函数调用点恰 6 处（既有装配点零增删）");
+}
+
+// ---------------------------------------------------------------------------
+// notify-wps-collab：通知渠道四命令（get / save / test / authorize）与出线类型
+// ---------------------------------------------------------------------------
+
+use std::collections::VecDeque;
+use std::future::Future;
+
+use notify_channel::{
+    ChannelError, Credentials, HttpRequest, HttpResponse, HttpTransport, TransportError,
+};
+use store::NotificationChannelRecord;
+
+use super::channel::{
+    notification_channel_authorize_with, notification_channel_get_with,
+    notification_channel_save_with, notification_channel_test_with,
+};
+use super::{ChannelReceiver, DeviceAuthEvent, NotificationChannelView};
+
+// 装置：脚本化假传输（FIFO 应答 + 请求记录）+ 授权事件捕获 Channel
+
+enum ChannelReply {
+    Response { status: u16, body: String },
+    Network { message: String },
+}
+
+fn channel_ok(body: &str) -> ChannelReply {
+    ChannelReply::Response {
+        status: 200,
+        body: body.to_owned(),
+    }
+}
+
+fn channel_status(status: u16, body: &str) -> ChannelReply {
+    ChannelReply::Response {
+        status,
+        body: body.to_owned(),
+    }
+}
+
+#[derive(Clone)]
+struct ChannelFakeTransport {
+    replies: Arc<Mutex<VecDeque<ChannelReply>>>,
+    requests: Arc<Mutex<Vec<HttpRequest>>>,
+}
+
+impl ChannelFakeTransport {
+    fn new() -> ChannelFakeTransport {
+        ChannelFakeTransport {
+            replies: Arc::new(Mutex::new(VecDeque::new())),
+            requests: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn push(&self, reply: ChannelReply) {
+        self.replies
+            .lock()
+            .expect("应答队列锁不可中毒")
+            .push_back(reply);
+    }
+
+    fn requests(&self) -> Vec<HttpRequest> {
+        self.requests.lock().expect("请求记录锁不可中毒").clone()
+    }
+
+    fn request_count(&self) -> usize {
+        self.requests.lock().expect("请求记录锁不可中毒").len()
+    }
+}
+
+impl HttpTransport for ChannelFakeTransport {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> impl Future<Output = Result<HttpResponse, TransportError>> + Send {
+        self.requests
+            .lock()
+            .expect("请求记录锁不可中毒")
+            .push(request);
+        let reply = self
+            .replies
+            .lock()
+            .expect("应答队列锁不可中毒")
+            .pop_front()
+            .unwrap_or(ChannelReply::Network {
+                message: "fake 传输应答已耗尽".to_owned(),
+            });
+        async move {
+            match reply {
+                ChannelReply::Response { status, body } => Ok(HttpResponse {
+                    status,
+                    body: body.into_bytes(),
+                }),
+                ChannelReply::Network { message } => Err(TransportError { message }),
+            }
+        }
+    }
+}
+
+fn channel_credentials() -> Credentials {
+    Credentials::new("fake-id", "fake-secret")
+}
+
+fn device_code_json() -> String {
+    serde_json::json!({
+        "device_code": "dc-1",
+        "user_code": "ABCD-EFGH",
+        "verification_uri": "https://openapi.wps.cn/verify",
+        "verification_uri_complete": "https://openapi.wps.cn/verify?code=dc-1",
+        "interval": 1,
+        "expires_in": 600,
+    })
+    .to_string()
+}
+
+fn app_token_json() -> String {
+    serde_json::json!({ "access_token": "app-token", "expires_in": 7200 }).to_string()
+}
+
+fn user_token_json() -> String {
+    serde_json::json!({ "access_token": "user-token", "token_type": "bearer" }).to_string()
+}
+
+fn users_current_json() -> String {
+    serde_json::json!({ "data": { "id": "open-1", "user_name": "张三" } }).to_string()
+}
+
+/// 全局库实例（数据根 + `desktop-global.redb`，与 `WorkspaceStores::open` 同形）。
+fn global_store_of(env: &Env) -> Arc<Store> {
+    Arc::new(
+        Store::open_global(&env.data_dir.path().join("desktop-global.redb"))
+            .expect("open_global 应成功"),
+    )
+}
+
+/// 授权事件捕获 Channel：逐条解析出线 JSON（IPC 边界捕获）。
+#[derive(Clone, Default)]
+struct AuthEvents(Arc<Mutex<Vec<DeviceAuthEvent>>>);
+
+impl AuthEvents {
+    fn new() -> AuthEvents {
+        AuthEvents::default()
+    }
+
+    fn channel(&self) -> Channel<DeviceAuthEvent> {
+        let sink = Arc::clone(&self.0);
+        Channel::new(move |body: InvokeResponseBody| {
+            if let InvokeResponseBody::Json(text) = body {
+                if let Ok(event) = serde_json::from_str::<DeviceAuthEvent>(&text) {
+                    sink.lock().expect("捕获锁不可中毒").push(event);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn items(&self) -> Vec<DeviceAuthEvent> {
+        self.0.lock().expect("捕获锁不可中毒").clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// notification_channel_get
+// ---------------------------------------------------------------------------
+
+/// 边界：未配置 → 默认值（`enabled=false` / `receiverId=""` / `receiverName=null` /
+/// `updatedAt=0` / `id=kind=wpsCollaboration`）；`credentialsBuiltin` 反映构建期
+/// 凭证是否内置；读面不写库。
+#[test]
+fn notification_channel_get未配置返回默认且不写库() {
+    let env = Env::new("channel-get-default");
+    let store = global_store_of(&env);
+
+    let view = notification_channel_get_with(&store).expect("读面应成功");
+
+    assert_eq!(view.channel, NotificationChannelRecord::default_wps());
+    assert_eq!(view.channel.id, "wpsCollaboration");
+    assert_eq!(view.channel.kind, "wpsCollaboration");
+    assert!(!view.channel.enabled, "默认未启用");
+    assert_eq!(view.channel.receiver_id, "", "默认空接收人");
+    assert_eq!(view.channel.receiver_name, None, "默认无接收人姓名");
+    assert_eq!(view.channel.updated_at, 0, "默认未更新过");
+    assert_eq!(
+        view.credentials_builtin,
+        notify_channel::builtin_credentials().is_some(),
+        "凭证状态行反映构建期常量是否内置"
+    );
+    assert_eq!(
+        view.credentials_builtin,
+        notify_channel::builtin_credentials().is_some(),
+        "未内置态由构建期常量派生（测试构建默认未注入）"
+    );
+    assert_eq!(
+        store
+            .scan("notification_channel", 0, 10)
+            .expect("scan 应成功")
+            .total,
+        0,
+        "读面不写库（不补默认行）"
+    );
+}
+
+/// 正向：已配置 → 逐字段读回 + `credentialsBuiltin` 两态；出线记录无凭证字段。
+#[test]
+fn notification_channel_get已配置读取与凭证状态() {
+    let env = Env::new("channel-get-configured");
+    let store = global_store_of(&env);
+    let record = NotificationChannelRecord {
+        enabled: true,
+        receiver_id: "open-1".to_owned(),
+        receiver_name: Some("张三".to_owned()),
+        updated_at: 1_727_000_000_000,
+        ..NotificationChannelRecord::default_wps()
+    };
+    store
+        .save_notification_channel(record.clone())
+        .expect("保存应成功");
+
+    let view = notification_channel_get_with(&store).expect("读面应成功");
+    assert_eq!(view.channel, record, "逐字段读回");
+    assert_eq!(
+        view.credentials_builtin,
+        notify_channel::builtin_credentials().is_some()
+    );
+
+    let value = serde_json::to_value(&view).expect("序列化应成功");
+    let channel = value["channel"].as_object().expect("channel 应为对象");
+    assert_eq!(channel.len(), 7, "记录恰七字段");
+    assert!(
+        !channel.keys().any(
+            |key| key.to_lowercase().contains("secret") || key.to_lowercase().contains("token")
+        ),
+        "记录零凭证字段: {:?}",
+        channel.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        value["credentialsBuiltin"],
+        serde_json::json!(notify_channel::builtin_credentials().is_some()),
+        "线面 credentialsBuiltin 与构建期常量一致"
+    );
+}
+
+/// 异常：workspace 维度库实例 → 显式 `Err`（db 错误串），MUST NOT 静默回默认值。
+#[test]
+fn notification_channel_get维度隔离_workspace库Err() {
+    let env = Env::new("channel-get-workspace");
+    let workspace = env.workspace();
+
+    let error = notification_channel_get_with(&workspace).expect_err("workspace 维度应 Err");
+    assert!(
+        error.starts_with("db:"),
+        "跨维度读应 db 错误串，实际: {error}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// notification_channel_save
+// ---------------------------------------------------------------------------
+
+/// 正向：保存与读取闭环（`id` / `kind` / `receiverType` 固定，`updatedAt` 非零）；
+/// 再次保存同主键单行覆盖。
+#[test]
+fn notification_channel_save保存与读取闭环() {
+    let env = Env::new("channel-save-roundtrip");
+    let store = global_store_of(&env);
+
+    let saved =
+        notification_channel_save_with(&store, true, "open-1", Some("张三")).expect("保存应成功");
+    assert_eq!(saved.id, "wpsCollaboration");
+    assert_eq!(saved.kind, "wpsCollaboration");
+    assert_eq!(saved.receiver_type, "user");
+    assert!(saved.enabled);
+    assert_eq!(saved.receiver_id, "open-1");
+    assert_eq!(saved.receiver_name, Some("张三".to_owned()));
+    assert!(saved.updated_at > 0, "updatedAt 由服务端铸造");
+
+    assert_eq!(
+        notification_channel_get_with(&store)
+            .expect("读取应成功")
+            .channel,
+        saved,
+        "保存 → 读取闭环逐字段相等"
+    );
+
+    let second =
+        notification_channel_save_with(&store, false, "open-2", None).expect("二次保存应成功");
+    assert_eq!(second.receiver_id, "open-2");
+    assert_eq!(second.receiver_name, None);
+    assert!(
+        second.updated_at >= saved.updated_at,
+        "updatedAt 不倒退（{0} >= {1}）",
+        second.updated_at,
+        saved.updated_at
+    );
+
+    let page = store
+        .scan("notification_channel", 0, 10)
+        .expect("scan 应成功");
+    assert_eq!(page.total, 1, "单行单键（upsert 不增行）");
+    assert_eq!(
+        notification_channel_get_with(&store)
+            .expect("读取应成功")
+            .channel,
+        second,
+        "后值覆盖前值"
+    );
+}
+
+/// 异常：`enabled = true` 而接收人为空串 / 空白串 / 换行 → 显式 `Err`（指引串）、
+/// 零写入。
+#[test]
+fn notification_channel_save启用须有接收人() {
+    let env = Env::new("channel-save-requires-receiver");
+    let store = global_store_of(&env);
+
+    for receiver_id in ["", "   ", "\n", "\t "] {
+        let error = notification_channel_save_with(&store, true, receiver_id, Some("张三"))
+            .expect_err("启用无接收人应 Err");
+        assert_eq!(
+            error, "启用渠道前请先授权获取接收人",
+            "接收人 `{receiver_id:?}` 应显式 Err"
+        );
+    }
+    assert_eq!(
+        store
+            .scan("notification_channel", 0, 10)
+            .expect("scan 应成功")
+            .total,
+        0,
+        "校验失败零写入"
+    );
+}
+
+/// 边界：`receiver_id` 首尾空白被 trim 后落库（`updatedAt` 由服务端铸造）。
+#[test]
+fn notification_channel_save_receiver_id首尾空白trim() {
+    let env = Env::new("channel-save-trim-id");
+    let store = global_store_of(&env);
+
+    let saved = notification_channel_save_with(&store, true, "  open-1  ", None)
+        .expect("trim 后非空应成功");
+    assert_eq!(saved.receiver_id, "open-1", "receiver_id 首尾空白 trim");
+    assert!(saved.updated_at > 0);
+    assert_eq!(saved.receiver_name, None);
+}
+
+/// 边界：`receiver_name` 归一化——空白串 / 空串 / `None` → `None`；非空串 trim 后保真。
+#[test]
+fn notification_channel_save_receiver_name归一化() {
+    let env = Env::new("channel-save-name");
+    let store = global_store_of(&env);
+
+    for (input, expected) in [
+        (Some("   "), None),
+        (Some(""), None),
+        (None, None),
+        (Some("  张三  "), Some("张三".to_owned())),
+    ] {
+        let saved =
+            notification_channel_save_with(&store, false, "open-1", input).expect("保存应成功");
+        assert_eq!(
+            saved.receiver_name, expected,
+            "receiver_name 入参 {input:?} 应归一为 {expected:?}"
+        );
+    }
+}
+
+/// 边界：`enabled = false` 且接收人为空串 → 合法保存（关闭渠道不需要接收人）。
+#[test]
+fn notification_channel_save未启用允许空接收人() {
+    let env = Env::new("channel-save-disabled-empty");
+    let store = global_store_of(&env);
+
+    let saved =
+        notification_channel_save_with(&store, false, "", None).expect("未启用 + 空接收人应成功");
+    assert!(!saved.enabled);
+    assert_eq!(saved.receiver_id, "");
+    assert_eq!(saved.receiver_name, None);
+    assert!(saved.updated_at > 0);
+}
+
+/// 异常（AC-10）：save 无凭证入参、落库记录无凭证字段（命令签名与行字段双证）。
+#[test]
+fn notification_channel_save无凭证入参与记录无凭证字段() {
+    let env = Env::new("channel-save-no-credentials");
+    let store = global_store_of(&env);
+    notification_channel_save_with(&store, true, "open-1", Some("张三")).expect("保存应成功");
+
+    let page = store
+        .scan("notification_channel", 0, 10)
+        .expect("scan 应成功");
+    let row = page.records[0].value.as_object().expect("行应为对象");
+    assert_eq!(row.len(), 7, "落库行恰七字段");
+    for key in row.keys() {
+        let lowered = key.to_lowercase();
+        assert!(
+            !lowered.contains("secret")
+                && !lowered.contains("token")
+                && !lowered.contains("credential"),
+            "落库行不得含凭证字段 `{key}`"
+        );
+    }
+
+    let source = include_str!("channel.rs");
+    let save_start = source
+        .find("pub fn notification_channel_save(")
+        .expect("channel.rs 应含 notification_channel_save");
+    let save_block = &source[save_start..];
+    let save_end = save_block.find(") -> Result<").expect("签名应有返回类型");
+    let signature = &save_block[..save_end];
+    assert!(
+        signature.contains("enabled: bool")
+            && signature.contains("receiver_id: &str")
+            && signature.contains("receiver_name: Option<&str>"),
+        "save 签名参数面 = stores + enabled + receiver_id + receiver_name"
+    );
+    assert!(
+        !signature.contains("secret")
+            && !signature.contains("credential")
+            && !signature.contains("token"),
+        "save 签名无凭证入参: {signature}"
+    );
+}
+
+/// 异常：workspace 维度库实例 → save 显式 `Err`（db 错误串）。
+#[test]
+fn notification_channel_save维度隔离_workspace库Err() {
+    let env = Env::new("channel-save-workspace");
+    let workspace = env.workspace();
+
+    let error = notification_channel_save_with(&workspace, false, "open-1", None)
+        .expect_err("workspace 维度应 Err");
+    assert!(
+        error.starts_with("db:"),
+        "跨维度写应 db 错误串，实际: {error}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// notification_channel_test
+// ---------------------------------------------------------------------------
+
+/// 异常：未配置接收人 → 显式 `Err`（引导先授权）、零请求。
+#[tokio::test]
+async fn notification_channel_test未配置接收人显式Err且零请求() {
+    let env = Env::new("channel-test-no-receiver");
+    let store = global_store_of(&env);
+    let fake = ChannelFakeTransport::new();
+
+    let error =
+        notification_channel_test_with(store.as_ref(), fake.clone(), Some(channel_credentials()))
+            .await
+            .expect_err("未配置接收人应 Err");
+
+    assert_eq!(error, "尚未配置接收人：请先点击「授权获取」");
+    assert_eq!(fake.request_count(), 0, "前置校验先于网络：零请求");
+}
+
+/// 异常（AC-10）：凭证未内置 → 显式 `Err`（`CredentialsAbsent` 指引串）、零请求、
+/// 错误串不含凭证。
+#[tokio::test]
+async fn notification_channel_test凭证未内置显式Err且零请求() {
+    let env = Env::new("channel-test-no-credentials");
+    let store = global_store_of(&env);
+    notification_channel_save_with(&store, true, "open-1", Some("张三")).expect("保存应成功");
+    let fake = ChannelFakeTransport::new();
+
+    let error = notification_channel_test_with(store.as_ref(), fake.clone(), None)
+        .await
+        .expect_err("凭证未内置应 Err");
+
+    assert_eq!(error, ChannelError::CredentialsAbsent.to_string());
+    assert!(error.contains("未内置 WPS 应用凭证"), "实际: {error}");
+    assert!(
+        error.contains("env") && error.contains("正式版"),
+        "指引「设 env 再构建或装正式版」，实际: {error}"
+    );
+    assert!(!error.contains("fake-secret") && !error.contains("fake-id"));
+    assert_eq!(fake.request_count(), 0, "凭证未内置先于网络：零请求");
+}
+
+/// 正向：成功发送（不要求 `enabled = true`）——应用身份取 token → 固定文本发消息；
+/// 请求形状逐项核对；不写库。
+#[tokio::test]
+async fn notification_channel_test成功发送不要求enabled且不写库() {
+    let env = Env::new("channel-test-success");
+    let store = global_store_of(&env);
+    notification_channel_save_with(&store, false, "open-1", Some("张三")).expect("保存应成功");
+    let fake = ChannelFakeTransport::new();
+    fake.push(channel_ok(&app_token_json()));
+    fake.push(channel_ok(r#"{"code":0}"#));
+
+    notification_channel_test_with(store.as_ref(), fake.clone(), Some(channel_credentials()))
+        .await
+        .expect("测试发送应成功");
+
+    let requests = fake.requests();
+    assert_eq!(requests.len(), 2, "token → messages/create");
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(requests[0].url, "https://openapi.wps.cn/oauth2/token");
+    let token_body = String::from_utf8(requests[0].body.clone()).expect("表单应为 UTF-8");
+    assert!(
+        token_body.contains("grant_type=client_credentials")
+            && token_body.contains("client_id=fake-id")
+            && token_body.contains("client_secret=fake-secret"),
+        "应用身份 token 表单: {token_body}"
+    );
+    assert_eq!(requests[1].method, "POST");
+    assert_eq!(requests[1].url, "https://openapi.wps.cn/v7/messages/create");
+    let payload: serde_json::Value =
+        serde_json::from_slice(&requests[1].body).expect("请求体应为 JSON");
+    assert_eq!(payload["type"], serde_json::json!("text"));
+    assert_eq!(payload["receiver"]["type"], serde_json::json!("user"));
+    assert_eq!(payload["receiver"]["id"], serde_json::json!("open-1"));
+    assert_eq!(
+        payload["text"]["content"],
+        serde_json::json!("【Dev Team】WPS 协作通知渠道测试消息：收到即表示配置成功。"),
+        "固定测试文本逐字"
+    );
+
+    let page = store
+        .scan("notification_channel", 0, 10)
+        .expect("scan 应成功");
+    assert_eq!(page.total, 1, "测试发送不增行");
+    assert_eq!(
+        page.records[0].value["enabled"],
+        serde_json::json!(false),
+        "测试发送不写库（enabled 仍 false）"
+    );
+}
+
+/// 异常：失败分类映射为中文指引串（`no valid receiver` / `invalid_scope` /
+/// `ErrPrivileges` / `invalid_client`），串内不含凭证。
+#[tokio::test]
+async fn notification_channel_test失败映射为指引串() {
+    let env = Env::new("channel-test-failures");
+    let store = global_store_of(&env);
+    notification_channel_save_with(&store, true, "open-1", Some("张三")).expect("保存应成功");
+
+    let cases = [
+        (r#"{"error":"no valid receiver"}"#, "可用范围"),
+        (r#"{"error":"invalid_scope"}"#, "权限"),
+        (r#"{"error":"ErrPrivileges"}"#, "企业套餐权益"),
+        (r#"{"error":"invalid_client"}"#, "凭证无效"),
+    ];
+    for (body, hint) in cases {
+        let fake = ChannelFakeTransport::new();
+        fake.push(channel_ok(&app_token_json()));
+        fake.push(channel_status(400, body));
+
+        let error =
+            notification_channel_test_with(store.as_ref(), fake, Some(channel_credentials()))
+                .await
+                .expect_err("应返回指引串");
+        assert!(
+            error.contains(hint),
+            "错误串应含指引 `{hint}`，实际: {error}"
+        );
+        assert!(
+            !error.contains("fake-secret") && !error.contains("fake-id"),
+            "错误串不得含凭证原文，实际: {error}"
+        );
+    }
+}
+
+/// 正向（签名锚）：`notification_channel_test` 为 `pub async fn`（留 tokio 运行时、
+/// 不落阻塞池），`#[tauri::command]` + `#[specta::specta]` 双标记，返回 `Result<(), String>`。
+#[test]
+fn notification_channel_test异步形态与不落阻塞池() {
+    let source = include_str!("channel.rs");
+    assert!(
+        source.contains("pub async fn notification_channel_test(stores: State<'_, WorkspaceStores>) -> Result<(), String>"),
+        "命令签名应为 async、返回 Result<(), String>"
+    );
+    assert!(
+        source.contains("pub(crate) async fn notification_channel_test_with<T: HttpTransport>("),
+        "测试缝为 async 泛型（传输不装箱）"
+    );
+    assert!(
+        !source.contains("spawn_blocking") && !source.contains("store_task"),
+        "渠道命令不落阻塞池（留 tokio 运行时）"
+    );
+    assert_eq!(
+        source.matches("#[tauri::command]").count(),
+        4,
+        "四命令各一条 #[tauri::command]"
+    );
+    assert_eq!(
+        source.matches("#[specta::specta]").count(),
+        4,
+        "四命令各一条 #[specta::specta]"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// notification_channel_authorize
+// ---------------------------------------------------------------------------
+
+/// 正向：授权事件流——先经 `on_event` 下发一条事件（含完整链接 / 用户码 / 有效期），
+/// 随后轮询拿 token → `users/current` 取接收人；用户 token 不落库。
+#[tokio::test]
+async fn notification_channel_authorize授权事件流与回填() {
+    let env = Env::new("channel-authorize-flow");
+    let store = global_store_of(&env);
+    let fake = ChannelFakeTransport::new();
+    fake.push(channel_ok(&device_code_json()));
+    fake.push(channel_ok(r#"{"error":"authorization_pending"}"#));
+    fake.push(channel_ok(&user_token_json()));
+    fake.push(channel_ok(&users_current_json()));
+    let captured = AuthEvents::new();
+
+    let receiver = notification_channel_authorize_with(
+        captured.channel(),
+        fake.clone(),
+        Some(channel_credentials()),
+    )
+    .await
+    .expect("授权应成功");
+
+    assert_eq!(
+        receiver,
+        ChannelReceiver {
+            receiver_id: "open-1".to_owned(),
+            receiver_name: Some("张三".to_owned()),
+        }
+    );
+
+    let events = captured.items();
+    assert_eq!(events.len(), 1, "先经 on_event 下发恰一条事件");
+    assert_eq!(
+        events[0].verification_uri_complete,
+        "https://openapi.wps.cn/verify?code=dc-1"
+    );
+    assert_eq!(events[0].user_code, "ABCD-EFGH");
+    assert_eq!(events[0].expires_in, 600);
+
+    let requests = fake.requests();
+    assert_eq!(
+        requests.len(),
+        4,
+        "device/authorize → token(pending) → token → users/current"
+    );
+    assert_eq!(
+        requests[0].url,
+        "https://openapi.wps.cn/oauth2/device/authorize"
+    );
+    assert_eq!(requests[3].url, "https://openapi.wps.cn/v7/users/current");
+    assert_eq!(
+        store
+            .scan("notification_channel", 0, 10)
+            .expect("scan 应成功")
+            .total,
+        0,
+        "授权命令本身不写库（用户 token 用完即弃）"
+    );
+}
+
+/// 异常（AC-10）：凭证未内置 → 显式 `Err`（`CredentialsAbsent` 指引串）、零请求、
+/// `on_event` 零事件。
+#[tokio::test]
+async fn notification_channel_authorize凭证未内置显式Err() {
+    let fake = ChannelFakeTransport::new();
+    let captured = AuthEvents::new();
+
+    let error = notification_channel_authorize_with(captured.channel(), fake.clone(), None)
+        .await
+        .expect_err("凭证未内置应 Err");
+
+    assert_eq!(error, ChannelError::CredentialsAbsent.to_string());
+    assert!(error.contains("未内置 WPS 应用凭证"), "实际: {error}");
+    assert_eq!(fake.request_count(), 0, "零请求");
+    assert_eq!(captured.items().len(), 0, "on_event 零事件");
+}
+
+/// 异常：授权事件下发失败（前端通道已关）→ 立即中止、不进入轮询（仅一次首跳请求）。
+#[tokio::test]
+async fn notification_channel_authorize事件通道关闭即中止不进入轮询() {
+    let fake = ChannelFakeTransport::new();
+    fake.push(channel_ok(&device_code_json()));
+    let closed: Channel<DeviceAuthEvent> = Channel::new(|_: InvokeResponseBody| {
+        Err(tauri::Error::AssetNotFound("前端通道已关闭".to_owned()))
+    });
+
+    let error =
+        notification_channel_authorize_with(closed, fake.clone(), Some(channel_credentials()))
+            .await
+            .expect_err("事件下发失败应中止");
+
+    assert_eq!(error, "授权已取消：前端通道已关闭");
+    assert_eq!(
+        fake.request_count(),
+        1,
+        "仅 device/authorize 一次、零 token 轮询"
+    );
+    assert_eq!(
+        fake.requests()[0].url,
+        "https://openapi.wps.cn/oauth2/device/authorize"
+    );
+}
+
+/// 异常：授权失败分类映射为指引串（`access_denied` / `expired_token` /
+/// `users/current` 网络层错误），串内不含凭证。
+#[tokio::test]
+async fn notification_channel_authorize失败映射为指引串() {
+    // access_denied（终态）
+    let fake = ChannelFakeTransport::new();
+    fake.push(channel_ok(&device_code_json()));
+    fake.push(channel_status(400, r#"{"error":"access_denied"}"#));
+    let error = notification_channel_authorize_with(
+        AuthEvents::new().channel(),
+        fake,
+        Some(channel_credentials()),
+    )
+    .await
+    .expect_err("用户拒绝应 Err");
+    assert!(error.contains("拒绝"), "实际: {error}");
+    assert!(!error.contains("fake-secret"));
+
+    // expired_token（终态）
+    let fake = ChannelFakeTransport::new();
+    fake.push(channel_ok(&device_code_json()));
+    fake.push(channel_status(400, r#"{"error":"expired_token"}"#));
+    let error = notification_channel_authorize_with(
+        AuthEvents::new().channel(),
+        fake,
+        Some(channel_credentials()),
+    )
+    .await
+    .expect_err("设备码过期应 Err");
+    assert!(error.contains("过期"), "实际: {error}");
+    assert!(!error.contains("fake-secret"));
+
+    // users/current 网络层错误
+    let fake = ChannelFakeTransport::new();
+    fake.push(channel_ok(&device_code_json()));
+    fake.push(channel_ok(&user_token_json()));
+    fake.push(ChannelReply::Network {
+        message: "连接超时".to_owned(),
+    });
+    let error = notification_channel_authorize_with(
+        AuthEvents::new().channel(),
+        fake,
+        Some(channel_credentials()),
+    )
+    .await
+    .expect_err("网络错误应 Err");
+    assert!(error.contains("网络请求失败"), "实际: {error}");
+    assert!(!error.contains("fake-secret"));
+}
+
+/// 正向（签名锚）：`notification_channel_authorize` 为 `pub async fn` 且以
+/// `Channel<DeviceAuthEvent>` 为形参（async 命令 + 事件流双证）。
+#[test]
+fn notification_channel_authorize异步形态与Channel形参() {
+    let source = include_str!("channel.rs");
+    assert!(
+        source.contains(
+            "pub async fn notification_channel_authorize(\n    on_event: Channel<DeviceAuthEvent>,\n) -> Result<ChannelReceiver, String>"
+        ),
+        "命令签名应为 async + Channel<DeviceAuthEvent> 形参"
+    );
+    assert!(
+        source
+            .contains("pub(crate) async fn notification_channel_authorize_with<T: HttpTransport>("),
+        "测试缝为 async 泛型（传输不装箱）"
+    );
+    assert!(
+        !source.contains("spawn_blocking") && !source.contains("store_task"),
+        "授权命令不落阻塞池（留 tokio 运行时）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 出线类型：ChannelReceiver / DeviceAuthEvent / NotificationChannelView
+// ---------------------------------------------------------------------------
+
+/// 生成绑定产物运行期读取（仓库根资产：`CARGO_MANIFEST_DIR` 上级 + `src/types/generated`）。
+/// 文件不存在（cargo-mutants 副本只复制 workspace 根）返回 `None`，调用方跳过该
+/// 断言块——MUST NOT `include_str!` 跨出 workspace 根（副本内会整包编译失败）。
+fn generated_bindings_file(name: &str) -> Option<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()?
+        .join("src/types/generated")
+        .join(name);
+    std::fs::read_to_string(path).ok()
+}
+
+/// 正向：`ChannelReceiver` 线面（camelCase 两键）——`receiverName` 非空往返保真，
+/// 生成绑定与 zod 产物均在册。
+#[test]
+fn ChannelReceiver_线面与生成绑定在册() {
+    let receiver = ChannelReceiver {
+        receiver_id: "open-1".to_owned(),
+        receiver_name: Some("张三".to_owned()),
+    };
+    let value = serde_json::to_value(&receiver).expect("序列化应成功");
+    assert_eq!(value["receiverId"], serde_json::json!("open-1"));
+    assert_eq!(value["receiverName"], serde_json::json!("张三"));
+    assert_eq!(value.as_object().expect("对象").len(), 2, "线面恰两键");
+    let back: ChannelReceiver = serde_json::from_value(value).expect("反序列化应成功");
+    assert_eq!(back, receiver, "往返保真");
+
+    if let Some(bindings) = generated_bindings_file("bindings.ts") {
+        assert!(
+            bindings.contains("export type ChannelReceiver"),
+            "bindings.ts 应含 ChannelReceiver 类型"
+        );
+    }
+    if let Some(zod) = generated_bindings_file("bindings.zod.ts") {
+        assert!(
+            zod.contains("export const ChannelReceiverSchema"),
+            "bindings.zod.ts 应含 ChannelReceiverSchema"
+        );
+    }
+}
+
+/// 边界：`ChannelReceiver.receiver_name: Option<String>` 的 `None` 态线面
+/// （`receiverName: null` 键仍在）往返保真。
+#[test]
+fn ChannelReceiver_receiver_name的None态线面() {
+    let receiver = ChannelReceiver {
+        receiver_id: "open-1".to_owned(),
+        receiver_name: None,
+    };
+    let value = serde_json::to_value(&receiver).expect("序列化应成功");
+    assert_eq!(value["receiverName"], serde_json::Value::Null);
+    assert!(
+        value
+            .as_object()
+            .expect("对象")
+            .contains_key("receiverName"),
+        "None 态键仍在（线面 null）"
+    );
+    let back: ChannelReceiver = serde_json::from_value(value).expect("反序列化应成功");
+    assert_eq!(back.receiver_name, None);
+}
+
+/// 边界：`ChannelReceiver` 字段边界（空串 / 超长 / 特殊字符）往返保真。
+#[test]
+fn ChannelReceiver_字段边界往返() {
+    let long = "r".repeat(1200);
+    for receiver_id in ["", long.as_str(), "x\ny\0😀"] {
+        for receiver_name in [None, Some(String::new()), Some(long.clone())] {
+            let receiver = ChannelReceiver {
+                receiver_id: receiver_id.to_owned(),
+                receiver_name: receiver_name.clone(),
+            };
+            let value = serde_json::to_value(&receiver).expect("序列化应成功");
+            let back: ChannelReceiver = serde_json::from_value(value).expect("反序列化应成功");
+            assert_eq!(back, receiver, "边界值往返保真");
+        }
+    }
+}
+
+/// 正向：`DeviceAuthEvent` 线面（camelCase 三键）往返保真，生成绑定与 zod 产物在册。
+#[test]
+fn DeviceAuthEvent_线面与生成绑定在册() {
+    let event = DeviceAuthEvent {
+        verification_uri_complete: "https://openapi.wps.cn/verify?code=dc-1".to_owned(),
+        user_code: "ABCD-EFGH".to_owned(),
+        expires_in: 600,
+    };
+    let value = serde_json::to_value(&event).expect("序列化应成功");
+    assert_eq!(
+        value["verificationUriComplete"],
+        serde_json::json!("https://openapi.wps.cn/verify?code=dc-1")
+    );
+    assert_eq!(value["userCode"], serde_json::json!("ABCD-EFGH"));
+    assert_eq!(value["expiresIn"], serde_json::json!(600));
+    assert_eq!(value.as_object().expect("对象").len(), 3, "线面恰三键");
+    let back: DeviceAuthEvent = serde_json::from_value(value).expect("反序列化应成功");
+    assert_eq!(back, event, "往返保真");
+
+    if let Some(bindings) = generated_bindings_file("bindings.ts") {
+        assert!(
+            bindings.contains("export type DeviceAuthEvent"),
+            "bindings.ts 应含 DeviceAuthEvent 类型"
+        );
+    }
+    if let Some(zod) = generated_bindings_file("bindings.zod.ts") {
+        assert!(
+            zod.contains("export const DeviceAuthEventSchema"),
+            "bindings.zod.ts 应含 DeviceAuthEventSchema"
+        );
+        assert!(
+            zod.contains("get \"onEvent\"() { return z.lazy(() => DeviceAuthEventSchema); }"),
+            "authorize 的信封面键 onEvent 绑定 DeviceAuthEventSchema"
+        );
+    }
+}
+
+/// 边界：`DeviceAuthEvent` 字段边界（空串 / 超长 / 特殊字符；`expiresIn` 0 / -1 / i64::MAX）。
+#[test]
+fn DeviceAuthEvent_字段边界往返() {
+    let long = "e".repeat(1200);
+    for text in ["", long.as_str(), "x\ny\0😀"] {
+        for expires_in in [0i64, -1, i64::MAX] {
+            let event = DeviceAuthEvent {
+                verification_uri_complete: text.to_owned(),
+                user_code: text.to_owned(),
+                expires_in,
+            };
+            let value = serde_json::to_value(&event).expect("序列化应成功");
+            let back: DeviceAuthEvent = serde_json::from_value(value).expect("反序列化应成功");
+            assert_eq!(back, event, "边界值往返保真");
+        }
+    }
+}
+
+/// 正向：`NotificationChannelView` 线面（`channel` + `credentialsBuiltin`）两态往返，
+/// `channel` 为 camelCase 记录（七键）、生成绑定与 zod 产物在册。
+#[test]
+fn NotificationChannelView_线面与生成绑定在册() {
+    let record = NotificationChannelRecord {
+        enabled: true,
+        receiver_id: "open-1".to_owned(),
+        receiver_name: Some("张三".to_owned()),
+        updated_at: 1_727_000_000_000,
+        ..NotificationChannelRecord::default_wps()
+    };
+    for credentials_builtin in [true, false] {
+        let view = NotificationChannelView {
+            channel: record.clone(),
+            credentials_builtin,
+        };
+        let value = serde_json::to_value(&view).expect("序列化应成功");
+        assert_eq!(
+            value["credentialsBuiltin"],
+            serde_json::json!(credentials_builtin),
+            "credentialsBuiltin 两态逐值保真"
+        );
+        assert_eq!(
+            value["channel"]["id"],
+            serde_json::json!("wpsCollaboration")
+        );
+        assert_eq!(value["channel"]["receiverId"], serde_json::json!("open-1"));
+        assert_eq!(value["channel"]["receiverName"], serde_json::json!("张三"));
+        assert_eq!(
+            value.as_object().expect("对象").len(),
+            2,
+            "线面恰 channel + credentialsBuiltin 两键"
+        );
+        let back: NotificationChannelView = serde_json::from_value(value).expect("反序列化应成功");
+        assert_eq!(back, view, "往返保真");
+    }
+
+    if let Some(bindings) = generated_bindings_file("bindings.ts") {
+        assert!(
+            bindings.contains("export type NotificationChannelView"),
+            "bindings.ts 应含 NotificationChannelView 类型"
+        );
+        assert!(
+            bindings.contains("notificationChannelGet: () => __TAURI_INVOKE<NotificationChannelView>(\"notification_channel_get\")"),
+            "notificationChannelGet 结果面为 NotificationChannelView"
+        );
+    }
+    if let Some(zod) = generated_bindings_file("bindings.zod.ts") {
+        assert!(
+            zod.contains("export const NotificationChannelViewSchema"),
+            "bindings.zod.ts 应含 NotificationChannelViewSchema"
+        );
+    }
+}
+
+/// 边界：`NotificationChannelView.credentials_builtin: bool` 的 `true` / `false` 两态。
+#[test]
+fn NotificationChannelView_credentials_builtin两态() {
+    for builtin in [true, false] {
+        let view = NotificationChannelView {
+            channel: NotificationChannelRecord::default_wps(),
+            credentials_builtin: builtin,
+        };
+        let value = serde_json::to_value(&view).expect("序列化应成功");
+        assert_eq!(value["credentialsBuiltin"], serde_json::json!(builtin));
+        let back: NotificationChannelView = serde_json::from_value(value).expect("反序列化应成功");
+        assert_eq!(back.credentials_builtin, builtin);
+        assert_eq!(back.channel, NotificationChannelRecord::default_wps());
     }
 }

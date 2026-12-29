@@ -337,7 +337,40 @@ pub struct Summary {
     pub error: Option<String>,
 }
 
+/// 渠道接收人回填（设备码授权成功产物）：`receiverId` 为当前授权用户 open_id、`receiverName` 为姓名回显（可空）；落库仍走 `notification_channel_save`（授权命令本身不写库）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelReceiver {
+    /// 接收人 open_id。
+    pub receiver_id: String,
+    /// 接收人姓名（可空）。
+    pub receiver_name: Option<String>,
+}
+
+/// 设备码授权事件（`notification_channel_authorize` 的 `onEvent` 通道载荷）：发起授权成功后先下发一次，含验证链接、用户码与授权窗口秒数。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceAuthEvent {
+    /// 完整验证链接（页面展示并经系统浏览器打开）。
+    pub verification_uri_complete: String,
+    /// 用户码（形如 `XXXX-XXXX`）。
+    pub user_code: String,
+    /// 授权窗口时长（秒）。
+    pub expires_in: i64,
+}
+
+/// 通知渠道配置读面视图：渠道配置记录（实型 `store::NotificationChannelRecord`；跨 crate 类型在协议无落点，占位为 JSON 值）+ 内置凭证状态（页面状态行显示用，不含凭证值）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationChannelView {
+    /// 渠道配置记录（`store::NotificationChannelRecord`）。
+    pub channel: serde_json::Value,
+    /// 构建是否内置 WPS 应用凭证（已内置 / 未内置）。
+    pub credentials_builtin: bool,
+}
+
 /// 本元素的公共操作面（只声明不实现）。
+#[allow(dead_code, async_fn_in_trait)]
 pub trait Ops {
     /// 幂等导出两份产物到 `packages/desktop/src/types/generated/`：`bindings.ts`（唯一类型源）与 `bindings.zod.ts`（纯 zod schema，运行期校验用）。同一个 builder 连做两次 export（类型产物在前、schema 产物在后），输出确定性（无时间戳 / 无机器路径嵌入），同输入连续两次导出零 diff。失败面：目录创建 / 导出失败 → `Err(String)`。
     fn export_bindings() -> Result<(), String>;
@@ -563,6 +596,18 @@ pub trait Ops {
 
     /// 移除清单项；返回是否命中（miss 幂等，不算错误）。仅删注册记录——workspace db 文件与缓存实例保留（移除注册 ≠ 销毁历史，重加同 root 历史完整恢复）。
     fn remove_workspace(stores: serde_json::Value, root: &str) -> Result<bool, String>;
+
+    /// 通知渠道配置读面（user 维度全局库，不携带 workspace root）：返回渠道配置记录与内置凭证状态；未配置时返回默认（`enabled = false`、接收人空白）。
+    fn notification_channel_get(stores: serde_json::Value) -> Result<NotificationChannelView, String>;
+
+    /// 通知渠道配置保存（upsert 单行，无凭证入参）：空白 / 非法入参显式 `Err`（启用须有接收人）；返回落库记录。
+    fn notification_channel_save(stores: serde_json::Value, enabled: bool, receiver_id: &str, receiver_name: Option<&str>) -> Result<serde_json::Value, String>;
+
+    /// 渠道测试发送（async 网络 IO，留 tokio 运行时、不落阻塞池）：以应用身份向已配置接收人发一条测试文本消息；失败 `Err` 为后端映射的指引串（不含凭证）；未内置凭证 / 未配置接收人显式 `Err`。
+    async fn notification_channel_test(stores: serde_json::Value) -> Result<(), String>;
+
+    /// 设备码授权（async 网络 IO，留 tokio 运行时、不落阻塞池）：发起授权 → 经 `onEvent`（`Channel<DeviceAuthEvent>`）下发验证链接 / 用户码 / 有效期 → 轮询 token → 取当前用户 open_id 与姓名返回；用户 token 用完即弃、不落库；未内置凭证显式 `Err`。
+    async fn notification_channel_authorize(on_event: serde_json::Value) -> Result<ChannelReceiver, String>;
 }
 
 impl Ops for () {
@@ -864,5 +909,21 @@ impl Ops for () {
 
     fn remove_workspace(stores: serde_json::Value, root: &str) -> Result<bool, String> {
         super::remove_workspace(stores, root)
+    }
+
+    fn notification_channel_get(stores: serde_json::Value) -> Result<NotificationChannelView, String> {
+        super::notification_channel_get(stores)
+    }
+
+    fn notification_channel_save(stores: serde_json::Value, enabled: bool, receiver_id: &str, receiver_name: Option<&str>) -> Result<serde_json::Value, String> {
+        super::notification_channel_save(stores, enabled, receiver_id, receiver_name)
+    }
+
+    async fn notification_channel_test(stores: serde_json::Value) -> Result<(), String> {
+        super::notification_channel_test(stores).await
+    }
+
+    async fn notification_channel_authorize(on_event: serde_json::Value) -> Result<ChannelReceiver, String> {
+        super::notification_channel_authorize(on_event).await
     }
 }

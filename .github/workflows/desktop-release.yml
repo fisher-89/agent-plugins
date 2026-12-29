@@ -4,7 +4,9 @@
 # 三段结构:detect(版本比较 + tag 前移单点创建) → build matrix(Windows nsis / macOS app+dmg,
 # 各腿捕获自身的 latest.json 为工件) → finalize(合并双平台 latest.json 后上传权威版本)。
 # tag 必须前移到 build 之前:matrix 双腿并行,若各自带 tagName 创建 release 会竞态。
-# 依赖 secret:TAURI_SIGNING_PRIVATE_KEY(密码 secret 无需创建,缺失时解析为空串即空密码)。
+# 依赖 secret:TAURI_SIGNING_PRIVATE_KEY(密码 secret 无需创建,缺失时解析为空串即空密码)、
+# WPS365_CLIENT_ID / WPS365_CLIENT_SECRET(WPS 应用凭证,构建期注入二进制;缺失时守卫步失败、
+# 不发无内置凭证的版本;日志零泄漏——不 echo env 值、不 set -x)。
 # macOS 腿不配任何代码签名 secret:无 Apple 开发者账号、无 Developer ID 签名与公证;
 # 签名身份由 tauri.conf.json 的 bundle.macOS.signingIdentity:"-" 提供(ad-hoc 整包
 # codesign),首开放行说明见 RELEASE.md。
@@ -116,6 +118,16 @@ jobs:
         with:
           workspaces: packages/desktop/src-tauri
       - run: pnpm install --frozen-lockfile
+      # 缺 WPS 应用凭证 secret 即失败:防止发出一个没有内置凭证的版本(守卫只判非空,
+      # 不 echo 值、不 set -x——CI 日志零泄漏)。
+      - name: 检查 WPS 应用凭证 secret(缺失即失败)
+        shell: bash
+        env:
+          WPS365_CLIENT_ID: ${{ secrets.WPS365_CLIENT_ID }}
+          WPS365_CLIENT_SECRET: ${{ secrets.WPS365_CLIENT_SECRET }}
+        run: |
+          [ -n "$WPS365_CLIENT_ID" ] || { echo "缺少 WPS365_CLIENT_ID secret" >&2; exit 1; }
+          [ -n "$WPS365_CLIENT_SECRET" ] || { echo "缺少 WPS365_CLIENT_SECRET secret" >&2; exit 1; }
       - uses: tauri-apps/tauri-action@v0
         with:
           projectPath: packages/desktop
@@ -128,6 +140,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          WPS365_CLIENT_ID: ${{ secrets.WPS365_CLIENT_ID }}
+          WPS365_CLIENT_SECRET: ${{ secrets.WPS365_CLIENT_SECRET }}
       # 双腿各自上传同名 release 资产 latest.json,后结束的腿会覆盖先者;故先把本腿
       # 产物经工件通道带出,交 finalize 合并后再回传权威版本(签名逐字不可重构)。
       # tauri-action 把 latest.json 写在工作区根(其进程 cwd),不在 src-tauri/target。

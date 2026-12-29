@@ -1,5 +1,10 @@
 //! notifications 命令轨道：通知扇出点的装配对象（[`NotificationBus`]）+ 收件箱
-//! 五命令薄包装（desktop-notification-hub）。
+//! 五命令薄包装 + 通知渠道四命令薄包装（desktop-notification-hub）。
+//!
+//! **三条 sink 装配顺序不可颠倒**：落库 sink（驻 `infra/store`）→ in-app sink
+//!（本文件，broadcast → `Channel`）→ 外部 IM 渠道 sink（驻 `crates/infra/notify-channel`，
+//! WPS 协作；内部有界队列容量 64，worker 经 `tauri::async_runtime::spawn` 由壳侧起）。
+//! 渠道是旁路：只入队不阻塞前两个 sink，失败由 sink / worker 内部降级留痕。
 //!
 //! **写命令落本轨道**：收件箱的三条写命令与落库命令属通知域写面，MUST NOT 并入
 //! 只读的 db 查看轨道（`commands/db/` 只读纪律）。
@@ -26,8 +31,31 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::broadcast;
 
 use ::notification::{Hub, Notification, NotificationFeedbackInput, NotificationPage, Sink};
+use notify_channel::{
+    builtin_credentials, channel_sink, run_worker, ChannelSink, ReqwestTransport,
+};
 use orchestration::control::notify::{NotifyContext, RunNotifier};
 use store::{Store, StoreNotificationSink};
+
+mod channel;
+
+pub use channel::{
+    notification_channel_authorize, notification_channel_get, notification_channel_save,
+    notification_channel_test, ChannelReceiver, DeviceAuthEvent, NotificationChannelView,
+};
+// `#[tauri::command]` / `#[specta::specta]` 生成的隐藏宏（命令名 / 调用包装 / 类型包装）
+// 随函数同批重导出——`all_commands!` 以 `$crate::commands::notifications::<命令名>`
+// 路径登记（与既有轨道同形），命令实现仍住 `channel` 子模块
+#[doc(hidden)]
+pub use channel::{
+    __cmd__notification_channel_authorize, __cmd__notification_channel_get,
+    __cmd__notification_channel_save, __cmd__notification_channel_test,
+    __specta__fn__notification_channel_authorize, __specta__fn__notification_channel_get,
+    __specta__fn__notification_channel_save, __specta__fn__notification_channel_test,
+    __tauri_command_name_notification_channel_authorize,
+    __tauri_command_name_notification_channel_get, __tauri_command_name_notification_channel_save,
+    __tauri_command_name_notification_channel_test,
+};
 
 #[cfg(test)]
 mod mod_test;
@@ -57,15 +85,27 @@ pub struct NotificationBus {
 }
 
 impl NotificationBus {
-    /// 装配扇出点：先落库 sink、后 in-app sink（行在 toast 之前落库）。
-    /// `store` 必须是**全局库**实例。
+    /// 装配扇出点：落库 sink → in-app sink → 渠道 sink（行在 toast 之前落库；
+    /// 渠道只入队不阻塞前两个 sink）。`store` 必须是**全局库**实例。
+    ///
+    /// 渠道 worker 由壳侧 `tauri::async_runtime::spawn` 起（crate 本体零 Tauri）；
+    /// 凭证取构建期内置常量——本地构建未注入即「未内置」，worker 排空队列静默丢弃。
     pub fn new(store: Arc<Store>) -> Self {
         let (sender, _) = broadcast::channel(NOTIFICATION_CAPACITY);
+        let (sink, channel_rx) = channel_sink();
+        let channel_sink: ChannelSink = sink;
+        tauri::async_runtime::spawn(run_worker(
+            channel_rx,
+            Arc::clone(&store),
+            ReqwestTransport::new(),
+            builtin_credentials(),
+        ));
         let sinks: Vec<Arc<dyn Sink + Send + Sync>> = vec![
             Arc::new(StoreNotificationSink::new(Arc::clone(&store))),
             Arc::new(InAppSink {
                 sender: sender.clone(),
             }),
+            Arc::new(channel_sink),
         ];
         Self {
             store,
