@@ -1,0 +1,534 @@
+$ pnpm run server:check && pnpm run bindings:export && pnpm run client:check
+$ cargo fmt --all --manifest-path src-tauri/Cargo.toml && cargo clippy --fix --allow-dirty --workspace --all-targets --manifest-path src-tauri/Cargo.toml
+    Checking agent v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\agent)
+    Checking watch v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\watch)
+    Checking specta-zod v0.0.4 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\tools\specta-zod-patched)
+    Checking checks v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\checks)
+    Checking archi v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\archi)
+    Checking exec v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\exec)
+    Checking config v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\config)
+    Checking foundation v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\foundation)
+    Checking notification v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\notification)
+    Checking agent-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\agent)
+    Checking archi-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\archi)
+    Checking checks-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\checks)
+    Checking notify-channel v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\notify-channel)
+    Checking orchestration v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\orchestration)
+    Checking workflow v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\core\workflow)
+    Checking vcs-runtime v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\vcs)
+    Checking store v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri\crates\infra\store)
+    Checking dev-team v0.1.0 (D:\Projects\_worktrees\wps-claude-plugin\test-tab-active-report-scope\packages\desktop\src-tauri)
+error[E0277]: expected a `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+   --> crates\infra\checks\src\report_view_test.rs:981:21
+    |
+981 |     report.annotate(Some(&changed), |file| {
+    |            -------- ^^^^^^^^^^^^^^ expected an `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+    |            |
+    |            required by a bound introduced by this call
+    |
+    = help: the trait `for<'a> FnMut(&'a str)` is not implemented for `std::option::Option<&std::vec::Vec<std::string::String>>`
+note: required by a bound in `report_view::ChangeTestReport::annotate`
+   --> crates\infra\checks\src\report_view.rs:213:48
+    |
+213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+    |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ChangeTestReport::annotate`
+
+error[E0061]: this method takes 1 argument but 2 arguments were supplied
+   --> crates\infra\checks\src\report_view_test.rs:981:12
+    |
+981 |       report.annotate(Some(&changed), |file| {
+    |  ____________^^^^^^^^_________________-
+982 | |         if file.starts_with("app/src/") {
+983 | |             Some("App.Front".to_owned())
+984 | |         } else {
+...   |
+987 | |     });
+    | |_____- unexpected argument #2
+    |
+note: method defined here
+   --> crates\infra\checks\src\report_view.rs:213:12
+    |
+213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+    |            ^^^^^^^^
+help: remove the extra argument
+    |
+981 -     report.annotate(Some(&changed), |file| {
+982 -         if file.starts_with("app/src/") {
+983 -             Some("App.Front".to_owned())
+984 -         } else {
+985 -             None
+986 -         }
+987 -     });
+981 +     report.annotate(Some(&changed));
+    |
+
+error[E0609]: no field `changed` on type `&report_view::FileTestReport`
+   --> crates\infra\checks\src\report_view_test.rs:993:47
+    |
+993 |         .map(|file| (file.file.as_str(), file.changed, file.module.as_deref()))
+    |                                               ^^^^^^^ unknown field
+    |
+    = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `report_view::FileTestReport`
+    --> crates\infra\checks\src\report_view_test.rs:1005:34
+     |
+1005 |         report.plans[1].files[0].changed,
+     |                                  ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0277]: expected a `FnMut(&str)` closure, found `std::option::Option<_>`
+    --> crates\infra\checks\src\report_view_test.rs:1021:21
+     |
+1021 |     report.annotate(None, |file| {
+     |            -------- ^^^^ expected an `FnMut(&str)` closure, found `std::option::Option<_>`
+     |            |
+     |            required by a bound introduced by this call
+     |
+     = help: the trait `for<'a> FnMut(&'a str)` is not implemented for `std::option::Option<_>`
+note: required by a bound in `report_view::ChangeTestReport::annotate`
+    --> crates\infra\checks\src\report_view.rs:213:48
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ChangeTestReport::annotate`
+
+error[E0061]: this method takes 1 argument but 2 arguments were supplied
+    --> crates\infra\checks\src\report_view_test.rs:1021:12
+     |
+1021 |       report.annotate(None, |file| {
+     |  ____________^^^^^^^^_______-
+1022 | |         if file.starts_with("app/src/") {
+1023 | |             Some("App.Front".to_owned())
+1024 | |         } else {
+...    |
+1027 | |     });
+     | |_____- unexpected argument #2
+     |
+note: method defined here
+    --> crates\infra\checks\src\report_view.rs:213:12
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |            ^^^^^^^^
+help: remove the extra argument
+     |
+1021 -     report.annotate(None, |file| {
+1022 -         if file.starts_with("app/src/") {
+1023 -             Some("App.Front".to_owned())
+1024 -         } else {
+1025 -             None
+1026 -         }
+1027 -     });
+1021 +     report.annotate(None);
+     |
+
+error[E0609]: no field `changed` on type `&report_view::FileTestReport`
+    --> crates\infra\checks\src\report_view_test.rs:1033:30
+     |
+1033 |             .all(|file| file.changed.is_none() && file.module.as_deref() == Some("App.Front")),
+     |                              ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `report_view::FileTestReport`
+    --> crates\infra\checks\src\report_view_test.rs:1036:41
+     |
+1036 |     assert_eq!(report.plans[1].files[0].changed, None);
+     |                                         ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0277]: expected a `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+    --> crates\infra\checks\src\report_view_test.rs:1051:21
+     |
+1051 |     report.annotate(Some(&empty), |_| None);
+     |            -------- ^^^^^^^^^^^^ expected an `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+     |            |
+     |            required by a bound introduced by this call
+     |
+     = help: the trait `for<'a> FnMut(&'a str)` is not implemented for `std::option::Option<&std::vec::Vec<std::string::String>>`
+note: required by a bound in `report_view::ChangeTestReport::annotate`
+    --> crates\infra\checks\src\report_view.rs:213:48
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ChangeTestReport::annotate`
+
+error[E0061]: this method takes 1 argument but 2 arguments were supplied
+    --> crates\infra\checks\src\report_view_test.rs:1051:12
+     |
+1051 |     report.annotate(Some(&empty), |_| None);
+     |            ^^^^^^^^               -------- unexpected argument #2 of type `{closure@crates\infra\checks\src\report_view_test.rs:1051:35: 1051:38}`
+     |
+note: method defined here
+    --> crates\infra\checks\src\report_view.rs:213:12
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |            ^^^^^^^^
+help: remove the extra argument
+     |
+1051 -     report.annotate(Some(&empty), |_| None);
+1051 +     report.annotate(Some(&empty));
+     |
+
+error[E0609]: no field `changed` on type `&report_view::FileTestReport`
+    --> crates\infra\checks\src\report_view_test.rs:1057:30
+     |
+1057 |             .all(|file| file.changed == Some(false)),
+     |                              ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0277]: expected a `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+    --> crates\infra\checks\src\report_view_test.rs:1073:21
+     |
+1073 |     report.annotate(Some(&unnormalized), |_| Some("App.Front".to_owned()));
+     |            -------- ^^^^^^^^^^^^^^^^^^^ expected an `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+     |            |
+     |            required by a bound introduced by this call
+     |
+     = help: the trait `for<'a> FnMut(&'a str)` is not implemented for `std::option::Option<&std::vec::Vec<std::string::String>>`
+note: required by a bound in `report_view::ChangeTestReport::annotate`
+    --> crates\infra\checks\src\report_view.rs:213:48
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ChangeTestReport::annotate`
+
+error[E0061]: this method takes 1 argument but 2 arguments were supplied
+    --> crates\infra\checks\src\report_view_test.rs:1073:12
+     |
+1073 |     report.annotate(Some(&unnormalized), |_| Some("App.Front".to_owned()));
+     |            ^^^^^^^^                      -------------------------------- unexpected argument #2 of type `{closure@crates\infra\checks\src\report_view_test.rs:1073:42: 1073:45}`
+     |
+note: method defined here
+    --> crates\infra\checks\src\report_view.rs:213:12
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |            ^^^^^^^^
+help: remove the extra argument
+     |
+1073 -     report.annotate(Some(&unnormalized), |_| Some("App.Front".to_owned()));
+1073 +     report.annotate(Some(&unnormalized));
+     |
+
+error[E0609]: no field `changed` on type `&report_view::FileTestReport`
+    --> crates\infra\checks\src\report_view_test.rs:1076:41
+     |
+1076 |         js.files.iter().all(|file| file.changed == Some(false)),
+     |                                         ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0277]: expected a `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+    --> crates\infra\checks\src\report_view_test.rs:1081:21
+     |
+1081 |     report.annotate(Some(&disjoint), |_| Some("App.Front".to_owned()));
+     |            -------- ^^^^^^^^^^^^^^^ expected an `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+     |            |
+     |            required by a bound introduced by this call
+     |
+     = help: the trait `for<'a> FnMut(&'a str)` is not implemented for `std::option::Option<&std::vec::Vec<std::string::String>>`
+note: required by a bound in `report_view::ChangeTestReport::annotate`
+    --> crates\infra\checks\src\report_view.rs:213:48
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ChangeTestReport::annotate`
+
+error[E0061]: this method takes 1 argument but 2 arguments were supplied
+    --> crates\infra\checks\src\report_view_test.rs:1081:12
+     |
+1081 |     report.annotate(Some(&disjoint), |_| Some("App.Front".to_owned()));
+     |            ^^^^^^^^                  -------------------------------- unexpected argument #2 of type `{closure@crates\infra\checks\src\report_view_test.rs:1081:38: 1081:41}`
+     |
+note: method defined here
+    --> crates\infra\checks\src\report_view.rs:213:12
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |            ^^^^^^^^
+help: remove the extra argument
+     |
+1081 -     report.annotate(Some(&disjoint), |_| Some("App.Front".to_owned()));
+1081 +     report.annotate(Some(&disjoint));
+     |
+
+error[E0609]: no field `changed` on type `&report_view::FileTestReport`
+    --> crates\infra\checks\src\report_view_test.rs:1087:30
+     |
+1087 |             .all(|file| file.changed == Some(false)),
+     |                              ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0277]: expected a `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+    --> crates\infra\checks\src\report_view_test.rs:1103:21
+     |
+1103 |     report.annotate(Some(&changed), |_| None);
+     |            -------- ^^^^^^^^^^^^^^ expected an `FnMut(&str)` closure, found `std::option::Option<&std::vec::Vec<std::string::String>>`
+     |            |
+     |            required by a bound introduced by this call
+     |
+     = help: the trait `for<'a> FnMut(&'a str)` is not implemented for `std::option::Option<&std::vec::Vec<std::string::String>>`
+note: required by a bound in `report_view::ChangeTestReport::annotate`
+    --> crates\infra\checks\src\report_view.rs:213:48
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ChangeTestReport::annotate`
+
+error[E0061]: this method takes 1 argument but 2 arguments were supplied
+    --> crates\infra\checks\src\report_view_test.rs:1103:12
+     |
+1103 |     report.annotate(Some(&changed), |_| None);
+     |            ^^^^^^^^                 -------- unexpected argument #2 of type `{closure@crates\infra\checks\src\report_view_test.rs:1103:37: 1103:40}`
+     |
+note: method defined here
+    --> crates\infra\checks\src\report_view.rs:213:12
+     |
+ 213 |     pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>) {
+     |            ^^^^^^^^
+help: remove the extra argument
+     |
+1103 -     report.annotate(Some(&changed), |_| None);
+1103 +     report.annotate(Some(&changed));
+     |
+
+error[E0609]: no field `changed` on type `report_view::FileTestReport`
+    --> crates\infra\checks\src\report_view_test.rs:1110:28
+     |
+1110 |     assert_eq!(js.files[0].changed, Some(true), "变更列不受归属缺席影响");
+     |                            ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0560]: struct `report_view::FileTestReport` has no field named `changed`
+   --> crates\infra\checks\src\lib_test.rs:454:9
+    |
+454 |         changed: Some(true),
+    |         ^^^^^^^ `report_view::FileTestReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0609]: no field `changed` on type `report_view::FileTestReport`
+   --> crates\infra\checks\src\lib_test.rs:473:11
+    |
+473 |     flags.changed = Some(false);
+    |           ^^^^^^^ unknown field
+    |
+    = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `report_view::FileTestReport`
+   --> crates\infra\checks\src\lib_test.rs:479:11
+    |
+479 |     flags.changed = None;
+    |           ^^^^^^^ unknown field
+    |
+    = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0560]: struct `report_view::FileTestReport` has no field named `changed`
+   --> crates\infra\checks\src\lib_test.rs:492:9
+    |
+492 |         changed: None,
+    |         ^^^^^^^ `report_view::FileTestReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0560]: struct `report_view::FileTestReport` has no field named `changed`
+   --> crates\infra\checks\src\lib_test.rs:537:9
+    |
+537 |         changed: None,
+    |         ^^^^^^^ `report_view::FileTestReport` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+Some errors have detailed explanations: E0061, E0277, E0560, E0609.
+For more information about an error, try `rustc --explain E0061`.
+error: could not compile `checks-runtime` (lib test) due to 25 previous errors
+warning: build failed, waiting for other jobs to finish...
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:4791:38
+     |
+4791 |         files.iter().all(|file| file.changed.is_none()),
+     |                                      ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:4911:18
+     |
+4911 |     assert_eq!(a.changed, Some(true), "已改动文件在变更集内");
+     |                  ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:4917:22
+     |
+4917 |     assert_eq!(other.changed, Some(false), "未改动文件在变更集外");
+     |                      ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5117:38
+     |
+5117 |         files.iter().all(|file| file.changed.is_none()),
+     |                                      ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5156:30
+     |
+5156 |             .all(|file| file.changed.is_none()),
+     |                              ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5196:34
+     |
+5196 |         report.plans[0].files[0].changed, None,
+     |                                  ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5236:34
+     |
+5236 |         report.plans[0].files[0].changed, None,
+     |                                  ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5279:26
+     |
+5279 |         .all(|file| file.changed.is_none()));
+     |                          ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5310:30
+     |
+5310 |             .all(|file| file.changed.is_some()),
+     |                              ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5366:21
+     |
+5366 |     assert_eq!(file.changed, None, "归档 → 编辑集短路");
+     |                     ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5490:17
+     |
+5490 |         changed.changed,
+     |                 ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5498:22
+     |
+5498 |     assert_eq!(other.changed, Some(false), "执行根内未改文件落在编辑集外");
+     |                      ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5542:29
+     |
+5542 |         .filter(|file| file.changed == Some(true))
+     |                             ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5549:33
+     |
+5549 |             .filter(|file| file.changed == Some(false))
+     |                                 ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5588:30
+     |
+5588 |             .all(|file| file.changed.is_none()),
+     |                              ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5633:30
+     |
+5633 |             .all(|file| file.changed == Some(false)),
+     |                              ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> src\commands\changes\mod_test.rs:5671:5
+     |
+5671 |     super::annotate_report(&mut report, &repo_text, Some(&repo), true);
+     |     ^^^^^^^^^^^^^^^^^^^^^^                                       ---- unexpected argument #4 of type `bool`
+     |
+note: function defined here
+    --> src\commands\changes\mod.rs:518:4
+     |
+ 518 | fn annotate_report(
+     |    ^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+5671 -     super::annotate_report(&mut report, &repo_text, Some(&repo), true);
+5671 +     super::annotate_report(&mut report, &repo_text, Some(&repo));
+     |
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5680:26
+     |
+5680 |         .all(|file| file.changed.is_none()));
+     |                          ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0061]: this function takes 3 arguments but 4 arguments were supplied
+    --> src\commands\changes\mod_test.rs:5687:5
+     |
+5687 |     super::annotate_report(&mut report, &repo_text, Some(&repo), false);
+     |     ^^^^^^^^^^^^^^^^^^^^^^                                       ----- unexpected argument #4 of type `bool`
+     |
+note: function defined here
+    --> src\commands\changes\mod.rs:518:4
+     |
+ 518 | fn annotate_report(
+     |    ^^^^^^^^^^^^^^^
+help: remove the extra argument
+     |
+5687 -     super::annotate_report(&mut report, &repo_text, Some(&repo), false);
+5687 +     super::annotate_report(&mut report, &repo_text, Some(&repo));
+     |
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5698:18
+     |
+5698 |     assert_eq!(a.changed, Some(true), "active 分支编辑集命中");
+     |                  ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+error[E0609]: no field `changed` on type `&checks_runtime::report_view::FileTestReport`
+    --> src\commands\changes\mod_test.rs:5704:22
+     |
+5704 |     assert_eq!(other.changed, Some(false));
+     |                      ^^^^^^^ unknown field
+     |
+     = note: available fields are: `file`, `coverage`, `mutation_score`, `mutation_counts`, `module`
+
+Some errors have detailed explanations: E0061, E0609.
+error: could not compile `dev-team` (lib test) due to 21 previous errors
+[ELIFECYCLE] Command failed with exit code 101.
+[ELIFECYCLE] Command failed with exit code 101.

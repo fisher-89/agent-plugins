@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use exec::{exec_output_log_path_in, read_exec_command_in, read_exec_output_delta_in};
 use orchestration::control::ChangeFlowControl;
-use orchestration::port::ArchiveVcsPort;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
@@ -502,46 +501,33 @@ fn get_change_test_report_inner(
         return Ok(None);
     };
     let exec_root = record.exec_root().map(Path::new);
-    let archived = record.status == ChangeStatus::Archived
-        || location.source == queries::ChangeSource::Archive;
     let Some(mut report) =
         checks_runtime::report_view::read_change_test_report(&location.dir, exec_root)?
     else {
         return Ok(None);
     };
-    annotate_report(&mut report, root, exec_root, archived);
+    annotate_report(&mut report, root, exec_root);
     Ok(Some(report))
 }
 
-/// 变更集与模块归属回填（命令层唯一装配面）。
+/// 模块归属回填（命令层唯一装配面）。
 ///
-/// 变更集经 `ArchiveVcsPort::change_edit_set`（与突变门禁同一入口，`HEAD` 为基）；
-/// 归档 change 不取编辑集——归档目录此刻与主仓 diff 无关，且取数会写主仓
-/// `.git/info/exclude`（读路径零 git 写副作用），故 `changed` 整列留空。取数失败
-/// 同样降级为「未标注」而非报错——报告本身仍是有效事实。归属经架构模型装载后的
-/// [`archi::scan::owner::OwnerIndex`]；模型不可读时模块列整列缺席。归属按**执行根**
-/// 读取（归档回落主仓根），与报告路径同一坐标系。
+/// 不取编辑集（零 git 写副作用），只回填归属。归属经架构模型装载后的
+/// [`archi::scan::owner::OwnerIndex`]；模型不可读时模块列整列缺席。归属按
+/// **执行根**读取（归档回落主仓根），与报告路径同一坐标系。
 fn annotate_report(
     report: &mut checks_runtime::report_view::ChangeTestReport,
     root: &str,
     exec_root: Option<&Path>,
-    archived: bool,
 ) {
     let anchor = exec_root.unwrap_or_else(|| Path::new(root));
-    let changed = if archived {
-        None
-    } else {
-        vcs_runtime::ProcessArchiveVcs::new()
-            .change_edit_set(anchor, "HEAD")
-            .ok()
-    };
     let elements = archi::dto::graph_view(anchor)
         .ok()
         .filter(|graph| graph.diagnostics.is_empty())
         .map(|graph| graph.elements)
         .unwrap_or_default();
     let owners = archi::scan::owner::OwnerIndex::build(&elements);
-    report.annotate(changed.as_deref(), |file| match owners.owner_of(file) {
+    report.annotate(|file| match owners.owner_of(file) {
         archi::scan::owner::Owner::Element { fqn } => Some(fqn),
         archi::scan::owner::Owner::None => None,
     });

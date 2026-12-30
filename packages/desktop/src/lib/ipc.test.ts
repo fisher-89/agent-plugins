@@ -9,6 +9,7 @@ import type { AgentRunMessage, FileWatchEvent, RunNotice, UpdateDownloadEvent } 
 import { commands } from '../types/generated/bindings';
 import {
   ArchiDriftSuppressedEntrySchema,
+  FileTestReportSchema,
   argsSchemas,
   channelArgs,
   resultSchemas,
@@ -2083,5 +2084,138 @@ describe('ipc 协议面键遍历与诊断线词（本变更）', () => {
     expect(zod).not.toContain('entryOutsidePath');
     const ts = generatedSource('src/types/generated/bindings.ts');
     expect(ts).not.toContain('entryOutsidePath');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 生成绑定面：`FileTestReport` 五字段（`changed` 列退役 · AC-3）
+// ---------------------------------------------------------------------------
+
+/** `bindings.ts` 的 `FileTestReport` 声明块。 */
+function fileTestReportTypeBlock(): string {
+  return declarationBlockOf(
+    generatedSource('src/types/generated/bindings.ts'),
+    'export type FileTestReport = {',
+    '\n};',
+  );
+}
+
+/** `bindings.zod.ts` 的 `FileTestReportSchema` 声明块。 */
+function fileTestReportSchemaBlock(): string {
+  return declarationBlockOf(
+    generatedSource('src/types/generated/bindings.zod.ts'),
+    'export const FileTestReportSchema = z.strictObject({',
+    '\n});',
+  );
+}
+
+describe('ipc 生成绑定面：FileTestReport 类型块（changed 列退役）', () => {
+  it('顶层字段恰五（file 首字段、按声明序）且 file 注释为新口径', () => {
+    const block = fileTestReportTypeBlock();
+    const fields = [...block.matchAll(/^\t([a-zA-Z]+):/gm)].map((match) => match[1]!);
+
+    expect(fields).toEqual(['file', 'coverage', 'mutationScore', 'mutationCounts', 'module']);
+    expect(block).toContain('执行根相对 POSIX 路径');
+    expect(block).toContain('归一失败时保留工具报告原样');
+  });
+
+  it('旧口径零命中：changed 键行 / 旧注释 / 旧 JSDoc（词边界判据）', () => {
+    const block = fileTestReportTypeBlock();
+
+    expect(block).not.toMatch(/\bchanged:/);
+    expect(block).not.toContain('工作区相对 POSIX 路径');
+    expect(block).not.toContain('本 change 编辑集是否含该文件');
+  });
+
+  it('五字段类型逐字对位', () => {
+    const block = fileTestReportTypeBlock();
+
+    expect(block).toContain('file: string,');
+    expect(block).toContain('coverage: FileCoverageView | null,');
+    expect(block).toContain('mutationScore: number | null,');
+    expect(block).toContain('mutationCounts: MutationCountsView | null,');
+    expect(block).toContain('module: string | null,');
+  });
+
+  it('getChangeTestReport 包装签名与返回类型逐字不变（其余类型零 diff 回归锚）', () => {
+    const types = generatedSource('src/types/generated/bindings.ts');
+
+    expect(types).toContain(
+      'getChangeTestReport: (root: string, id: string) => __TAURI_INVOKE<ChangeTestReport | null>("get_change_test_report", { root, id }),',
+    );
+    for (const [marker, terminator] of [
+      ['export type ChangeTestReport = {', '\n};'],
+      ['export type PlanTestReport = {', '\n};'],
+    ] as const) {
+      expect(declarationBlockOf(types, marker, terminator)).not.toMatch(/\bchanged:/);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 生成绑定面：`FileTestReportSchema` 五 getter 与双面同源（AC-3）
+// ---------------------------------------------------------------------------
+
+/** 五键合法载荷（`changed` 缺席）。 */
+function fileTestReportPayload(): Record<string, unknown> {
+  return {
+    file: 'src/a.ts',
+    coverage: null,
+    mutationScore: 52,
+    mutationCounts: null,
+    module: 'Backend.Core.Checks',
+  };
+}
+
+describe('ipc 生成绑定面：FileTestReportSchema（strictObject 五 getter）', () => {
+  it('getter 恰五（与类型块同序）且 changed getter 零命中', () => {
+    const block = fileTestReportSchemaBlock();
+    const getters = [...block.matchAll(/^\tget ([a-zA-Z]+)\(\)/gm)].map((match) => match[1]!);
+
+    expect(getters).toEqual(['file', 'coverage', 'mutationScore', 'mutationCounts', 'module']);
+    expect(block).not.toContain('get changed');
+  });
+
+  it('五键合法载荷（changed 缺席）safeParse 成功', () => {
+    expect(FileTestReportSchema.safeParse(fileTestReportPayload()).success).toBe(true);
+  });
+
+  it('旧线载荷（含 changed: true 多余键）safeParse 失败（strictObject 拒绝多余键）', () => {
+    expect(
+      FileTestReportSchema.safeParse({ ...fileTestReportPayload(), changed: true }).success,
+    ).toBe(false);
+    expect(
+      FileTestReportSchema.safeParse({ ...fileTestReportPayload(), changed: null }).success,
+    ).toBe(false);
+  });
+
+  it('五键边界：file 空串 / 超长 / 特殊字符与四可空位全 null 通过，缺 file 失败', () => {
+    for (const file of ['', '长'.repeat(1500), 'src/行\n换行\0空字节🎯.ts']) {
+      expect(
+        FileTestReportSchema.safeParse({
+          file,
+          coverage: null,
+          mutationScore: null,
+          mutationCounts: null,
+          module: null,
+        }).success,
+        `file 边界串通过：${file.length} 字符`,
+      ).toBe(true);
+    }
+    const missingFile = fileTestReportPayload();
+    delete missingFile.file;
+    expect(FileTestReportSchema.safeParse(missingFile).success).toBe(false);
+  });
+
+  it('双面同源：类型块字段集 == schema getter 集（五键同序）', () => {
+    const typeFields = [...fileTestReportTypeBlock().matchAll(/^\t([a-zA-Z]+):/gm)].map(
+      (match) => match[1]!,
+    );
+    const schemaGetters = [...fileTestReportSchemaBlock().matchAll(/^\tget ([a-zA-Z]+)\(\)/gm)].map(
+      (match) => match[1]!,
+    );
+
+    expect(schemaGetters).toEqual(typeFields);
+    expect(schemaGetters).toHaveLength(5);
   });
 });

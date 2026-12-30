@@ -176,31 +176,26 @@ function ModuleSection({ group }: { group: ModuleGroup }): React.JSX.Element {
   );
 }
 
-/** 单 suite 的文件过滤（变更范围 + 突变 + 路径；范围可知时只留本次变更触及的文件）。 */
+/** 单 suite 的文件过滤（仅有突变结果 + 路径子串）。 */
 function visibleFiles(
   plan: PlanTestReport,
   query: string,
   mutationOnly: boolean,
-): { files: FileTestReport[]; changedKnown: boolean } {
+): FileTestReport[] {
   const needle = query.trim().toLowerCase();
-  const changedKnown = plan.files.some((file) => file.changed !== null);
-  const files = plan.files.filter((file) => {
-    if (changedKnown && file.changed !== true) return false;
+  return plan.files.filter((file) => {
     if (mutationOnly && file.mutationCounts === null) return false;
     return needle === '' || file.file.toLowerCase().includes(needle);
   });
-  return { files, changedKnown };
 }
 
 /** 单 suite 卡：头（id / framework / root / 两枚结果徽章）+ 指标行 + 模块分组文件表。 */
 function PlanCard({
   plan,
   files,
-  changedKnown,
 }: {
   plan: PlanTestReport;
   files: FileTestReport[];
-  changedKnown: boolean;
 }): React.JSX.Element {
   const groups = groupByModule(files);
   return (
@@ -243,11 +238,6 @@ function PlanCard({
             该 suite 未产出突变报告（未执行 / 无可突变文件 / 无执行器）。
           </div>
         )}
-        {!changedKnown && (
-          <div className="text-xs text-muted-foreground" data-testid="test-report-unknown-change">
-            无法判定本次变更范围（如已归档 change），显示报告全量文件。
-          </div>
-        )}
       </div>
       <ModuleTable groups={groups} />
     </section>
@@ -280,7 +270,6 @@ function ReportToolbar({
   report,
   refreshing,
   onRefresh,
-  changedOnly,
   query,
   onQuery,
   mutationOnly,
@@ -289,7 +278,6 @@ function ReportToolbar({
   report: ChangeTestReport;
   refreshing: boolean;
   onRefresh: () => void;
-  changedOnly: boolean;
   query: string;
   onQuery: (value: string) => void;
   mutationOnly: boolean;
@@ -320,7 +308,6 @@ function ReportToolbar({
         {report.generatedAt ?? '—'}
         {report.durationSeconds !== null && ` · ${report.durationSeconds.toFixed(0)}s`}
         {` · 用例 ${count(report.tests.passed)}/${count(report.tests.total)}`}
-        {changedOnly && ' · 仅本次变更'}
       </span>
       <div className="ml-auto flex items-center gap-2">
         <Input
@@ -358,18 +345,16 @@ function ReportBody({
   const plans = useMemo(
     () =>
       report.plans
-        .map((plan) => ({ plan, ...visibleFiles(plan, query, mutationOnly) }))
+        .map((plan) => ({ plan, files: visibleFiles(plan, query, mutationOnly) }))
         .filter((entry) => entry.files.length > 0 || entry.plan.error !== null),
     [report.plans, query, mutationOnly],
   );
-  const changedOnly = report.plans.some((plan) => plan.files.some((file) => file.changed !== null));
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <ReportToolbar
         report={report}
         refreshing={refreshing}
         onRefresh={onRefresh}
-        changedOnly={changedOnly}
         query={query}
         onQuery={setQuery}
         mutationOnly={mutationOnly}
@@ -377,18 +362,15 @@ function ReportBody({
       />
       <div className="min-h-0 flex-1 overflow-auto">
         {plans.length === 0 ? (
-          <div className="text-[13px] text-muted-foreground" data-testid="test-report-no-changed">
-            本次变更未触及报告中的任何文件。
+          <div className="text-[13px] text-muted-foreground" data-testid="test-report-no-files">
+            {query.trim() !== '' || mutationOnly
+              ? '没有符合筛选条件的文件。'
+              : '报告中没有任何文件。'}
           </div>
         ) : (
           <div className="flex flex-col gap-3 pb-2">
             {plans.map((entry) => (
-              <PlanCard
-                key={entry.plan.id}
-                plan={entry.plan}
-                files={entry.files}
-                changedKnown={entry.changedKnown}
-              />
+              <PlanCard key={entry.plan.id} plan={entry.plan} files={entry.files} />
             ))}
           </div>
         )}

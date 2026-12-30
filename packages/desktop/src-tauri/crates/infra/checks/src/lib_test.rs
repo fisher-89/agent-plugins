@@ -451,7 +451,6 @@ fn FileTestReport_camelCase序列化字段面逐字不变() {
         coverage: None,
         mutation_score: Some(52.0),
         mutation_counts: None,
-        changed: Some(true),
         module: Some("Backend.Core.Workflow".to_owned()),
     };
     let value = serde_json::to_value(&view).expect("FileTestReport 序列化");
@@ -462,25 +461,9 @@ fn FileTestReport_camelCase序列化字段面逐字不变() {
             "coverage": null,
             "mutationScore": 52.0,
             "mutationCounts": null,
-            "changed": true,
             "module": "Backend.Core.Workflow"
         }),
         "FileTestReport camelCase 字段面逐字不变"
-    );
-
-    // 边界：`changed` 三态（Some(true) / Some(false) / None）逐态可辨
-    let mut flags = view.clone();
-    flags.changed = Some(false);
-    assert_eq!(
-        serde_json::to_value(&flags).expect("changed=false 序列化")["changed"],
-        serde_json::json!(false),
-        "Some(false) → false"
-    );
-    flags.changed = None;
-    assert_eq!(
-        serde_json::to_value(&flags).expect("changed=null 序列化")["changed"],
-        serde_json::json!(null),
-        "None → null（无法判定态）"
     );
 
     // 边界：其余 Option 全 None（覆盖 / 突变得分 / 突变计数 / 模块归属皆缺席）
@@ -489,7 +472,6 @@ fn FileTestReport_camelCase序列化字段面逐字不变() {
         coverage: None,
         mutation_score: None,
         mutation_counts: None,
-        changed: None,
         module: None,
     };
     assert_eq!(
@@ -499,11 +481,89 @@ fn FileTestReport_camelCase序列化字段面逐字不变() {
             "coverage": null,
             "mutationScore": null,
             "mutationCounts": null,
-            "changed": null,
             "module": null
         }),
-        "六字段齐全、空串与 null 出线"
+        "五字段齐全、空串与 null 出线（changed 列已退役）"
     );
+}
+
+/// 边界（str 参数类型映射 · AC-3）：`file` 空串 / 超长（>1000 字符）/ 特殊字符
+/// （`\n`、`\0`、emoji）→ 序列化原样出线、不 panic、不截断、字段不丢。
+#[test]
+fn FileTestReport_file字符串边界原样出线() {
+    let cases: Vec<String> = vec![
+        String::new(),
+        "长".repeat(1500),
+        "src/行\n换行\0空字节🎯.ts".to_owned(),
+    ];
+    for file in cases {
+        let view = FileTestReport {
+            file: file.clone(),
+            coverage: None,
+            mutation_score: None,
+            mutation_counts: None,
+            module: None,
+        };
+        let value = serde_json::to_value(&view).expect("FileTestReport 序列化");
+        assert_eq!(
+            value["file"],
+            serde_json::json!(file),
+            "file 原样出线（不截断）"
+        );
+        assert_eq!(
+            value.as_object().expect("对象面").len(),
+            5,
+            "边界字符串不丢字段（恰五键）"
+        );
+    }
+}
+
+/// 边界（f64 参数类型映射 · AC-3）：`mutationScore` 取 `Some(0.0)` / `Some(-0.0)` /
+/// `Some(100.0)` / `None` 与非有限值（`NaN` / `±Infinity`）→ 有限值逐位出线、
+/// `None` 与非有限值出线 `null`、全程不 panic。
+#[test]
+fn FileTestReport_mutationScore数值边界() {
+    let with_score = |score: Option<f64>| FileTestReport {
+        file: "src/a.ts".to_owned(),
+        coverage: None,
+        mutation_score: score,
+        mutation_counts: None,
+        module: None,
+    };
+
+    for finite in [0.0_f64, 100.0_f64] {
+        let value = serde_json::to_value(with_score(Some(finite))).expect("有限值序列化");
+        assert_eq!(
+            value["mutationScore"],
+            serde_json::json!(finite),
+            "有限值逐位出线: {finite}"
+        );
+    }
+
+    let negative_zero = serde_json::to_value(with_score(Some(-0.0))).expect("-0.0 序列化");
+    assert!(
+        negative_zero["mutationScore"]
+            .as_f64()
+            .expect("数值面在位")
+            .is_sign_negative(),
+        "-0.0 符号位保留"
+    );
+
+    let absent = serde_json::to_value(with_score(None)).expect("None 序列化");
+    assert_eq!(
+        absent["mutationScore"],
+        serde_json::json!(null),
+        "None → null"
+    );
+
+    for non_finite in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let value = serde_json::to_value(with_score(Some(non_finite))).expect("非有限值不 panic");
+        assert_eq!(
+            value["mutationScore"],
+            serde_json::json!(null),
+            "非有限 f64 经 serde_json 出线为 null 不 panic: {non_finite}"
+        );
+    }
 }
 
 /// 夹具：单 suite 报告视图（`files` 与各 Option 由调用点覆盖）。
@@ -534,7 +594,6 @@ fn file_report(file: &str) -> FileTestReport {
         coverage: None,
         mutation_score: None,
         mutation_counts: None,
-        changed: None,
         module: None,
     }
 }
@@ -594,7 +653,6 @@ fn PlanTestReport_camelCase序列化字段面逐字不变() {
             "coverage": null,
             "mutationScore": null,
             "mutationCounts": null,
-            "changed": null,
             "module": null
         }]),
         "files 单元素态"
@@ -764,7 +822,6 @@ fn FileTestReport_反序列化缺失必填字段返回错误() {
         "coverage": null,
         "mutationScore": null,
         "mutationCounts": null,
-        "changed": null,
         "module": null
     });
     let result = serde_json::from_value::<protocol::FileTestReport>(payload);
@@ -859,4 +916,115 @@ fn ChangeTestReport_反序列化缺失必填字段返回错误() {
     });
     let result = serde_json::from_value::<protocol::ChangeTestReport>(payload);
     assert!(result.is_err(), "缺 tests 必填字段 → Err: {result:?}");
+}
+
+#[test]
+fn FileTestReport_反序列化file类型错为数字返回错误() {
+    let payload = serde_json::json!({
+        "file": 123,
+        "coverage": null,
+        "mutationScore": null,
+        "mutationCounts": null,
+        "module": null
+    });
+    let result = serde_json::from_value::<protocol::FileTestReport>(payload);
+    assert!(
+        result.is_err(),
+        "file 类型错（数字）→ Err（不静默补空串、不 panic）: {result:?}"
+    );
+}
+
+#[test]
+fn FileTestReport_反序列化file类型错为null返回错误() {
+    let payload = serde_json::json!({
+        "file": null,
+        "coverage": null,
+        "mutationScore": null,
+        "mutationCounts": null,
+        "module": null
+    });
+    let result = serde_json::from_value::<protocol::FileTestReport>(payload);
+    assert!(
+        result.is_err(),
+        "file 类型错（null）→ Err（不静默补空串、不 panic）: {result:?}"
+    );
+}
+
+/// 边界（AC-3）：协议 `lib.i.rs` 的 `FileTestReport` 块与 `report_view` 的 DTO 同源
+/// ——协议块零 `changed`、`file` 注释为新口径、字段集恰五键；DTO 序列化键集与协议
+/// 字段集（camelCase 化后）逐字一致。
+#[test]
+fn FileTestReport_协议与DTO字段面同源() {
+    fn camel_case(name: &str) -> String {
+        let mut out = String::new();
+        let mut upper_next = false;
+        for ch in name.chars() {
+            if ch == '_' {
+                upper_next = true;
+                continue;
+            }
+            if upper_next {
+                out.extend(ch.to_uppercase());
+                upper_next = false;
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    }
+
+    let source = include_str!("lib.i.rs");
+    let start = source
+        .find("pub struct FileTestReport {")
+        .expect("协议 FileTestReport 块在位");
+    let rest = &source[start..];
+    let end = rest.find("\n}").expect("协议 FileTestReport 块收尾");
+    let block = &rest[..end];
+
+    assert_eq!(
+        block.matches("changed").count(),
+        0,
+        "协议 FileTestReport 块零 changed: {block}"
+    );
+    assert!(
+        block.contains("/// 执行根相对 POSIX 路径（归一不中时保留报告原样）。"),
+        "协议 file 注释新口径逐字在位: {block}"
+    );
+
+    let protocol_fields: Vec<&str> = block
+        .lines()
+        .filter(|line| line.trim().starts_with("pub ") && line.contains(':'))
+        .filter_map(|line| line.trim().strip_prefix("pub "))
+        .filter_map(|line| line.split(':').next())
+        .collect();
+    assert_eq!(
+        protocol_fields,
+        vec![
+            "file",
+            "coverage",
+            "mutation_score",
+            "mutation_counts",
+            "module"
+        ],
+        "协议字段集恰五键（changed 退役）"
+    );
+
+    let dto = FileTestReport {
+        file: "src/a.ts".to_owned(),
+        coverage: None,
+        mutation_score: Some(52.0),
+        mutation_counts: None,
+        module: Some("Backend.Core.Workflow".to_owned()),
+    };
+    let value = serde_json::to_value(&dto).expect("FileTestReport 序列化");
+    let object = value.as_object().expect("对象面");
+    let mut actual: Vec<String> = object.keys().cloned().collect();
+    actual.sort();
+    let mut expected: Vec<String> = protocol_fields
+        .iter()
+        .map(|field| camel_case(field))
+        .collect();
+    expected.sort();
+    assert_eq!(actual, expected, "DTO 序列化键集与协议字段集逐字一致");
+    assert_eq!(object.len(), 5, "出线恰五键（changed 零命中）");
 }

@@ -3935,7 +3935,6 @@ function testReportFixture(): ChangeTestReport {
               ignored: 0,
               total: 2,
             },
-            changed: true,
             module: 'Backend.Core.Checks',
           },
           {
@@ -3952,7 +3951,6 @@ function testReportFixture(): ChangeTestReport {
               ignored: 0,
               total: 2,
             },
-            changed: false,
             module: 'Backend.Core.Checks',
           },
         ],
@@ -3985,12 +3983,13 @@ describe('ChangeDetailView：测试页签', () => {
     expect(plan.getAttribute('data-plan-id')).toBe('rust');
     expect(within(plan).getByText('覆盖 达标')).toBeTruthy();
     expect(within(plan).getByText('突变 达标')).toBeTruthy();
-    // 变更范围可知时只保留本次变更触及的文件（x 为 changed = true，y 为 false）
+    // 报告全量并集（无编辑集收窄，两行全出）
     const rows = within(plan).getAllByTestId('test-report-file-row');
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('crates/core/src/x.rs');
     expect(rows[0].textContent).toContain('96.80%');
     expect(rows[0].textContent).toContain('50.00%');
+    expect(rows[1].textContent).toContain('crates/core/src/y.rs');
     // 文件按归属模块分组，组头为模块 FQN
     const moduleRow = within(plan).getByTestId('test-report-module-row');
     expect(moduleRow.getAttribute('data-module')).toBe('Backend.Core.Checks');
@@ -4000,16 +3999,14 @@ describe('ChangeDetailView：测试页签', () => {
     ).toHaveLength(1);
   });
 
-  it('变更范围不可知时显示全量文件并给出提示', async () => {
-    const fixture = testReportFixture();
-    for (const file of fixture.plans[0].files) file.changed = null;
+  it('恒全量展示且不出「无法判定本次变更范围」提示', async () => {
     renderDetail({ detail: detail() });
-    testReportResult = fixture;
+    testReportResult = testReportFixture();
     await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
     fireEvent.click(screen.getByTestId('detail-tab-tests'));
     await waitFor(() => expect(screen.getByTestId('test-report-plan')).toBeTruthy());
     expect(screen.getAllByTestId('test-report-file-row')).toHaveLength(2);
-    expect(screen.getByTestId('test-report-unknown-change')).toBeTruthy();
+    expect(screen.queryByTestId('test-report-unknown-change')).toBeNull();
   });
 
   it('应按路径过滤并在无命中时隐藏 suite', async () => {
@@ -4028,27 +4025,55 @@ describe('ChangeDetailView：测试页签', () => {
       target: { value: 'nothing-matches' },
     });
     await waitFor(() => expect(screen.queryByTestId('test-report-plan')).toBeNull());
+    expect(screen.getByTestId('test-report-no-files').textContent).toContain(
+      '没有符合筛选条件的文件。',
+    );
   });
 
   it('「仅有突变结果」应滤掉无突变计数的文件', async () => {
-    renderDetail({ detail: detail() });
-    testReportResult = testReportFixture();
-    await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('detail-tab-tests'));
-    await waitFor(() => expect(screen.getByTestId('test-report-plan')).toBeTruthy());
-
-    fireEvent.click(screen.getByTestId('test-report-mutation-only'));
-    await waitFor(() => expect(screen.getAllByTestId('test-report-file-row')).toHaveLength(1));
-  });
-
-  it('本次变更未触及报告文件时应呈空态而非空卡', async () => {
     const fixture = testReportFixture();
-    for (const file of fixture.plans[0].files) file.changed = false;
+    fixture.plans[0].files[1].mutationCounts = null;
     renderDetail({ detail: detail() });
     testReportResult = fixture;
     await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
     fireEvent.click(screen.getByTestId('detail-tab-tests'));
-    await waitFor(() => expect(screen.getByTestId('test-report-no-changed')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('test-report-plan')).toBeTruthy());
+    expect(screen.getAllByTestId('test-report-file-row')).toHaveLength(2);
+
+    fireEvent.click(screen.getByTestId('test-report-mutation-only'));
+    await waitFor(() => expect(screen.getAllByTestId('test-report-file-row')).toHaveLength(1));
+    expect(screen.getByTestId('test-report-file-row').textContent).toContain(
+      'crates/core/src/x.rs',
+    );
+
+    // 与路径子串叠加（AND）：路径只命中被滤掉的行 ⇒ 无命中空态
+    fireEvent.change(screen.getByTestId('test-report-filter'), {
+      target: { value: 'y.rs' },
+    });
+    await waitFor(() => expect(screen.getByTestId('test-report-no-files')).toBeTruthy());
+    expect(screen.getByTestId('test-report-no-files').textContent).toContain(
+      '没有符合筛选条件的文件。',
+    );
+    expect(screen.queryByTestId('test-report-plan')).toBeNull();
+
+    // 路径命中保留行（大小写不敏感 + 前后空白 trim）⇒ 1 行
+    fireEvent.change(screen.getByTestId('test-report-filter'), {
+      target: { value: ' X.RS ' },
+    });
+    await waitFor(() => expect(screen.getAllByTestId('test-report-file-row')).toHaveLength(1));
+  });
+
+  it('报告零文件时应呈空态而非空卡', async () => {
+    const fixture = testReportFixture();
+    fixture.plans[0].files = [];
+    renderDetail({ detail: detail() });
+    testReportResult = fixture;
+    await waitFor(() => expect(screen.getByTestId('detail-tab-tests')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('detail-tab-tests'));
+    await waitFor(() => expect(screen.getByTestId('test-report-no-files')).toBeTruthy());
+    expect(screen.getByTestId('test-report-no-files').textContent).toContain(
+      '报告中没有任何文件。',
+    );
     expect(screen.queryByTestId('test-report-plan')).toBeNull();
   });
 

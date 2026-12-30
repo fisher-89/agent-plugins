@@ -100,7 +100,7 @@ pub struct FileCoverageView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FileTestReport {
-    /// 工作区相对 POSIX 路径（归一不中时保留报告原样）。
+    /// 执行根相对 POSIX 路径（归一不中时保留报告原样）。
     pub file: String,
     /// 覆盖计数。
     pub coverage: Option<FileCoverageView>,
@@ -108,8 +108,6 @@ pub struct FileTestReport {
     pub mutation_score: Option<f64>,
     /// 突变计数。
     pub mutation_counts: Option<MutationCountsView>,
-    /// 本 change 编辑集是否含该文件；空 = 无法判定（如归档 change 读不到基础提交），此时不按未变更过滤。
-    pub changed: Option<bool>,
     /// 归属模块 FQN（架构模型最长前缀归属）；无主 / 模型不可读为空——文件按此分组。
     pub module: Option<String>,
 }

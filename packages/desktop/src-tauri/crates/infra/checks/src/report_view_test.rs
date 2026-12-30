@@ -13,7 +13,10 @@ use std::path::{Path, PathBuf};
 use checks::model::{FileCoverageEntry, FileMutationEntry, MutationMeasured, SourceFileEntry};
 use foundation::layout;
 
-use super::{find_substring_ignore_case, merge_files, normalize_path, read_change_test_report};
+use super::{
+    find_substring_ignore_case, merge_files, normalize_path, read_change_test_report,
+    CaseCountsView, ChangeTestReport,
+};
 
 /// 写文件（自动建父目录）。
 fn write(path: &Path, content: &str) {
@@ -968,17 +971,16 @@ fn merge_files_无可判突变体得分为None计数仍在() {
     );
 }
 
-/// annotate：变更集与模块归属按文件回填（键为执行根相对形态）。
+/// annotate：模块归属按文件回填（键为执行根相对形态）。
 #[test]
-fn annotate_回填变更范围与模块归属() {
+fn annotate_回填模块归属() {
     let fixture = Fixture::new();
     seed_full(&fixture);
     let mut report = read_change_test_report(&fixture.change_dir(), Some(&fixture.exec_root()))
         .expect("读取成功")
         .expect("报告在位");
 
-    let changed = vec!["app/src/a.ts".to_owned(), "app/src/c.ts".to_owned()];
-    report.annotate(Some(&changed), |file| {
+    report.annotate(|file| {
         if file.starts_with("app/src/") {
             Some("App.Front".to_owned())
         } else {
@@ -987,106 +989,21 @@ fn annotate_回填变更范围与模块归属() {
     });
 
     let js = &report.plans[0];
-    let rows: Vec<(&str, Option<bool>, Option<&str>)> = js
+    let rows: Vec<(&str, Option<&str>)> = js
         .files
         .iter()
-        .map(|file| (file.file.as_str(), file.changed, file.module.as_deref()))
+        .map(|file| (file.file.as_str(), file.module.as_deref()))
         .collect();
     assert_eq!(
         rows,
         vec![
-            ("app/src/a.ts", Some(true), Some("App.Front")),
-            ("app/src/b.ts", Some(false), Some("App.Front")),
-            ("app/src/c.ts", Some(true), Some("App.Front")),
+            ("app/src/a.ts", Some("App.Front")),
+            ("app/src/b.ts", Some("App.Front")),
+            ("app/src/c.ts", Some("App.Front")),
         ],
-        "变更集按执行根相对键命中，模块按归属回填"
+        "模块按归属回填"
     );
-    assert_eq!(
-        report.plans[1].files[0].changed,
-        Some(false),
-        "rust suite 的文件不在变更集"
-    );
-}
-
-/// 边界：`changed = None`（归档短路 / 取数失败）→ 所有行 `changed = None`（整列
-/// 留空，不误判 `Some(false)`），`module` 仍由 `owner` 回填。
-#[test]
-fn annotate_变更集缺席整列留空且模块仍回填() {
-    let fixture = Fixture::new();
-    seed_full(&fixture);
-    let mut report = read_change_test_report(&fixture.change_dir(), Some(&fixture.exec_root()))
-        .expect("读取成功")
-        .expect("报告在位");
-
-    report.annotate(None, |file| {
-        if file.starts_with("app/src/") {
-            Some("App.Front".to_owned())
-        } else {
-            None
-        }
-    });
-
-    let js = &report.plans[0];
-    assert!(
-        js.files
-            .iter()
-            .all(|file| file.changed.is_none() && file.module.as_deref() == Some("App.Front")),
-        "归档短路 → 整列 None，但模块回填照常"
-    );
-    assert_eq!(report.plans[1].files[0].changed, None);
     assert_eq!(report.plans[1].files[0].module, None);
-}
-
-/// 边界：编辑集 `Some(&[])`（空集 / active 干净仓）→ 所有行 `changed = Some(false)`
-/// （与 `None` 语义可辨）。
-#[test]
-fn annotate_空编辑集全判未变更() {
-    let fixture = Fixture::new();
-    seed_full(&fixture);
-    let mut report = read_change_test_report(&fixture.change_dir(), Some(&fixture.exec_root()))
-        .expect("读取成功")
-        .expect("报告在位");
-
-    let empty: Vec<String> = Vec::new();
-    report.annotate(Some(&empty), |_| None);
-    assert!(
-        report
-            .plans
-            .iter()
-            .flat_map(|plan| plan.files.iter())
-            .all(|file| file.changed == Some(false)),
-        "空编辑集 → 全 Some(false)，与 None（无法判定）可辨"
-    );
-}
-
-/// 边界：编辑集含非归一形态路径（`src/a.ts` 与 `app/src/a.ts` 不同键）→ 不误命中；
-/// 编辑集零交集 → 全 `Some(false)`。
-#[test]
-fn annotate_非归一形态路径不误命中() {
-    let fixture = Fixture::new();
-    seed_full(&fixture);
-    let mut report = read_change_test_report(&fixture.change_dir(), Some(&fixture.exec_root()))
-        .expect("读取成功")
-        .expect("报告在位");
-
-    let unnormalized = vec!["src/a.ts".to_owned(), "src/c.ts".to_owned()];
-    report.annotate(Some(&unnormalized), |_| Some("App.Front".to_owned()));
-    let js = &report.plans[0];
-    assert!(
-        js.files.iter().all(|file| file.changed == Some(false)),
-        "非归一形态键不命中执行根相对键"
-    );
-
-    let disjoint = vec!["app/src/zzz.ts".to_owned()];
-    report.annotate(Some(&disjoint), |_| Some("App.Front".to_owned()));
-    assert!(
-        report
-            .plans
-            .iter()
-            .flat_map(|plan| plan.files.iter())
-            .all(|file| file.changed == Some(false)),
-        "编辑集零交集 → 全 Some(false)"
-    );
 }
 
 /// 边界：`owner` 闭包返回 `None`（无主文件 / 模型未覆盖）→ `module = None`，
@@ -1099,20 +1016,92 @@ fn annotate_无主文件module为None行保留() {
         .expect("读取成功")
         .expect("报告在位");
 
-    let changed = vec!["app/src/a.ts".to_owned()];
-    report.annotate(Some(&changed), |_| None);
+    report.annotate(|_| None);
     let js = &report.plans[0];
     assert_eq!(js.files.len(), 3, "无主文件不丢行");
     assert!(
         js.files.iter().all(|file| file.module.is_none()),
         "无主 → module 全 None"
     );
-    assert_eq!(js.files[0].changed, Some(true), "变更列不受归属缺席影响");
+}
+
+/// 边界（AC-1 / AC-3）：回调调用面 —— 每个文件行恰被调用一次，入参逐字等于行键
+/// （`annotate` 只做映射、不重算归属）。
+#[test]
+fn annotate_每个文件恰被回调一次且入参为归一后键() {
+    let fixture = Fixture::new();
+    seed_full(&fixture);
+    let mut report = read_change_test_report(&fixture.change_dir(), Some(&fixture.exec_root()))
+        .expect("读取成功")
+        .expect("报告在位");
+
+    let expected: Vec<String> = report
+        .plans
+        .iter()
+        .flat_map(|plan| plan.files.iter().map(|file| file.file.clone()))
+        .collect();
+    let mut seen: Vec<String> = Vec::new();
+    report.annotate(|file| {
+        seen.push(file.to_owned());
+        Some("App.Front".to_owned())
+    });
+
+    assert_eq!(seen.len(), 4, "两 suite 共四行（js 三 + rust 一）");
+    assert_eq!(seen, expected, "每行恰被调用一次、入参逐字等于行键");
+    assert!(
+        report
+            .plans
+            .iter()
+            .flat_map(|plan| plan.files.iter())
+            .all(|file| file.module.as_deref() == Some("App.Front")),
+        "回调返回值即回填值（不重算归属）"
+    );
+}
+
+/// 边界：空报告（`plans = []`）→ 零回调、零副作用、不 panic。
+#[test]
+fn annotate_空报告不触发回调() {
+    let mut report = ChangeTestReport {
+        generated_at: None,
+        conclusion: None,
+        duration_seconds: None,
+        tests: CaseCountsView::default(),
+        plans: Vec::new(),
+    };
+    let mut calls = 0;
+    report.annotate(|_| {
+        calls += 1;
+        Some("App".to_owned())
+    });
+    assert_eq!(calls, 0, "空报告零回调");
+    assert!(report.plans.is_empty(), "plans 仍为空");
+}
+
+/// 边界：suite 空文件（`plans[0].files = []`）→ 空 suite 零回调，其余 suite 照常。
+#[test]
+fn annotate_suite空文件列表不触发回调() {
+    let fixture = Fixture::new();
+    seed_full(&fixture);
+    let mut report = read_change_test_report(&fixture.change_dir(), Some(&fixture.exec_root()))
+        .expect("读取成功")
+        .expect("报告在位");
+    report.plans[0].files.clear();
+
+    let mut calls = 0;
+    report.annotate(|_| {
+        calls += 1;
+        Some("App".to_owned())
+    });
+
+    assert!(report.plans[0].files.is_empty(), "空文件列表仍为空");
+    assert_eq!(calls, 1, "仅 rust suite 的一行触发回调");
+    assert_eq!(report.plans[1].files[0].module.as_deref(), Some("App"));
 }
 
 /// 边界（AC-5 · D-4 / D-5）：源码自证 —— 私有 `join_plan_root` 已删（零命中）、
-/// `find_substring_ignore_case` 在场、`FileTestReport.file` / `changed` 两处 specta
-/// 字段注释逐字保留（冻结面，保 `src/types/generated/` 零 diff）。
+/// `find_substring_ignore_case` 在场、`FileTestReport.file` 的 specta 字段注释为
+/// 新口径（执行根相对）、`changed` 列与初始化/旧注释零命中、`annotate` 为单回调
+/// 签名（旧双参形态零命中）、协议 `lib.i.rs` 的 `FileTestReport` 块同源零 `changed`。
 #[test]
 fn report_view冻结面与死代码清理() {
     let source = include_str!("report_view.rs");
@@ -1133,14 +1122,55 @@ fn report_view冻结面与死代码清理() {
     );
     assert!(
         source.contains(
-            "    /// 工作区相对 POSIX 路径（归一失败时保留工具报告原样）\n    pub file: String,"
+            "    /// 执行根相对 POSIX 路径（归一失败时保留工具报告原样）\n    pub file: String,"
         ),
         "D-5：FileTestReport.file 的 specta 字段注释逐字保留（改它会推出 bindings diff）"
     );
+    assert_eq!(
+        source.matches("pub changed").count(),
+        0,
+        "AC-3：FileTestReport.changed 列已退役（零命中）"
+    );
+    assert_eq!(
+        source.matches("changed: Option<bool>").count(),
+        0,
+        "AC-3：changed 字段声明零命中"
+    );
+    assert_eq!(
+        source.matches("changed: None").count(),
+        0,
+        "AC-3：并集初始化处 changed: None 零命中"
+    );
+    assert_eq!(
+        source.matches("本 change 编辑集是否含该文件").count(),
+        0,
+        "AC-3：changed 的 specta 旧注释零命中"
+    );
     assert!(
-        source.contains(
-            "    /// 本 change 编辑集是否含该文件（命令层用 vcs 取数后回填；`None` = 无法判定，\n    /// 例如归档 change 的主仓 diff 读不到基础提交）\n    pub changed: Option<bool>,"
-        ),
-        "D-5：FileTestReport.changed 的 specta 字段注释逐字保留"
+        source
+            .contains("pub fn annotate(&mut self, mut owner: impl FnMut(&str) -> Option<String>)"),
+        "AC-3：annotate 为单回调签名"
+    );
+    assert_eq!(
+        source.matches("changed: Option<&[String]>").count(),
+        0,
+        "AC-3：旧双参形态（changed + owner）零命中"
+    );
+
+    let protocol = include_str!("lib.i.rs");
+    let start = protocol
+        .find("pub struct FileTestReport {")
+        .expect("协议 FileTestReport 块在位");
+    let rest = &protocol[start..];
+    let end = rest.find("\n}").expect("协议 FileTestReport 块收尾");
+    let block = &rest[..end];
+    assert_eq!(
+        block.matches("changed").count(),
+        0,
+        "AC-3：协议 FileTestReport 块零 changed: {block}"
+    );
+    assert!(
+        block.contains("/// 执行根相对 POSIX 路径（归一不中时保留报告原样）。"),
+        "协议 file 注释口径逐字在位: {block}"
     );
 }
