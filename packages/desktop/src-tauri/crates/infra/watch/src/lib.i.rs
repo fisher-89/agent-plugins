@@ -37,6 +37,9 @@ pub struct Watcher {
     pub(crate) inner: notify::RecommendedWatcher,
     /// 信号 Sender 存根：保住通道发送端不因回调闭包独占而提前关闭。
     pub(crate) _sender: Sender<FileWatchSignal>,
+    /// 退订闸门（与回调闭包共享）：drop 时同步置位，回调投递前检查——notify 的
+    /// `Action::Stop` 异步送达，封住 drop 返回后到监听真正解除之间的在途事件。
+    pub(crate) gate: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// 本元素的公共操作面（只声明不实现）。

@@ -50,7 +50,9 @@ mod _api;
 pub use _api::{FileWatchSignal, WatchError, Watcher};
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 
 use notify::{recommended_watcher, Event, EventKind, RecursiveMode, Watcher as _};
 
@@ -78,10 +80,15 @@ pub fn subscribe(path: PathBuf, sender: Sender<FileWatchSignal>) -> Result<Watch
         return Err(WatchError::ParentUnavailable(parent_of(&path)));
     };
     let callback_sender = sender.clone();
+    let gate = Arc::new(AtomicBool::new(false));
+    let callback_gate = Arc::clone(&gate);
     let mut watcher = recommended_watcher(move |result: Result<Event, notify::Error>| {
         let Ok(event) = result else {
             return; // 单条事件读取失败：丢弃本条，信号流继续（无内容语义可丢）
         };
+        if callback_gate.load(Ordering::Acquire) {
+            return; // 已退订（Watcher drop）：notify 的 Stop 异步到达，封住在途事件
+        }
         if !is_target_change(&event, Path::new(&signal_path)) {
             return;
         }
@@ -97,7 +104,14 @@ pub fn subscribe(path: PathBuf, sender: Sender<FileWatchSignal>) -> Result<Watch
     Ok(Watcher {
         inner: watcher,
         _sender: sender,
+        gate,
     })
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.gate.store(true, Ordering::Release);
+    }
 }
 
 /// 实际挂载目标：目标已存在挂目标本身亦可，但为跨平台统一语义（rename-
