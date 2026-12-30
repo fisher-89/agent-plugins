@@ -27,6 +27,11 @@ use super::{
     EST_MUTANTS_PER_FILE, MUTATION_JOBS_DIVISOR, MUTATION_TEST_THREADS, PER_MUTANT_TIMEOUT_SECS,
     SEGMENT_SPAWN_TIMEOUT_MS,
 };
+use super::{
+    load_module_ownership, owned_module_sources, push_inferred_source, stryker_bucket_for,
+    MODULE_MUTATION_ESTIMATE_LIMIT,
+};
+use archi::scan::owner::Owner;
 
 // ---------------------------------------------------------------------------
 // 假 spawn 装置（test-design Mock 表三节共享：记录 argv / env / cwd + 可编程
@@ -1911,7 +1916,9 @@ fn 执行框架矩阵_三族封闭() {
 }
 
 /// 边界（E9）：突变常量值锚定（`MutationConfig` 三字段穷尽解构——workspace
-/// 定制 `ignore_patterns` 经该字段进 sandbox 排除面）。
+/// 定制 `ignore_patterns` 经该字段进 sandbox 排除面）；模块级突变范围展开的
+/// 估算阈值 `MODULE_MUTATION_ESTIMATE_LIMIT` 同点锚定（代码常量，MUST NOT 进
+/// `suite.mutation` / config schema——穷尽解构零新字段即其反向锚）。
 #[test]
 fn 突变常量锚定与config字段穷尽解构() {
     assert_eq!(
@@ -1924,6 +1931,10 @@ fn 突变常量锚定与config字段穷尽解构() {
     assert_eq!(
         EST_MUTANTS_PER_FILE, 22,
         "单文件突变体密度（实测 21.6 取上界）"
+    );
+    assert_eq!(
+        MODULE_MUTATION_ESTIMATE_LIMIT, 3000.0,
+        "模块级突变范围展开估算阈值 = 3000.0 突变体（代码常量，不进 config schema）"
     );
 
     // MutationConfig 三字段穷尽解构（无 `..`——新增字段须同步本断言）
@@ -3232,4 +3243,1727 @@ async fn 四形态产出fault均为none() {
     // 形态四：无执行器跳过面（NoExecutor）——由既有
     // `跳过面_no_executor_无执行器框架记evidence不err` 用例的 `fault == None`
     // 断言承接（同一 `skip_outcome` 装配面，避免重复装置）
+}
+
+// ---------------------------------------------------------------------------
+// 模块级突变范围展开（mutation-scope-by-module）：归桶 / 模块源枚举 / Stryker 桶
+// 谓词 / 模型归属上下文 / 常量锚定 / 端到端
+// ---------------------------------------------------------------------------
+
+/// 临时工作区（归桶夹具：零 config、零模型——模型由各用例自行声明）。
+fn workspace(tag: &str) -> TempDir {
+    tempfile::Builder::new()
+        .prefix(&format!("checks-mutation-scope-{tag}-"))
+        .tempdir()
+        .expect("创建临时 workspace 失败")
+}
+
+/// 落一组空文件（父目录自动建）。
+fn touch(root: &Path, relatives: &[&str]) {
+    for relative in relatives {
+        let path = root.join(relative);
+        fs::create_dir_all(path.parent().expect("父目录")).expect("建源码目录");
+        fs::write(&path, "").expect("写源文件");
+    }
+}
+
+/// 落一份 N 行文件（`str::lines()` 口径——`estimate_mutants` 的计行基准）。
+fn write_line_file(root: &Path, relative: &str, lines: usize) {
+    let path = root.join(relative);
+    fs::create_dir_all(path.parent().expect("父目录")).expect("建源码目录");
+    fs::write(&path, "line\n".repeat(lines)).expect("写行文件");
+}
+
+/// 元素声明文件路径：`<archi_models_dir>/<FQN 段链去叶段>/<叶段>.toml`（文件即
+/// 身份——路径由 FQN 派生，否则 `misfiledElement` 诊断让 `graph_view` 停摆）。
+fn model_file_path(root: &Path, fqn: &str) -> PathBuf {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    let leaf = segments.last().copied().unwrap_or(fqn);
+    let mut dir = foundation::layout::archi_models_dir(root);
+    for segment in &segments[..segments.len().saturating_sub(1)] {
+        dir = dir.join(segment);
+    }
+    dir.join(format!("{leaf}.toml"))
+}
+
+/// 单元素声明落盘（`path` 条目用 TOML 字面量串——反斜杠形态原样入模型）。
+fn write_element_file(path: &Path, fqn: &str, kind: &str, paths: &[&str]) {
+    fs::create_dir_all(path.parent().expect("模型文件父目录")).expect("建模型声明目录");
+    let mut body = format!("[element.\"{fqn}\"]\nkind = \"{kind}\"\n");
+    if !paths.is_empty() {
+        let entries: Vec<String> = paths.iter().map(|path| format!("'{path}'")).collect();
+        body.push_str(&format!("path = [{}]\n", entries.join(", ")));
+    }
+    fs::write(path, body).expect("写模型声明");
+}
+
+/// 架构模型声明（健康夹具）：祖先缺失时自动补 `composite` 无 path 声明——
+/// 避免 `orphanHierarchy` 诊断让 `graph_view` 停摆（祖先无 path 即不参与归属）。
+fn declare_element(root: &Path, fqn: &str, kind: &str, paths: &[&str]) {
+    let segments: Vec<&str> = fqn.split('.').collect();
+    for depth in 1..segments.len() {
+        let ancestor = segments[..depth].join(".");
+        let path = model_file_path(root, &ancestor);
+        if !path.is_file() {
+            write_element_file(&path, &ancestor, "composite", &[]);
+        }
+    }
+    write_element_file(&model_file_path(root, fqn), fqn, kind, paths);
+}
+
+/// 停摆模型（诊断非空）：非法 `kind` 让 `graph_view` 返回诊断与空元素表。
+fn declare_broken_model(root: &Path) {
+    let dir = foundation::layout::archi_models_dir(root);
+    fs::create_dir_all(&dir).expect("建模型声明目录");
+    fs::write(
+        dir.join("Broken.toml"),
+        "[element.\"Broken\"]\nkind = \"pakage\"\n",
+    )
+    .expect("写非法模型声明");
+}
+
+/// 工作区文件树快照（repo 相对 POSIX、字典序）——零副作用（零写盘）判据原料。
+fn tree_snapshot(root: &Path) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(relative) = path.strip_prefix(root) {
+                files.push(to_posix(relative));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// 正向（AC-1）：测试文件变更展开所属模块源文件——归属取**同名源码的 FQN**
+///（不落顶层 `Desktop` 根兜底），模块全部源文件经同一过滤链入 Stryker 桶 mutate
+/// 面；测试文件自身与模块外文件不入面。
+#[test]
+fn 归桶模块展开_combobox形态取同名源码归属与模块全部源文件() {
+    let tmp = workspace("combobox");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "packages/desktop/src/components/standard/combobox.tsx",
+            "packages/desktop/src/components/standard/combobox-view.tsx",
+            "packages/desktop/src/components/standard/combobox.test.tsx",
+            "packages/desktop/src/lib/ipc.ts",
+        ],
+    );
+    declare_element(root, "Desktop", "package", &["./packages/desktop/src/"]);
+    declare_element(
+        root,
+        "Desktop.Components.Standard.Combobox",
+        "module",
+        &[
+            "./packages/desktop/src/components/standard/combobox.tsx",
+            "./packages/desktop/src/components/standard/combobox-view.tsx",
+        ],
+    );
+
+    let suites = vec![filter_suite(
+        "packages/desktop",
+        TestFramework::Vitest,
+        Vec::new(),
+    )];
+    let files = vec!["packages/desktop/src/components/standard/combobox.test.tsx".to_owned()];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "packages/desktop/src/components/standard/combobox-view.tsx".to_owned(),
+            "packages/desktop/src/components/standard/combobox.tsx".to_owned(),
+        ],
+        "归属取同名源码 FQN（非 Desktop 根兜底）→ 模块全部源文件字典序入面；测试文件自身与 src/lib/ipc.ts 不入"
+    );
+}
+
+/// 边界（D-2）：同名源码在盘但**无主**（不被任何元素覆盖）→ 回退取测试文件自身
+/// 归属（含点）并展开该模块源文件；测试文件被测试标记过滤、无主源码不属该模块。
+#[test]
+fn 归桶模块展开_同名源码在盘但无主回退测试文件自身归属() {
+    let tmp = workspace("owner-fallback");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "packages/desktop/src/components/standard/combobox.tsx",
+            "packages/desktop/src/components/standard/combobox-view.tsx",
+            "packages/desktop/src/components/standard/combobox.test.tsx",
+        ],
+    );
+    // 模块 path 不含 combobox.tsx（同名源码在盘但无主）
+    declare_element(
+        root,
+        "Desktop.Components.Standard.Combobox",
+        "module",
+        &[
+            "./packages/desktop/src/components/standard/combobox.test.tsx",
+            "./packages/desktop/src/components/standard/combobox-view.tsx",
+        ],
+    );
+
+    let suites = vec![filter_suite(
+        "packages/desktop",
+        TestFramework::Vitest,
+        Vec::new(),
+    )];
+    let files = vec!["packages/desktop/src/components/standard/combobox.test.tsx".to_owned()];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["packages/desktop/src/components/standard/combobox-view.tsx".to_owned()],
+        "回退取测试文件自身归属 → 该模块源文件；测试文件被测试标记过滤、无主源码不属该模块"
+    );
+}
+
+/// 正向（AC-2）：测试文件**无同名源码**（反推出的 `use-agent-session.throttle.tsx`
+/// 不在盘）→ 取测试文件自身归属并展开该模块源文件。
+#[test]
+fn 归桶模块展开_无同名源码取测试文件自身归属() {
+    let tmp = workspace("no-source");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "packages/desktop/src/hooks/use-agent-session.ts",
+            "packages/desktop/src/hooks/use-agent-session-state.ts",
+            "packages/desktop/src/hooks/use-agent-session.throttle.test.tsx",
+        ],
+    );
+    declare_element(root, "Desktop", "composite", &[]);
+    declare_element(
+        root,
+        "Desktop.Hooks.AgentSession",
+        "module",
+        &["./packages/desktop/src/hooks/"],
+    );
+
+    let suites = vec![filter_suite(
+        "packages/desktop",
+        TestFramework::Vitest,
+        Vec::new(),
+    )];
+    let files = vec!["packages/desktop/src/hooks/use-agent-session.throttle.test.tsx".to_owned()];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "packages/desktop/src/hooks/use-agent-session-state.ts".to_owned(),
+            "packages/desktop/src/hooks/use-agent-session.ts".to_owned(),
+        ],
+        "取测试文件自身归属 → 模块全部源文件字典序入面；测试文件自身不入"
+    );
+}
+
+/// 正向（AC-2）：`__tests__/` 形态（`derive_source_file` 返回 `None`）→ 取测试
+/// 文件自身归属并展开该模块源文件。
+#[test]
+fn 归桶模块展开_双下划线tests形态取自身归属() {
+    let tmp = workspace("dunder-tests");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/a.ts",
+            "app/src/b.tsx",
+            "app/src/__tests__/helper.ts",
+        ],
+    );
+    declare_element(root, "App", "composite", &[]);
+    declare_element(root, "App.Components", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let files = vec!["app/src/__tests__/helper.ts".to_owned()];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned(), "app/src/b.tsx".to_owned()],
+        "取测试文件自身归属 → 模块全部源文件；`__tests__/` 内测试文件不入面"
+    );
+}
+
+/// 正向（AC-2）：`.spec.` 形态——反推同名源码（`b.tsx`）在盘且有主 → 取该源码
+/// 归属并展开模块全部源文件。
+#[test]
+fn 归桶模块展开_spec形态反推同名源码归属() {
+    let tmp = workspace("spec-marker");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/b.tsx",
+            "app/src/b.spec.tsx",
+            "app/src/form-a.tsx",
+            "app/src/form-b.tsx",
+        ],
+    );
+    declare_element(root, "App", "composite", &[]);
+    declare_element(root, "App.Views", "composite", &[]);
+    declare_element(root, "App.Views.Form", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let files = vec!["app/src/b.spec.tsx".to_owned()];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "app/src/b.tsx".to_owned(),
+            "app/src/form-a.tsx".to_owned(),
+            "app/src/form-b.tsx".to_owned(),
+        ],
+        "`.spec.` 形态归属取 App.Views.Form → 模块全部源文件；测试文件自身不入"
+    );
+}
+
+/// 边界：同一次调用多个测试文件变更（跨两模块）——桶内 = 两模块源文件并集，
+/// 字典序去重，且与逐文件独立调用的并集一致（归属上下文一次构建、全循环复用）。
+#[test]
+fn 归桶模块展开_多测试文件变更取各模块并集且与逐文件调用一致() {
+    let tmp = workspace("multi-files");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/alpha/a.ts",
+            "app/alpha/c.ts",
+            "app/alpha/a.test.ts",
+            "app/alpha/c.test.ts",
+            "app/beta/b.ts",
+            "app/beta/b.test.ts",
+        ],
+    );
+    declare_element(root, "App", "composite", &[]);
+    declare_element(root, "App.Alpha", "module", &["./app/alpha/"]);
+    declare_element(root, "App.Beta", "module", &["./app/beta/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let files = vec![
+        "app/alpha/a.test.ts".to_owned(),
+        "app/alpha/c.test.ts".to_owned(),
+        "app/beta/b.test.ts".to_owned(),
+    ];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "app/alpha/a.ts".to_owned(),
+            "app/alpha/c.ts".to_owned(),
+            "app/beta/b.ts".to_owned(),
+        ],
+        "两模块源文件并集、字典序去重无重复"
+    );
+
+    let mut union: Vec<String> = Vec::new();
+    for file in &files {
+        union.extend(
+            bucket_suites(root, &suites, std::slice::from_ref(file))[0]
+                .files
+                .clone(),
+        );
+    }
+    union.sort();
+    union.dedup();
+    assert_eq!(
+        union, buckets[0].files,
+        "批量结果与逐文件独立调用并集一致（上下文一次构建、全循环复用）"
+    );
+}
+
+/// 边界：测试文件变更 + 同模块源文件变更同批——桶内 = 该模块全部源文件，无重复项。
+#[test]
+fn 归桶模块展开_测试文件与同模块源文件同批不重复() {
+    let tmp = workspace("mixed-batch");
+    let root = tmp.path();
+    touch(
+        root,
+        &["app/alpha/a.ts", "app/alpha/a2.ts", "app/alpha/a.test.ts"],
+    );
+    declare_element(root, "App.Alpha", "module", &["./app/alpha/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let files = vec![
+        "app/alpha/a.test.ts".to_owned(),
+        "app/alpha/a2.ts".to_owned(),
+    ];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/alpha/a.ts".to_owned(), "app/alpha/a2.ts".to_owned()],
+        "模块全部源文件、排序去重恰两条"
+    );
+}
+
+/// 边界：三个 js 框架桶（Jest / Vitest / VitePlus）同形夹具——`mutation_tool`
+/// 均 `Some(Stryker)`，模块展开同口径生效。
+#[test]
+fn 归桶模块展开_三js框架同口径生效() {
+    let tmp = workspace("js-frameworks");
+    let root = tmp.path();
+    touch(root, &["app/src/a.ts", "app/src/a.test.ts"]);
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let files = vec!["app/src/a.test.ts".to_owned()];
+    for framework in [
+        TestFramework::Jest,
+        TestFramework::Vitest,
+        TestFramework::VitePlus,
+    ] {
+        assert_eq!(
+            mutation_tool(&framework),
+            Some(MutationTool::Stryker),
+            "{framework:?} → Stryker"
+        );
+        let suites = vec![filter_suite("app", framework, Vec::new())];
+        let buckets = bucket_suites(root, &suites, &files);
+        assert_eq!(
+            buckets[0].tool,
+            Some(MutationTool::Stryker),
+            "桶执行器 = Stryker"
+        );
+        assert_eq!(
+            buckets[0].files,
+            vec!["app/src/a.ts".to_owned()],
+            "{:?} 桶模块展开同口径",
+            buckets[0].framework
+        );
+    }
+}
+
+/// 异常（D-8 删除面）：测试文件已不在盘 → `is_file()` 守卫拦下，不展开也不反推
+/// ⇒ 全桶滤空（下游 `EmptyDiff` skip）。
+#[test]
+fn 归桶模块展开_测试文件已删除不展开也不反推() {
+    let tmp = workspace("deleted");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "packages/desktop/src/components/standard/combobox.tsx",
+            "packages/desktop/src/components/standard/combobox-view.tsx",
+        ],
+    );
+    declare_element(
+        root,
+        "Desktop.Components.Standard.Combobox",
+        "module",
+        &[
+            "./packages/desktop/src/components/standard/combobox.tsx",
+            "./packages/desktop/src/components/standard/combobox-view.tsx",
+        ],
+    );
+
+    let suites = vec![filter_suite(
+        "packages/desktop",
+        TestFramework::Vitest,
+        Vec::new(),
+    )];
+    let files = vec!["packages/desktop/src/components/standard/combobox.test.tsx".to_owned()];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert!(
+        buckets[0].files.is_empty(),
+        "已删除测试文件不驱动任何源码突变: {:?}",
+        buckets[0].files
+    );
+}
+
+/// 异常：模型诊断非空（非法 `kind`）→ `graph_view` 诊断非空 ⇒ 元素表空 ⇒ 全部
+/// 无主 ⇒ 现状路径：仅同名源码入面，模块其余源文件不入面。
+#[test]
+fn 归桶模块展开_模型诊断非空走现状路径() {
+    let tmp = workspace("broken-model");
+    let root = tmp.path();
+    touch(
+        root,
+        &["app/src/a.ts", "app/src/a2.ts", "app/src/a.test.ts"],
+    );
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+    declare_broken_model(root);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let files = vec!["app/src/a.test.ts".to_owned()];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "诊断非空 → 无主 → 现状：仅同名源码入面，a2.ts 不入面"
+    );
+}
+
+/// 异常（AC-3 根兜底）：FQN 为顶层元素（无点）+ 无同名源码 → 不展开、不驱动
+/// 突变 ⇒ 桶空（全桶滤空 ⇒ `EmptyDiff` skip）；`Desktop` 与 `Backend` 两形态同判。
+#[test]
+fn 归桶模块展开_根兜底且无同名源码不驱动() {
+    let tmp = workspace("root-fallback-desktop");
+    let root = tmp.path();
+    touch(root, &["packages/desktop/src/lib/ipc-contract.test.ts"]);
+    declare_element(root, "Desktop", "package", &["./packages/desktop/src/"]);
+    declare_element(
+        root,
+        "Desktop.Hooks",
+        "module",
+        &["./packages/desktop/src/hooks/"],
+    );
+
+    let suites = vec![filter_suite(
+        "packages/desktop",
+        TestFramework::Vitest,
+        Vec::new(),
+    )];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["packages/desktop/src/lib/ipc-contract.test.ts".to_owned()],
+    );
+    assert!(
+        buckets[0].files.is_empty(),
+        "顶层 Desktop（无点）+ 无同名源码 → 不驱动: {:?}",
+        buckets[0].files
+    );
+
+    let tmp = workspace("root-fallback-backend");
+    let root = tmp.path();
+    touch(root, &["app/src/lib/ipc-contract.test.ts"]);
+    declare_element(root, "Backend", "package", &["./app/src/"]);
+    declare_element(root, "Backend.Hooks", "module", &["./app/src/hooks/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["app/src/lib/ipc-contract.test.ts".to_owned()],
+    );
+    assert!(
+        buckets[0].files.is_empty(),
+        "顶层 Backend（无点）+ 无同名源码 → 不驱动: {:?}",
+        buckets[0].files
+    );
+}
+
+/// 边界（AC-3 根兜底 + 有同名源码）：顶层 FQN 不展开，走现状
+/// `push_inferred_source`——仅同名源码入面，同目录其余文件不入。
+#[test]
+fn 归桶模块展开_根兜底有同名源码走反推() {
+    let tmp = workspace("root-fallback-source");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "packages/desktop/src/lib/ipc.ts",
+            "packages/desktop/src/lib/other.ts",
+            "packages/desktop/src/lib/ipc.test.ts",
+        ],
+    );
+    declare_element(root, "Desktop", "package", &["./packages/desktop/src/"]);
+
+    let suites = vec![filter_suite(
+        "packages/desktop",
+        TestFramework::Vitest,
+        Vec::new(),
+    )];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["packages/desktop/src/lib/ipc.test.ts".to_owned()],
+    );
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["packages/desktop/src/lib/ipc.ts".to_owned()],
+        "顶层 FQN 不展开 → 仅同名源码入面；other.ts 不入面"
+    );
+}
+
+/// 边界（AC-4 阈值超限）：模块候选 5001 行（est = 3000.6 > 3000）→ 不展开，
+/// 回退现状仅同名源码入面。
+#[test]
+fn 归桶模块展开_估算阈值超限不展开回退同名源码() {
+    let tmp = workspace("limit-over");
+    let root = tmp.path();
+    write_line_file(root, "app/src/heavy.ts", 5000);
+    write_line_file(root, "app/src/heavy-view.ts", 1);
+    touch(root, &["app/src/heavy.test.ts"]);
+    declare_element(root, "App.Heavy", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/heavy.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/heavy.ts".to_owned()],
+        "est 3000.6 > 3000 → 不展开；仅同名源码入面（heavy-view.ts 不入面）"
+    );
+}
+
+/// 边界（AC-4 阈值恰不超）：候选 5000 行（est = 3000.0，`> 3000.0` 为假）→ 展开，
+/// 模块全部候选源文件入面。
+#[test]
+fn 归桶模块展开_估算阈值恰不超照常展开() {
+    let tmp = workspace("limit-equal");
+    let root = tmp.path();
+    write_line_file(root, "app/src/heavy.ts", 4999);
+    write_line_file(root, "app/src/heavy-view.ts", 1);
+    touch(root, &["app/src/heavy.test.ts"]);
+    declare_element(root, "App.Heavy", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/heavy.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "app/src/heavy-view.ts".to_owned(),
+            "app/src/heavy.ts".to_owned(),
+        ],
+        "est 3000.0 不超阈 → 展开（模块全部候选源文件）"
+    );
+}
+
+/// 边界（AC-4 超限 + 无同名源码）：候选 5001 行超阈 → 回退现状，但无同名源码可
+/// 反推 ⇒ 不驱动 ⇒ 桶空（全桶滤空 ⇒ `EmptyDiff` skip）。
+#[test]
+fn 归桶模块展开_超限且无同名源码不驱动() {
+    let tmp = workspace("limit-no-source");
+    let root = tmp.path();
+    write_line_file(root, "app/src/heavy.ts", 5000);
+    write_line_file(root, "app/src/heavy-view.ts", 1);
+    touch(root, &["app/src/__tests__/helper.ts"]);
+    declare_element(root, "App.Heavy", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/__tests__/helper.ts".to_owned()]);
+
+    assert!(
+        buckets[0].files.is_empty(),
+        "超限 + 无同名源码 → 不驱动突变: {:?}",
+        buckets[0].files
+    );
+}
+
+/// 边界（D-6 候选集口径）：估算只取经同一过滤链后的候选——不可插桩的 5001 行
+/// `big.md` 不进候选集，故 1 行 `a.ts`（est = 0.6）照常展开。
+#[test]
+fn 归桶模块展开_估算候选集只取过滤链后的文件() {
+    let tmp = workspace("limit-candidate");
+    let root = tmp.path();
+    write_line_file(root, "app/src/docs/big.md", 5001);
+    write_line_file(root, "app/src/a.ts", 1);
+    touch(root, &["app/src/a.test.ts"]);
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "候选集只含过滤链后的 a.ts（0.6 ≤ 3000）→ 展开；big.md 不入面"
+    );
+}
+
+/// 正向（AC-5）：源文件变更不扩展——只入变更文件本身。
+#[test]
+fn 归桶_源文件变更不扩展() {
+    let tmp = workspace("source-no-expand");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "packages/desktop/src/components/standard/combobox.tsx",
+            "packages/desktop/src/components/standard/combobox-view.tsx",
+        ],
+    );
+    declare_element(
+        root,
+        "Desktop.Components.Standard.Combobox",
+        "module",
+        &[
+            "./packages/desktop/src/components/standard/combobox.tsx",
+            "./packages/desktop/src/components/standard/combobox-view.tsx",
+        ],
+    );
+
+    let suites = vec![filter_suite(
+        "packages/desktop",
+        TestFramework::Vitest,
+        Vec::new(),
+    )];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["packages/desktop/src/components/standard/combobox.tsx".to_owned()],
+    );
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["packages/desktop/src/components/standard/combobox.tsx".to_owned()],
+        "源文件变更只入自身；同模块 combobox-view.tsx 不入面"
+    );
+}
+
+/// 回归（AC-5）：源文件变更不读模型、不受模型状态影响（模型停摆同样照常入桶）。
+#[test]
+fn 归桶_源文件变更不受模型状态影响() {
+    let tmp = workspace("source-model-agnostic");
+    let root = tmp.path();
+    touch(root, &["app/src/a.ts"]);
+    declare_broken_model(root);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "源文件照常入桶（不读模型、不受模型状态影响）"
+    );
+}
+
+/// 正向（AC-6）：子元素不并入——展开只取 `owner_of == fqn` 的源文件（最长前缀
+/// 归属天然排除子元素 `path` 内文件）。
+#[test]
+fn 归桶模块展开_子元素源文件不并入() {
+    let tmp = workspace("child-excluded");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/components/button.tsx",
+            "app/src/components/combobox.tsx",
+            "app/src/components/list.tsx",
+            "app/src/components/list.test.tsx",
+        ],
+    );
+    declare_element(root, "App", "composite", &[]);
+    declare_element(root, "App.Components", "module", &["./app/src/components/"]);
+    declare_element(
+        root,
+        "App.Components.Combobox",
+        "module",
+        &["./app/src/components/combobox.tsx"],
+    );
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["app/src/components/list.test.tsx".to_owned()],
+    );
+
+    assert_eq!(
+        buckets[0].files,
+        vec![
+            "app/src/components/button.tsx".to_owned(),
+            "app/src/components/list.tsx".to_owned(),
+        ],
+        "展开 App.Components 只取 owner_of == App.Components；子元素文件 combobox.tsx 不入面"
+    );
+}
+
+/// 正向（AC-6 过滤链 · excludes 全桶消费）：模块展开的候选同样过 excludes。
+#[test]
+fn 归桶模块展开_过滤链excludes全桶消费() {
+    let tmp = workspace("chain-excludes");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/a.ts",
+            "app/src/a.test.ts",
+            "app/src/generated/bindings.ts",
+        ],
+    );
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite(
+        "app",
+        TestFramework::Vitest,
+        vec!["**/generated/**"],
+    )];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "generated/bindings.ts 被 excludes 命中不入任何桶"
+    );
+}
+
+/// 正向（AC-6 过滤链 · `.i.*`）：生成物不入面。
+#[test]
+fn 归桶模块展开_过滤链i文件不入面() {
+    let tmp = workspace("chain-interface");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/a.ts",
+            "app/src/a.test.ts",
+            "app/src/gen.i.ts",
+            "app/src/gen.i.tsx",
+        ],
+    );
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "`.i.*` 生成物不入面"
+    );
+}
+
+/// 正向（AC-6 过滤链 · 可插桩 allowlist）：白名单外扩展名与无扩展名文件不入面。
+#[test]
+fn 归桶模块展开_过滤链可插桩allowlist() {
+    let tmp = workspace("chain-allowlist");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/a.ts",
+            "app/src/a.test.ts",
+            "app/README.md",
+            "app/styles.css",
+            "app/package.json",
+            "app/logo.png",
+            "app/Makefile",
+        ],
+    );
+    declare_element(root, "App.Mod", "module", &["./app/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "白名单外扩展名与无扩展名文件不入面"
+    );
+}
+
+/// 正向（AC-6 过滤链 · 测试文件剔除）：模块目录内的其余测试文件不入面（也不触发
+/// 二次展开）。
+#[test]
+fn 归桶模块展开_过滤链测试文件剔除() {
+    let tmp = workspace("chain-test-files");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/a.ts",
+            "app/src/a.test.ts",
+            "app/src/b.spec.tsx",
+            "app/src/__tests__/helper.ts",
+        ],
+    );
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "测试文件全部剔除（含 `__tests__/` 形态）"
+    );
+}
+
+/// 正向（AC-6 各按 `best_bucket_index` 入桶）：跨两 suite 的模块源文件各按最长
+/// 前缀落各自桶。
+#[test]
+fn 归桶模块展开_跨桶按最长前缀各自入桶() {
+    let tmp = workspace("chain-cross-bucket");
+    let root = tmp.path();
+    touch(
+        root,
+        &["app/src/a.ts", "app/src/a.test.ts", "app/admin/b.ts"],
+    );
+    declare_element(root, "App.Module", "module", &["./app/"]);
+
+    let suites = vec![
+        filter_suite("app", TestFramework::Vitest, Vec::new()),
+        filter_suite("app/admin", TestFramework::Jest, Vec::new()),
+    ];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "vitest 桶按最长前缀收 app/src/a.ts"
+    );
+    assert_eq!(
+        buckets[1].files,
+        vec!["app/admin/b.ts".to_owned()],
+        "jest 桶按最长前缀收 app/admin/b.ts"
+    );
+}
+
+/// 边界（D-7）：模块展开只入 Stryker 桶——rust 桶只收变更文件本身。
+#[test]
+fn 归桶模块展开_只入stryker桶() {
+    let tmp = workspace("stryker-only");
+    let root = tmp.path();
+    touch(
+        root,
+        &["app/src/a.ts", "app/src/a.test.ts", "src-tauri/src/lib.rs"],
+    );
+    declare_element(root, "App.Root", "module", &["./app/", "./src-tauri/"]);
+
+    let suites = vec![
+        filter_suite("app", TestFramework::Vitest, Vec::new()),
+        filter_suite("src-tauri", TestFramework::Rust, Vec::new()),
+    ];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "vitest 桶含模块源文件"
+    );
+    assert!(
+        buckets[1].files.is_empty(),
+        "rust 桶不收模块展开面（只收变更文件本身）: {:?}",
+        buckets[1].files
+    );
+}
+
+/// 边界：模块 `path` 列出盘上不存在的文件 → 谓词 `is_file()` 拦下，不入面。
+#[test]
+fn 归桶模块展开_path列不存在文件不入面() {
+    let tmp = workspace("missing-path-entry");
+    let root = tmp.path();
+    touch(root, &["app/src/a.ts", "app/src/a.test.ts"]);
+    declare_element(
+        root,
+        "App.Mod",
+        "module",
+        &["./app/src/missing.ts", "./app/src/a.ts"],
+    );
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &["app/src/a.test.ts".to_owned()]);
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "不存在文件不入面"
+    );
+}
+
+/// 边界：重复命中（同模块源文件与其测试文件同批）→ 排序去重恰一条。
+#[test]
+fn 归桶模块展开_重复命中排序去重() {
+    let tmp = workspace("dedup");
+    let root = tmp.path();
+    touch(root, &["app/src/a.ts", "app/src/a.test.ts"]);
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["app/src/a.ts".to_owned(), "app/src/a.test.ts".to_owned()],
+    );
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned()],
+        "排序去重恰一条"
+    );
+}
+
+/// 边界：空输入——`files = []` 各桶为空；`suites = []` 时 `buckets` 空；均不
+/// panic 且不读模型（停摆模型在盘也不影响）。
+#[test]
+fn 归桶_空输入不panic且不读模型() {
+    let tmp = workspace("empty-input");
+    let root = tmp.path();
+    declare_broken_model(root);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+    assert_eq!(buckets.len(), 1, "一 suite 一桶");
+    assert!(buckets[0].files.is_empty(), "空编辑集 → 桶内为空");
+
+    let none = bucket_suites(root, &[], &["app/src/a.test.ts".to_owned()]);
+    assert!(none.is_empty(), "suites = [] → buckets 空");
+}
+
+/// 边界：路径形态归一——反斜杠与前导 `/` 归一 POSIX 后照常归桶；空串不 panic
+/// 且不入桶。
+#[test]
+fn 归桶_路径形态归一含空串反斜杠与前导斜杠() {
+    let tmp = workspace("path-shapes");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/src/a.ts",
+            "app/src/a.test.ts",
+            "app/src/b.ts",
+            "app/src/b.test.ts",
+        ],
+    );
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &[
+            String::new(),
+            "app\\src\\a.test.ts".to_owned(),
+            "/app/src/b.test.ts".to_owned(),
+        ],
+    );
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.ts".to_owned(), "app/src/b.ts".to_owned()],
+        "反斜杠与前导 `/` 归一后照常归桶；空串不 panic 且不入桶"
+    );
+}
+
+/// 边界：超长测试文件路径（>1000 字符、无匹配桶）与含空格 / emoji 的路径——均
+/// 不 panic；超长无桶匹配不入面，emoji / 空格路径按同口径归一后展开入面。
+#[test]
+fn 归桶_超长与特殊字符路径不panic() {
+    let tmp = workspace("long-special");
+    let root = tmp.path();
+    touch(root, &["app/src/变更 表😀.ts", "app/src/变更 表😀.test.ts"]);
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let long_path = format!("{}/a.test.ts", "z".repeat(1200));
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &[long_path.clone(), "app/src/变更 表😀.test.ts".to_owned()],
+    );
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/变更 表😀.ts".to_owned()],
+        "超长路径无桶匹配不入面；emoji / 空格路径归一后展开入面"
+    );
+    assert!(!buckets[0].files.contains(&long_path), "超长路径不入面");
+}
+
+/// 边界：超大编辑集（200 个测试文件跨 50 模块）——不 panic；桶内为各模块源文件
+/// 并集、字典序去重。
+#[test]
+fn 归桶_超大编辑集跨五十模块并集字典序去重() {
+    let tmp = workspace("large-input");
+    let root = tmp.path();
+    let mut files: Vec<String> = Vec::new();
+    let mut expected: Vec<String> = Vec::new();
+    for index in 0..50 {
+        let dir = format!("app/m{index:02}");
+        let paths: Vec<String> = vec![
+            format!("{dir}/src.ts"),
+            format!("{dir}/t0.test.ts"),
+            format!("{dir}/t1.test.ts"),
+            format!("{dir}/t2.test.ts"),
+            format!("{dir}/t3.test.ts"),
+        ];
+        for path in &paths {
+            touch(root, &[path.as_str()]);
+        }
+        let module_entry = format!("./{dir}/");
+        declare_element(
+            root,
+            &format!("App.M{index:02}"),
+            "module",
+            &[module_entry.as_str()],
+        );
+        files.extend(paths[1..].iter().cloned());
+        expected.push(format!("{dir}/src.ts"));
+    }
+    expected.sort();
+
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &files);
+
+    assert_eq!(files.len(), 200, "200 个测试文件");
+    assert_eq!(
+        buckets[0].files, expected,
+        "桶内为 50 模块源文件并集、字典序去重"
+    );
+}
+
+/// 回归（AC-7）：rust 桶零变化——rust 测试文件照入桶（`--in-diff` 自滤 ⇒ 0 突变
+/// 体现状不变），模块展开不适用。
+#[test]
+fn 归桶_rust桶测试文件照入零变化() {
+    let tmp = workspace("rust-bucket");
+    let root = tmp.path();
+    touch(root, &["crates/core/checks/src/reuse_test.rs"]);
+    declare_element(
+        root,
+        "Crates.Core.Checks",
+        "module",
+        &["./crates/core/checks/"],
+    );
+
+    let suites = vec![filter_suite(
+        "crates/core/checks",
+        TestFramework::Rust,
+        Vec::new(),
+    )];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["crates/core/checks/src/reuse_test.rs".to_owned()],
+    );
+
+    assert_eq!(
+        buckets[0].files,
+        vec!["crates/core/checks/src/reuse_test.rs".to_owned()],
+        "rust 桶照入测试文件（模块展开不适用）"
+    );
+}
+
+/// 回归（AC-7）：node-test 桶（`tool = None`）不受 Stryker 桶过滤约束——测试文件
+/// 照入桶、不触发模块展开。
+#[test]
+fn 归桶_node_test桶测试文件照入不展开() {
+    let tmp = workspace("node-test-bucket");
+    let root = tmp.path();
+    touch(root, &["app/src/a.test.ts", "app/src/a.ts"]);
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+
+    let suites = vec![filter_suite("app", TestFramework::NodeTest, Vec::new())];
+    let buckets = bucket_suites(
+        root,
+        &suites,
+        &["app/src/a.test.ts".to_owned(), "app/src/a.ts".to_owned()],
+    );
+
+    assert_eq!(buckets[0].tool, None, "node-test 无突变执行器");
+    assert_eq!(
+        buckets[0].files,
+        vec!["app/src/a.test.ts".to_owned(), "app/src/a.ts".to_owned()],
+        "过滤 tool-scoped：测试文件照入桶、不触发模块展开"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `owned_module_sources()`：元素 `path` 展开 + 走盘剪枝 + `owner_of == fqn` 过滤
+// ---------------------------------------------------------------------------
+
+/// 夹具：取模型里的元素并枚举其拥有的源文件。
+fn owned_sources_of(root: &Path, fqn: &str) -> Vec<String> {
+    let ownership = load_module_ownership(root);
+    let element = ownership
+        .elements
+        .iter()
+        .find(|element| element.fqn == fqn)
+        .unwrap_or_else(|| panic!("模型缺元素 {fqn}"));
+    owned_module_sources(root, element, &ownership.owners)
+}
+
+/// 正向（D-4）：`path` 条目归一（剥 `./`、去尾 `/`、`\` → `/`）+ 目录递归 → repo
+/// 相对 POSIX 候选并集、字典序去重。
+#[test]
+fn owned_module_sources_条目归一与目录递归() {
+    let tmp = workspace("owned-normalize");
+    let root = tmp.path();
+    touch(root, &["app/src/standard/x.ts", "app/src/shared/y.ts"]);
+    declare_element(
+        root,
+        "App.Root",
+        "module",
+        &["./app/src/standard/", "app\\src\\shared\\"],
+    );
+
+    assert_eq!(
+        owned_sources_of(root, "App.Root"),
+        vec![
+            "app/src/shared/y.ts".to_owned(),
+            "app/src/standard/x.ts".to_owned(),
+        ],
+        "两目录候选并集、字典序去重（repo 相对 POSIX）"
+    );
+}
+
+/// 正向：文件型条目直取（不经目录枚举）。
+#[test]
+fn owned_module_sources_文件型条目直取() {
+    let tmp = workspace("owned-file-entry");
+    let root = tmp.path();
+    touch(root, &["app/src/a.ts"]);
+    declare_element(root, "App.Mod", "module", &["./app/src/a.ts"]);
+
+    assert_eq!(
+        owned_sources_of(root, "App.Mod"),
+        vec!["app/src/a.ts".to_owned()],
+        "文件型条目即候选"
+    );
+}
+
+/// 边界：走盘剪枝——dot 目录与 `EXCLUDED_DIR_NAMES` 六名皆剪，只收普通文件。
+#[test]
+fn owned_module_sources_走盘剪枝dot与排除目录名() {
+    let tmp = workspace("owned-prune");
+    let root = tmp.path();
+    touch(
+        root,
+        &[
+            "app/.hidden/x.ts",
+            "app/node_modules/x.ts",
+            "app/dist/x.ts",
+            "app/build/x.ts",
+            "app/target/x.ts",
+            "app/coverage/x.ts",
+            "app/_stryker-tmp/x.ts",
+            "app/src/keep.ts",
+        ],
+    );
+    declare_element(root, "App.Root", "module", &["./app/"]);
+
+    assert_eq!(
+        owned_sources_of(root, "App.Root"),
+        vec!["app/src/keep.ts".to_owned()],
+        "dot 目录 + EXCLUDED_DIR_NAMES 六名剪枝；只收普通文件"
+    );
+}
+
+/// 边界（AC-6）：`owner_of == fqn` 过滤——子元素与兄弟元素 `path` 内的文件排除。
+#[test]
+fn owned_module_sources_只保留owner_of等于本fqn的文件() {
+    let tmp = workspace("owned-filter");
+    let root = tmp.path();
+    touch(root, &["app/a.ts", "app/child/c.ts", "app/other/o.ts"]);
+    declare_element(root, "App", "composite", &[]);
+    declare_element(root, "App.Root", "module", &["./app/"]);
+    declare_element(root, "App.Root.Child", "module", &["./app/child/"]);
+    declare_element(root, "App.Other", "module", &["./app/other/"]);
+
+    assert_eq!(
+        owned_sources_of(root, "App.Root"),
+        vec!["app/a.ts".to_owned()],
+        "仅 app/a.ts 保留（子元素 / 兄弟元素文件排除）"
+    );
+}
+
+/// 异常：路径条目指向不存在的文件 → 候选为空，不 panic、不 Err，零副作用。
+#[test]
+fn owned_module_sources_不存在文件候选为空() {
+    let tmp = workspace("owned-missing");
+    let root = tmp.path();
+    declare_element(root, "App.Mod", "module", &["./app/src/missing.ts"]);
+    let before = tree_snapshot(root);
+
+    assert!(
+        owned_sources_of(root, "App.Mod").is_empty(),
+        "不存在文件候选为空（不 panic、不 Err）"
+    );
+    assert_eq!(tree_snapshot(root), before, "零写盘（工作区文件树零变化）");
+}
+
+/// 异常：路径条目指向空目录 → 候选为空，不 panic、不 Err，零副作用。
+#[test]
+fn owned_module_sources_空目录候选为空() {
+    let tmp = workspace("owned-empty-dir");
+    let root = tmp.path();
+    fs::create_dir_all(root.join("app/src/empty")).expect("建空目录");
+    declare_element(root, "App.Mod", "module", &["./app/src/empty/"]);
+    let before = tree_snapshot(root);
+
+    assert!(
+        owned_sources_of(root, "App.Mod").is_empty(),
+        "空目录候选为空（不 panic、不 Err）"
+    );
+    assert_eq!(tree_snapshot(root), before, "零写盘");
+}
+
+/// 异常：路径条目指向不可读目录（文件下的伪子路径，`is_dir()` / `read_dir()`
+/// 皆不可达）→ 候选为空，不 panic、不 Err，零副作用。
+#[test]
+fn owned_module_sources_不可读目录候选为空() {
+    let tmp = workspace("owned-unreadable-dir");
+    let root = tmp.path();
+    touch(root, &["app/src/keep.ts"]);
+    declare_element(
+        root,
+        "App.Mod",
+        "module",
+        &["./app/src/keep.ts/sub", "./app/src/keep.ts"],
+    );
+    let before = tree_snapshot(root);
+
+    assert_eq!(
+        owned_sources_of(root, "App.Mod"),
+        vec!["app/src/keep.ts".to_owned()],
+        "不可读目录条目跳过（不 panic、不 Err），在盘条目照常入列"
+    );
+    assert_eq!(tree_snapshot(root), before, "零写盘");
+}
+
+/// 边界：超长路径条目（>1000 字符）与含空格 / emoji 的路径条目——不 panic，归一
+/// 与排序结果确定（repo 相对 POSIX）。
+#[test]
+fn owned_module_sources_超长与特殊字符条目结果确定() {
+    let tmp = workspace("owned-long-special");
+    let root = tmp.path();
+    touch(root, &["app/src/变更 表😀/x.ts"]);
+    let long_dir = format!("./{}/", "a".repeat(1200));
+    declare_element(root, "App.Long", "module", &[long_dir.as_str()]);
+    declare_element(root, "App.Emoji", "module", &["./app/src/变更 表😀/"]);
+
+    assert!(
+        owned_sources_of(root, "App.Long").is_empty(),
+        "超长条目候选为空且不 panic"
+    );
+    assert_eq!(
+        owned_sources_of(root, "App.Emoji"),
+        vec!["app/src/变更 表😀/x.ts".to_owned()],
+        "含空格 / emoji 条目归一为 repo 相对 POSIX"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `stryker_bucket_for()`：Stryker 桶过滤链单点
+// ---------------------------------------------------------------------------
+
+/// 正向：合法模块源文件（在盘、过 excludes / 可插桩 / 非 `.i.*` / 非测试）→
+/// 返回该文件 `best_bucket_index` 桶下标。
+#[test]
+fn stryker_bucket_for_合法模块源文件返回桶下标() {
+    let tmp = workspace("sbf-ok");
+    let root = tmp.path();
+    touch(root, &["app/src/a.ts"]);
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/a.ts"),
+        Some(0),
+        "合法模块源文件 → Some(桶下标)"
+    );
+}
+
+/// 异常：excludes 命中（任一 suite 的 excludes glob）→ `None`。
+#[test]
+fn stryker_bucket_for_excludes命中返回none() {
+    let tmp = workspace("sbf-excludes");
+    let root = tmp.path();
+    touch(root, &["app/src/generated/bindings.ts"]);
+    let suites = vec![filter_suite(
+        "app",
+        TestFramework::Vitest,
+        vec!["**/generated/**"],
+    )];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/generated/bindings.ts"),
+        None,
+        "excludes 命中 → None"
+    );
+}
+
+/// 异常：文件不在盘 → `None`（空 mutate 清单会走 dry-run 0 mutant 假 Pass 路径）。
+#[test]
+fn stryker_bucket_for_不在盘返回none() {
+    let tmp = workspace("sbf-absent");
+    let root = tmp.path();
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/missing.ts"),
+        None,
+        "不在盘 → None"
+    );
+}
+
+/// 异常：文件不落任何 suite 桶（无最长前缀匹配）→ `None`。
+#[test]
+fn stryker_bucket_for_不落任何桶返回none() {
+    let tmp = workspace("sbf-outside");
+    let root = tmp.path();
+    touch(root, &["other/x.ts"]);
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "other/x.ts"),
+        None,
+        "无最长前缀匹配 → None"
+    );
+}
+
+/// 异常：最长前缀桶非 Stryker（rust 桶）→ `None`。
+#[test]
+fn stryker_bucket_for_非stryker桶返回none() {
+    let tmp = workspace("sbf-rust");
+    let root = tmp.path();
+    touch(root, &["app/src/lib.rs"]);
+    let suites = vec![filter_suite("app", TestFramework::Rust, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/lib.rs"),
+        None,
+        "rust 桶 → None（模块展开只入 Stryker 桶）"
+    );
+}
+
+/// 异常：`.i.*` 生成物 → `None`。
+#[test]
+fn stryker_bucket_for_i文件返回none() {
+    let tmp = workspace("sbf-interface");
+    let root = tmp.path();
+    touch(root, &["app/src/gen.i.ts"]);
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/gen.i.ts"),
+        None,
+        "`.i.*` 生成物 → None"
+    );
+}
+
+/// 异常：不可插桩扩展名 → `None`。
+#[test]
+fn stryker_bucket_for_不可插桩扩展名返回none() {
+    let tmp = workspace("sbf-ext");
+    let root = tmp.path();
+    touch(root, &["app/src/a.md"]);
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/a.md"),
+        None,
+        "不可插桩扩展名 → None"
+    );
+}
+
+/// 异常：测试文件（`.test.` 与 `__tests__/` 两形态）→ `None`。
+#[test]
+fn stryker_bucket_for_测试文件返回none() {
+    let tmp = workspace("sbf-test-file");
+    let root = tmp.path();
+    touch(root, &["app/src/a.test.ts", "app/src/__tests__/helper.ts"]);
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let buckets = bucket_suites(root, &suites, &[]);
+
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/a.test.ts"),
+        None,
+        "`.test.` 标记 → None"
+    );
+    assert_eq!(
+        stryker_bucket_for(root, &suites, &buckets, "app/src/__tests__/helper.ts"),
+        None,
+        "`__tests__/` 目录 → None"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// `push_inferred_source()`：现状路径改调同一谓词后行为逐字不变
+// ---------------------------------------------------------------------------
+
+/// 异常：反推源码不在盘 / 为 `.i.*` 生成物 / 为不可插桩扩展名 → 不入面（零 push、
+/// 零 panic、零写盘）。
+#[test]
+fn push_inferred_source_三种异常面均不入面() {
+    let tmp = workspace("push-inferred");
+    let root = tmp.path();
+    touch(root, &["app/src/gen.i.ts", "app/src/a.md"]);
+    let before = tree_snapshot(root);
+    let suites = vec![filter_suite("app", TestFramework::Vitest, Vec::new())];
+    let mut buckets = bucket_suites(root, &suites, &[]);
+
+    for source in ["app/src/missing.ts", "app/src/gen.i.ts", "app/src/a.md"] {
+        push_inferred_source(root, &suites, &mut buckets, source);
+        assert!(
+            buckets[0].files.is_empty(),
+            "{source} 不入面（谓词拦下，零 push）"
+        );
+    }
+    assert_eq!(tree_snapshot(root), before, "零副作用（零写盘）");
+}
+
+// ---------------------------------------------------------------------------
+// `load_module_ownership()`：模型归属上下文装配
+// ---------------------------------------------------------------------------
+
+/// 正向：健康模型（多元素 + path）→ 元素清单（FQN 序）+ 非空 `OwnerIndex`
+///（`owner_of` 按最长前缀命中）。
+#[test]
+fn load_module_ownership_健康模型返回元素与归属索引() {
+    let tmp = workspace("ownership-healthy");
+    let root = tmp.path();
+    declare_element(root, "App", "package", &["./app/"]);
+    declare_element(root, "App.Alpha", "module", &["./app/alpha/"]);
+    declare_element(root, "App.Beta", "module", &["./app/beta/"]);
+
+    let ownership = load_module_ownership(root);
+    let fqns: Vec<&str> = ownership
+        .elements
+        .iter()
+        .map(|element| element.fqn.as_str())
+        .collect();
+    assert_eq!(fqns, vec!["App", "App.Alpha", "App.Beta"], "元素按 FQN 序");
+
+    assert_eq!(
+        ownership.owners.owner_of("app/alpha/x.ts"),
+        Owner::Element {
+            fqn: "App.Alpha".to_owned()
+        },
+        "最长前缀命中子模块"
+    );
+    assert_eq!(
+        ownership.owners.owner_of("app/other.ts"),
+        Owner::Element {
+            fqn: "App".to_owned()
+        },
+        "模块外但包内 → 包级归属"
+    );
+    assert_eq!(
+        ownership.owners.owner_of("outside/x.ts"),
+        Owner::None,
+        "覆盖范围外 → 无主"
+    );
+}
+
+/// 异常：无模型目录 → 元素表空 + 索引空（`owner_of` 恒 `Owner::None`）；不
+/// panic、不 Err、零副作用。
+#[test]
+fn load_module_ownership_无模型目录为空且零副作用() {
+    let tmp = workspace("ownership-absent");
+    let root = tmp.path();
+    let before = tree_snapshot(root);
+
+    let ownership = load_module_ownership(root);
+    assert!(ownership.elements.is_empty(), "无模型 → 元素表空");
+    assert_eq!(
+        ownership.owners.owner_of("app/src/a.ts"),
+        Owner::None,
+        "空索引 → owner_of 恒 None"
+    );
+    assert_eq!(
+        tree_snapshot(root),
+        before,
+        "零写盘（零 spawn 由纯函数面保证）"
+    );
+}
+
+/// 异常：模型诊断非空（非法 `kind`）→ 元素表空 + 索引空；不 panic、不 Err、
+/// 零副作用。
+#[test]
+fn load_module_ownership_诊断非空为空且零副作用() {
+    let tmp = workspace("ownership-broken");
+    let root = tmp.path();
+    declare_element(root, "App.Mod", "module", &["./app/src/"]);
+    declare_broken_model(root);
+    let before = tree_snapshot(root);
+
+    let ownership = load_module_ownership(root);
+    assert!(ownership.elements.is_empty(), "诊断非空 → 元素表空");
+    assert_eq!(
+        ownership.owners.owner_of("app/src/a.ts"),
+        Owner::None,
+        "空索引 → owner_of 恒 None"
+    );
+    assert_eq!(tree_snapshot(root), before, "零写盘");
+}
+
+/// 边界：模型目录存在但为空目录（无 toml）→ 元素空 + 空索引（等价无主）。
+#[test]
+fn load_module_ownership_空模型目录等价无主() {
+    let tmp = workspace("ownership-empty-dir");
+    let root = tmp.path();
+    fs::create_dir_all(foundation::layout::archi_models_dir(root)).expect("建空模型目录");
+
+    let ownership = load_module_ownership(root);
+    assert!(ownership.elements.is_empty(), "空目录 → 元素表空");
+    assert_eq!(
+        ownership.owners.owner_of("app/src/a.ts"),
+        Owner::None,
+        "空索引 → 等价无主"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 常量锚定：模块展开估算阈值 + 走盘剪枝目录名集合
+// ---------------------------------------------------------------------------
+
+/// 回归：走盘剪枝目录名集合逐字不变（六项；`pub(crate)` 提级后行为零变化）。
+#[test]
+fn EXCLUDED_DIR_NAMES_六项集合逐字不变() {
+    assert_eq!(
+        crate::testexec::EXCLUDED_DIR_NAMES,
+        [
+            "node_modules",
+            "dist",
+            "build",
+            "target",
+            "coverage",
+            "_stryker-tmp",
+        ],
+        "依赖与工具产物目录名六项逐字不变"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 端到端：模块展开驱动 Stryker 段 / 根兜底走 EmptyDiff skip
+// ---------------------------------------------------------------------------
+
+/// 正向（AC-1 / AC-2 端到端）：测试文件变更经模块展开驱动 Stryker 段（不走
+/// `EmptyDiff` skip）——假 node 记录 argv 含 `run <config>`、归并按段报告 90；
+/// mutate 面 = 模块源文件（测试文件自身不入面，由常驻增量文件的裁剪结果证明）。
+#[tokio::test]
+async fn 端到端_模块展开驱动stryker段且测试文件不入mutate面() {
+    let window = SpawnWindow::enter("scope-e2e");
+    let ws = ChainWs::with_config("scope-e2e", VITEST_CONFIG).with_summary();
+    touch(
+        &ws.root,
+        &[
+            "app/src/combobox.tsx",
+            "app/src/combobox-view.tsx",
+            "app/src/combobox.test.tsx",
+        ],
+    );
+    declare_element(&ws.root, "App", "package", &["./app/"]);
+    declare_element(
+        &ws.root,
+        "App.Combobox",
+        "module",
+        &["./app/src/combobox.tsx", "./app/src/combobox-view.tsx"],
+    );
+
+    let suite_cwd = ws.root.join("app");
+    window.install_stryker(&suite_cwd);
+    let mutation_dir = foundation::layout::change_test_reports(&ws.root, ws.change)
+        .join("app_vitest")
+        .join("mutation");
+    fs::create_dir_all(&mutation_dir).expect("建突变报告目录");
+    window.set_out(STRYKER_SEG_PASS);
+    window.set_report(&mutation_dir.join("mutation-seg-0.json"));
+    // 常驻增量文件预置三键（含测试文件自身）——段执行的裁剪结果即 mutate 面
+    let incremental_path = super::report::stryker_incremental_path(&mutation_dir);
+    fs::write(
+        &incremental_path,
+        r#"{"files":{"src/combobox.tsx":{},"src/combobox-view.tsx":{},"src/combobox.test.tsx":{}},"testFiles":{}}"#,
+    )
+    .expect("预置增量文件");
+
+    let files = vec!["app/src/combobox.test.tsx".to_owned()];
+    let outcome = outcome_of(run(&ws, &files).await.expect("端到端应成功"));
+
+    assert_eq!(outcome.skip, None, "模块展开驱动非跳过面");
+    assert_eq!(outcome.conclusion, MutationTestConclusion::Pass);
+    assert_eq!(
+        (outcome.score, outcome.threshold),
+        (90.0, 80.0),
+        "归并按段报告（9 killed / 1 survived → 90）"
+    );
+
+    let records = window.records();
+    assert_eq!(records.len(), 1, "Stryker 段恰一次假 spawn");
+    assert_eq!(records[0].argv[0], "node", "假 node shim 承接");
+    assert_eq!(records[0].argv[2], "run", "argv 含 run <config>");
+    let config_path = mutation_dir.join("mutation-stryker-seg-0.conf.json");
+    assert_eq!(
+        records[0].argv[3],
+        to_posix(&config_path),
+        "argv 末位为临时 config 绝对路径"
+    );
+
+    let incremental: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&incremental_path).expect("常驻增量文件在盘"))
+            .expect("增量文件可解析");
+    let mut keys: Vec<&str> = incremental["files"]
+        .as_object()
+        .expect("files 对象")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec!["src/combobox-view.tsx", "src/combobox.tsx"],
+        "mutate 面 = 模块源文件（测试文件自身不入面）"
+    );
+}
+
+/// 异常（AC-3 端到端）：模型仅顶层 `Desktop`（无点）+ 编辑集 `__tests__/helper.ts`
+///（无同名源码）→ `EmptyDiff` skip：Pass / 0.0 占位 / 计数全零 / 零 spawn /
+/// `summary.json` 字节零回写。
+#[tokio::test]
+async fn 端到端_根兜底无同名源码走emptydiff零spawn() {
+    let window = SpawnWindow::enter("scope-e2e-empty");
+    let ws = ChainWs::with_config("scope-e2e-empty", VITEST_CONFIG).with_summary();
+    touch(&ws.root, &["app/src/__tests__/helper.ts"]);
+    declare_element(&ws.root, "Desktop", "package", &["./app/src/"]);
+    let before = read_summary_bytes(&ws);
+
+    let files = vec!["app/src/__tests__/helper.ts".to_owned()];
+    let outcome = outcome_of(run(&ws, &files).await.expect("EmptyDiff 面恒 Ok"));
+
+    assert_eq!(
+        outcome.conclusion,
+        MutationTestConclusion::Pass,
+        "跳过面恒 Pass"
+    );
+    assert_eq!(
+        outcome.skip,
+        Some(MutationSkipReason::EmptyDiff),
+        "根兜底 + 无同名源码 → EmptyDiff skip"
+    );
+    assert_eq!(
+        (outcome.score, outcome.threshold),
+        (0.0, 0.0),
+        "跳过面占位计"
+    );
+    assert_eq!(
+        (
+            outcome.counts.killed,
+            outcome.counts.survived,
+            outcome.counts.timeout,
+            outcome.counts.compile_error,
+            outcome.counts.runtime_error,
+            outcome.counts.ignored,
+            outcome.counts.total,
+        ),
+        (0, 0, 0, 0, 0, 0, 0),
+        "跳过面计数全零"
+    );
+    assert!(
+        outcome.report_paths.is_empty(),
+        "零报告路径: {:?}",
+        outcome.report_paths
+    );
+    assert!(window.records().is_empty(), "零 spawn（spawn log 零记录）");
+    assert_eq!(
+        read_summary_bytes(&ws),
+        before,
+        "跳过面 summary.json 字节零回写"
+    );
 }

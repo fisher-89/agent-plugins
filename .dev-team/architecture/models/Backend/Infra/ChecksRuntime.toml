@@ -39,3 +39,13 @@ to = "Backend.Core.Orchestration.Port"
 desc = "检查步骤实现本地工具端口"
 apis = ["MutationCounts", "MutationSkipReason", "MutationTestConclusion", "RunFault", "TestExecutionConclusion", "ToolStepOutput"]
 types = ["BoxToolFuture", "MutationRunner", "MutationTestOutcome", "OutputRefSink", "StaticCheckOutcome", "StaticCheckRunner", "TestExecutionOutcome", "TestExecutionRunner"]
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Core.Archi.Dto"
+desc = "突变归桶读架构模型图投影取元素清单（模块归属展开的输入）"
+
+[[relation]]
+from = "Backend.Infra.ChecksRuntime"
+to = "Backend.Core.Archi.Scan"
+desc = "归属索引把源文件归到模块 FQN（测试文件变更按模块展开突变面）"

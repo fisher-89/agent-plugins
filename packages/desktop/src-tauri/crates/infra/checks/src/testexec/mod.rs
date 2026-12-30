@@ -708,8 +708,8 @@ pub(crate) fn newest_input_mtime_ms(scan_roots: &[PathBuf], prune: &[PathBuf]) -
 }
 
 /// 依赖与工具产物目录名（CLI `REUSE_SCAN_EXCLUDED_DIRS` 同集——永不属于
-/// 执行输入）。
-const EXCLUDED_DIR_NAMES: [&str; 6] = [
+/// 执行输入）。模块源文件枚举的走盘剪枝同用本集（`mutation::owned_module_sources`）。
+pub(crate) const EXCLUDED_DIR_NAMES: [&str; 6] = [
     "node_modules",
     "dist",
     "build",

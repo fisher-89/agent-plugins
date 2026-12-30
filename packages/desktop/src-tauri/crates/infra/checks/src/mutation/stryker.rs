@@ -25,13 +25,26 @@ const PER_MUTANT_TEST_RATIO: f64 = 0.1;
 /// 替换、字面量替换），密度由语法形态决定而非项目规模。本仓历史实测 0.603
 /// （`stryker-mutation-cwd-lca`：3 文件 1243 行 → 750 个），与通用值吻合。
 ///
-/// Stryker 无 `--list` 等价物，本密度是突变数的唯一可用来源。
+/// Stryker 无 `--list` 等价物，本密度是突变数的唯一可用来源；模块级突变范围展开
+/// 的阈值判定复用同一口径（[`estimate_mutants`]）。
 const MUTANTS_PER_LINE: f64 = 0.6;
 
 /// 桌面内置 sandbox 排除面（恒注入，先于 workspace 定制项）：变更语料
 /// （`openspec/`，archive 报告树可达数万文件）与架构域（`.dev-team/`）不属于
 /// 被测代码树，复制进 sandbox 只增建置成本。
 const DEFAULT_IGNORE_PATTERNS: [&str; 2] = ["openspec", ".dev-team"];
+
+/// 突变体估算：清单内文件总行数 × [`MUTANTS_PER_LINE`]（读不到的文件不计行）。
+///
+/// 口径单点：Stryker 超时估算与模块级突变范围展开的阈值判定共用本函数。
+pub(crate) fn estimate_mutants(project_root: &Path, files: &[String]) -> f64 {
+    let total_lines: usize = files
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(project_root.join(file)).ok())
+        .map(|source| source.lines().count())
+        .sum();
+    total_lines as f64 * MUTANTS_PER_LINE
+}
 
 /// Stryker 单次执行的 spawn 硬超时。
 ///
@@ -127,13 +140,7 @@ pub(crate) async fn run_suite(
     }
 
     // 突变数估算：文件总行数 × 密度（Stryker 无 `--list` 等价物，只能靠密度）。
-    let total_lines: usize = segment
-        .files
-        .iter()
-        .filter_map(|file| std::fs::read_to_string(segment.project_root.join(file)).ok())
-        .map(|source| source.lines().count())
-        .sum();
-    let estimated_mutants = total_lines as f64 * MUTANTS_PER_LINE;
+    let estimated_mutants = estimate_mutants(segment.project_root, segment.files);
     let spawn_timeout_ms = estimate_timeout_ms(estimated_mutants, round_duration_ms);
 
     let report_path = report::segment_report_path(segment.mutation_dir, segment.index);

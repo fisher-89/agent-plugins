@@ -8,6 +8,8 @@ mod mod_test;
 
 use std::path::{Component, Path, PathBuf};
 
+use archi::dto::{graph_view, ArchiElement};
+use archi::scan::owner::{Owner, OwnerIndex};
 use checks::aggregate::{build_mutation_block, derive_plan_id, merge_mutation_blocks};
 use checks::model::{MutationBlock, MutationMeasured, MutationSegReport, MutationTool};
 use config::{TestFramework, TestSuite};
@@ -54,6 +56,13 @@ pub const SEGMENT_GUARD_MS: u64 = 600_000;
 /// [`segments::static_chunk_size`] 块大小的乘数），MUST NOT 是「实际产出突变体的
 /// 文件数」——后者只数有产出的文件，会把密度虚高数倍，两个口径不可混用。
 pub const EST_MUTANTS_PER_FILE: u64 = 22;
+
+/// 模块级突变范围展开的估算阈值（突变体数）：测试文件所属模块的候选源文件
+/// （经同一过滤链）估突变体数（行数 × `MUTANTS_PER_LINE`）> 本值 → 不展开，
+/// 回退同目录同名源码反推。
+///
+/// 代码常量，MUST NOT 进 `suite.mutation` / config schema。
+pub const MODULE_MUTATION_ESTIMATE_LIMIT: f64 = 3000.0;
 
 /// 段 spawn 硬超时毫秒（防悬挂的**下限**护栏——[`SEGMENT_GUARD_MS`] 是软目标观察
 /// 面，本值是进程级强杀线；超时 → 段中断即时反馈，不挂死执行链）。
@@ -131,8 +140,9 @@ fn is_stryker_instrumentable(file: &str) -> bool {
 }
 
 /// 文件是否测试文件（CLI `deriveSourceFiles` 反向口径）：路径含 `__tests__/`
-/// 目录或 basename 含 `.test.` / `.spec.` 标记。测试文件是判定 oracle，不作
-/// 突变对象；Stryker 桶按 [`derive_source_file`] 反推同目录源码入突变面
+/// 目录或 basename 含 `.test.` / `.spec.` 标记。测试文件是判定 oracle，自身不入
+/// 突变面；Stryker 桶按架构归属展开到所属模块的源文件（见 [`bucket_suites`]），
+/// 根兜底 / 无主 / 阈值超限时回退 [`derive_source_file`] 反推的同目录源码
 /// （CLI 注释声称的 `_test.` / `test_` 标记代码未实现，不移植）。
 fn is_test_file(file: &str) -> bool {
     if file.contains("__tests__/") {
@@ -144,8 +154,9 @@ fn is_test_file(file: &str) -> bool {
 
 /// 测试文件 → 同目录源码：去掉 basename 的 `.test` / `.spec` 标记段。
 ///
-/// 仅服务 Stryker 桶（js 族）：测试文件的变更应驱动其被测源码进入突变面。
-/// `__tests__/` 目录形态无可判定的同目录源码，返回 `None`（测试文件照常剔除）。
+/// 仅服务 Stryker 桶（js 族）：测试文件变更按架构归属展开所属模块的源文件，归属
+/// FQN 优先取本函数反推出的同名源码的归属（源码在盘且有主时），否则取测试文件
+/// 自身归属。`__tests__/` 目录形态无可判定的同目录源码，返回 `None`。
 fn derive_source_file(test_file: &str) -> Option<String> {
     let (directory, name) = match test_file.rsplit_once('/') {
         Some((directory, name)) => (Some(directory), name),
@@ -499,6 +510,9 @@ fn bucket_suites(root_path: &Path, suites: &[TestSuite], files: &[String]) -> Ve
             }
         })
         .collect();
+    // 架构模型归属上下文（首次遇到 Stryker 桶测试文件变更时才读模型，整个归桶
+    // 循环复用一份；纯源文件 / 纯 rust 变更不付读模型成本）
+    let mut ownership: Option<ModuleOwnership> = None;
     for file in files {
         let normalized = file.replace('\\', "/").trim_start_matches('/').to_owned();
         // excludes 全桶消费（CLI `isFileExcluded` 同口径——任何 suite 的排除
@@ -516,12 +530,47 @@ fn bucket_suites(root_path: &Path, suites: &[TestSuite], files: &[String]) -> Ve
             if is_interface_file(&normalized) || !is_stryker_instrumentable(&normalized) {
                 continue;
             }
-            // 测试文件是判定 oracle，不作突变对象；其同目录源码反推入面
-            // （仅删除面不入——测试文件已不在盘时不驱动源码突变）
+            // 测试文件是判定 oracle，自身不入突变面：按架构归属展开所属模块的
+            // 源文件入面（根兜底 / 无主 / 阈值超限回退同目录同名源码反推）
             if is_test_file(&normalized) {
+                // 删除面不入：测试文件已不在盘时不驱动任何源码突变
                 if root_path.join(&normalized).is_file() {
-                    if let Some(source) = derive_source_file(&normalized) {
-                        push_inferred_source(root_path, suites, &mut buckets, &source);
+                    let source = derive_source_file(&normalized);
+                    let model = ownership.get_or_insert_with(|| load_module_ownership(root_path));
+                    // 归属 FQN：同名源码（在盘且有主）优先，否则取测试文件自身归属；
+                    // 顶层 FQN（无点）是根兜底，不展开
+                    let module_fqn = source
+                        .as_deref()
+                        .filter(|source| root_path.join(*source).is_file())
+                        .and_then(|source| owner_fqn(&model.owners, source))
+                        .or_else(|| owner_fqn(&model.owners, &normalized))
+                        .filter(|fqn| fqn.contains('.'));
+                    let expanded = module_fqn.as_deref().and_then(|fqn| {
+                        let element = model.elements.iter().find(|element| element.fqn == fqn)?;
+                        let found = owned_module_sources(root_path, element, &model.owners);
+                        let candidates: Vec<(String, usize)> = found
+                            .into_iter()
+                            .filter_map(|file| {
+                                stryker_bucket_for(root_path, suites, &buckets, &file)
+                                    .map(|index| (file, index))
+                            })
+                            .collect();
+                        let files: Vec<String> =
+                            candidates.iter().map(|(file, _)| file.clone()).collect();
+                        let estimate = stryker::estimate_mutants(root_path, &files);
+                        (estimate <= MODULE_MUTATION_ESTIMATE_LIMIT).then_some(candidates)
+                    });
+                    match expanded {
+                        Some(candidates) => {
+                            for (file, index) in candidates {
+                                buckets[index].files.push(file);
+                            }
+                        }
+                        None => {
+                            if let Some(source) = source {
+                                push_inferred_source(root_path, suites, &mut buckets, &source);
+                            }
+                        }
                     }
                 }
                 continue;
@@ -554,29 +603,140 @@ fn best_bucket_index(file: &str, buckets: &[SuiteBucket]) -> Option<usize> {
     best
 }
 
-/// 反推源码入 Stryker 桶（同桶过滤复用：excludes / `.i.*` / 可插桩 / 测试标记
-/// 全套；不存在于盘的推断路径不入面——否则空 mutate 清单会走 dry-run 0 mutant
-/// 的假 Pass 路径）。
+/// 架构模型归属上下文（`bucket_suites` 一次调用内惰性建一次）：元素清单 +
+/// 最长前缀归属索引。模型不可读 / 诊断非空 ⇒ 空元素表 ⇒ 全部无主（现状）。
+struct ModuleOwnership {
+    elements: Vec<ArchiElement>,
+    owners: OwnerIndex,
+}
+
+/// 读架构模型装配归属上下文：模型图投影取元素清单（诊断非空视同无模型），
+/// 再建归属索引。零 spawn、零写盘。
+fn load_module_ownership(root_path: &Path) -> ModuleOwnership {
+    let elements = graph_view(root_path)
+        .ok()
+        .filter(|graph| graph.diagnostics.is_empty())
+        .map(|graph| graph.elements)
+        .unwrap_or_default();
+    let owners = OwnerIndex::build(&elements);
+    ModuleOwnership { elements, owners }
+}
+
+/// 文件归属 FQN（`Owner::Element` → `Some(fqn)`；无主 → `None`）。
+fn owner_fqn(owners: &OwnerIndex, file: &str) -> Option<String> {
+    match owners.owner_of(file) {
+        Owner::Element { fqn } => Some(fqn),
+        Owner::None => None,
+    }
+}
+
+/// 模块拥有的源文件枚举：逐条展开元素 `path`（文件型条目即候选；目录型条目递归
+/// 走盘，剪枝 dot 目录与 [`crate::testexec::EXCLUDED_DIR_NAMES`]），只保留
+/// `owner_of == element.fqn` 的普通文件（最长前缀归属天然排除子元素 `path` 内
+/// 文件）。返回 repo 相对 POSIX、排序去重。
+fn owned_module_sources(
+    root_path: &Path,
+    element: &ArchiElement,
+    owners: &OwnerIndex,
+) -> Vec<String> {
+    let mut sources: Vec<String> = Vec::new();
+    for entry in &element.path {
+        let normalized = normalize_module_path(entry);
+        if normalized.is_empty() {
+            continue;
+        }
+        let absolute = root_path.join(&normalized);
+        if absolute.is_file() {
+            push_owned_source(&normalized, element, owners, &mut sources);
+        } else if absolute.is_dir() {
+            let mut stack = vec![(absolute, normalized)];
+            while let Some((dir, rel)) = stack.pop() {
+                let Ok(entries) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let Ok(file_type) = entry.file_type() else {
+                        continue;
+                    };
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let child = format!("{rel}/{name}");
+                    if file_type.is_dir() {
+                        if name.starts_with('.')
+                            || crate::testexec::EXCLUDED_DIR_NAMES.contains(&name.as_str())
+                        {
+                            continue;
+                        }
+                        stack.push((entry.path(), child));
+                    } else if file_type.is_file() {
+                        push_owned_source(&child, element, owners, &mut sources);
+                    }
+                }
+            }
+        }
+    }
+    sources.sort();
+    sources.dedup();
+    sources
+}
+
+/// 归属匹配的候选入列（`owner_of == element.fqn` 才收）。
+fn push_owned_source(
+    file: &str,
+    element: &ArchiElement,
+    owners: &OwnerIndex,
+    sources: &mut Vec<String>,
+) {
+    if owner_fqn(owners, file).as_deref() == Some(element.fqn.as_str()) {
+        sources.push(file.to_owned());
+    }
+}
+
+/// `path` 条目 / 走盘相对路径归一：`\` → `/`、剥前导 `./`、去尾 `/`（与
+/// `OwnerIndex` 归一口径同形）。
+fn normalize_module_path(path: &str) -> String {
+    let unified = path.replace('\\', "/");
+    let mut trimmed = unified.as_str();
+    while let Some(rest) = trimmed.strip_prefix("./") {
+        trimmed = rest;
+    }
+    trimmed.trim_end_matches('/').to_owned()
+}
+
+/// Stryker 桶过滤链单点（变更文件与模块展开文件共用）：excludes 全桶消费 → 在盘
+/// → 最长前缀归桶 → 桶必须是 Stryker → `.i.*` → 可插桩 allowlist → 非测试文件；
+/// 命中返回桶下标。不存在于盘的路径不入面——否则空 mutate 清单会走 dry-run 0
+/// mutant 的假 Pass 路径。
+fn stryker_bucket_for(
+    root_path: &Path,
+    suites: &[TestSuite],
+    buckets: &[SuiteBucket],
+    file: &str,
+) -> Option<usize> {
+    if checks::aggregate::is_file_excluded(file, suites) || !root_path.join(file).is_file() {
+        return None;
+    }
+    let index = best_bucket_index(file, buckets)?;
+    if buckets[index].tool != Some(MutationTool::Stryker)
+        || is_interface_file(file)
+        || !is_stryker_instrumentable(file)
+        || is_test_file(file)
+    {
+        return None;
+    }
+    Some(index)
+}
+
+/// 反推源码入 Stryker 桶（根兜底 / 无主 / 阈值超限时的现状路径；过滤链与模块
+/// 展开同一谓词 [`stryker_bucket_for`]）。
 fn push_inferred_source(
     root_path: &Path,
     suites: &[TestSuite],
     buckets: &mut [SuiteBucket],
     source: &str,
 ) {
-    if checks::aggregate::is_file_excluded(source, suites) || !root_path.join(source).is_file() {
-        return;
+    if let Some(index) = stryker_bucket_for(root_path, suites, buckets, source) {
+        buckets[index].files.push(source.to_owned());
     }
-    let Some(index) = best_bucket_index(source, buckets) else {
-        return;
-    };
-    if buckets[index].tool != Some(MutationTool::Stryker)
-        || is_interface_file(source)
-        || !is_stryker_instrumentable(source)
-        || is_test_file(source)
-    {
-        return;
-    }
-    buckets[index].files.push(source.to_owned());
 }
 
 /// suite 锚点归一（POSIX、去尾斜杠；空 / `.` = 全匹配锚）。

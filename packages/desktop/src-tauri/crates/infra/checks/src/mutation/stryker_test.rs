@@ -9,9 +9,10 @@ use super::super::report::{stryker_incremental_path, stryker_jest_pin_path, to_p
 use super::super::stryker_concurrency;
 use super::super::{SegmentFailure, SEGMENT_SPAWN_TIMEOUT_MS};
 use super::{
-    build_config, ensure_on_path, jest_pin_hook_source, joined_node_path, node_path_entries,
-    plugin_package, prepare_incremental_file, relative_to_cwd, resolve_stryker_entry, run_suite,
-    test_runner, trim_incremental_scope, StrykerSegment,
+    build_config, ensure_on_path, estimate_mutants, jest_pin_hook_source, joined_node_path,
+    node_path_entries, plugin_package, prepare_incremental_file, relative_to_cwd,
+    resolve_stryker_entry, run_suite, test_runner, trim_incremental_scope, StrykerSegment,
+    MUTANTS_PER_LINE,
 };
 
 /// Stryker 段报告 canned（metrics 面：9 killed + 1 survived / total 10——
@@ -1591,4 +1592,219 @@ async fn 同段两跑幂等_临时config同路径覆写且零残留() {
         !ws.mutation_dir.join("exec-outputs").exists(),
         "两次执行均零 live 记录面（无 exec-outputs 目录）"
     );
+}
+
+// ---------------------------------------------------------------------------
+// `estimate_mutants()`：突变体估算口径（行数 × `MUTANTS_PER_LINE`）
+// ---------------------------------------------------------------------------
+
+/// 估算夹具工作区（零 spawn、零写盘副作用——只读盘计行）。
+fn estimate_workspace(tag: &str) -> TempDir {
+    tempfile::Builder::new()
+        .prefix(&format!("checks-mutation-estimate-{tag}-"))
+        .tempdir()
+        .expect("创建临时 workspace 失败")
+}
+
+/// 落一份 N 行文件（`str::lines()` 口径）。
+fn write_lines(root: &Path, relative: &str, lines: usize) {
+    let path = root.join(relative);
+    fs::create_dir_all(path.parent().expect("父目录")).expect("建源码目录");
+    fs::write(&path, "line\n".repeat(lines)).expect("写行文件");
+}
+
+/// 正向：多文件按行数求和 × 密度——[10 行, 5 行] → 15 × 0.6 = 9.0（与 `run_suite`
+/// 原内联公式逐位相等）。
+#[test]
+fn estimate_mutants_多文件按总行数乘密度() {
+    let tmp = estimate_workspace("multi");
+    let root = tmp.path();
+    write_lines(root, "app/src/a.ts", 10);
+    write_lines(root, "app/src/b.ts", 5);
+    let files = vec!["app/src/a.ts".to_owned(), "app/src/b.ts".to_owned()];
+
+    assert_eq!(estimate_mutants(root, &files), 9.0, "15 行 × 0.6 = 9.0");
+}
+
+/// 边界：空清单 → 0.0；单文件 1 行 → 0.6。
+#[test]
+fn estimate_mutants_空清单与单文件() {
+    let tmp = estimate_workspace("empty-single");
+    let root = tmp.path();
+    write_lines(root, "app/src/one.ts", 1);
+
+    assert_eq!(estimate_mutants(root, &[]), 0.0, "空清单 → 0.0");
+    assert_eq!(
+        estimate_mutants(root, &["app/src/one.ts".to_owned()]),
+        0.6,
+        "单文件 1 行 → 0.6"
+    );
+}
+
+/// 边界：空文件 / 仅换行 / 无尾换行——按 `str::lines()` 口径计行（0 / 1 / 1）。
+#[test]
+fn estimate_mutants_空文件与仅换行与无尾换行按lines口径计行() {
+    let tmp = estimate_workspace("line-shapes");
+    let root = tmp.path();
+    fs::create_dir_all(root.join("app/src")).expect("建源码目录");
+    fs::write(root.join("app/src/empty.ts"), "").expect("写空文件");
+    fs::write(root.join("app/src/newline.ts"), "\n").expect("写仅换行文件");
+    fs::write(root.join("app/src/no-trailing.ts"), "x").expect("写无尾换行文件");
+
+    assert_eq!(
+        estimate_mutants(root, &["app/src/empty.ts".to_owned()]),
+        0.0,
+        "空文件 0 行"
+    );
+    assert_eq!(
+        estimate_mutants(root, &["app/src/newline.ts".to_owned()]),
+        0.6,
+        "仅换行按 lines() 计 1 行"
+    );
+    assert_eq!(
+        estimate_mutants(root, &["app/src/no-trailing.ts".to_owned()]),
+        0.6,
+        "无尾换行按 lines() 计 1 行"
+    );
+}
+
+/// 边界：阈值边界——5000 行 → 3000.0（不误判超限）、5001 行 → 3000.6（判超限）。
+#[test]
+fn estimate_mutants_阈值边界五千与五千零一行() {
+    let tmp = estimate_workspace("threshold");
+    let root = tmp.path();
+    write_lines(root, "app/src/at.ts", 5000);
+    write_lines(root, "app/src/over.ts", 5001);
+
+    let at = estimate_mutants(root, &["app/src/at.ts".to_owned()]);
+    assert_eq!(at, 3000.0, "5000 行 → 3000.0（恰等于阈值）");
+    assert!(
+        at <= 3000.0,
+        "3000.0 不误判超限（模块展开判据为严格 `> 3000.0`）"
+    );
+
+    let over = estimate_mutants(root, &["app/src/over.ts".to_owned()]);
+    assert!(
+        (over - 3000.6).abs() < 1e-9,
+        "5001 行 → 3000.6，实得 {over}"
+    );
+    assert!(over > 3000.0, "3000.6 判超限");
+}
+
+/// 异常：清单含不在盘文件 → 该文件不计行、不 panic；其余照算、零副作用。
+#[test]
+fn estimate_mutants_不在盘文件不计行() {
+    let tmp = estimate_workspace("missing");
+    let root = tmp.path();
+    write_lines(root, "app/src/a.ts", 10);
+    let before = fs::read(root.join("app/src/a.ts")).expect("源文件在盘");
+
+    let estimate = estimate_mutants(
+        root,
+        &["app/src/missing.ts".to_owned(), "app/src/a.ts".to_owned()],
+    );
+    assert_eq!(estimate, 6.0, "缺失文件不计行，10 行照算 → 6.0");
+    assert_eq!(
+        fs::read(root.join("app/src/a.ts")).expect("源文件在盘"),
+        before,
+        "零副作用（源文件字节零变化）"
+    );
+}
+
+/// 异常：清单含目录路径 → 该目录不计行、不 panic；其余照算、零副作用。
+#[test]
+fn estimate_mutants_目录路径不计行() {
+    let tmp = estimate_workspace("dir-entry");
+    let root = tmp.path();
+    write_lines(root, "app/src/a.ts", 10);
+    fs::create_dir_all(root.join("app/empty-dir")).expect("建空目录");
+    let before = fs::read(root.join("app/src/a.ts")).expect("源文件在盘");
+
+    let estimate = estimate_mutants(
+        root,
+        &["app/empty-dir/".to_owned(), "app/src/a.ts".to_owned()],
+    );
+    assert_eq!(estimate, 6.0, "目录不计行，10 行照算 → 6.0");
+    assert_eq!(
+        fs::read(root.join("app/src/a.ts")).expect("源文件在盘"),
+        before,
+        "零副作用"
+    );
+}
+
+/// 异常：清单含不可读文件（其余可读）→ 该文件不计行、不 panic；其余照算、零副作用。
+#[test]
+fn estimate_mutants_不可读文件不计行() {
+    let tmp = estimate_workspace("unreadable");
+    let root = tmp.path();
+    write_lines(root, "app/src/a.ts", 10);
+    let before = fs::read(root.join("app/src/a.ts")).expect("源文件在盘");
+    // 路径内嵌 NUL：两平台皆不可读（读盘恒 Err）——「不可读文件」的确定性替身
+    let unreadable = "app/src/bad\u{0}.ts".to_owned();
+
+    let estimate = estimate_mutants(root, &[unreadable, "app/src/a.ts".to_owned()]);
+    assert_eq!(estimate, 6.0, "不可读文件不计行，10 行照算 → 6.0");
+    assert_eq!(
+        fs::read(root.join("app/src/a.ts")).expect("源文件在盘"),
+        before,
+        "零副作用"
+    );
+}
+
+/// 异常：清单全部为不可读文件 → 返回 0.0（不计行、不 panic）；零副作用。
+#[test]
+fn estimate_mutants_全部不可读返回零() {
+    let tmp = estimate_workspace("all-unreadable");
+    let root = tmp.path();
+    let unreadable = vec![
+        "app/src/bad\u{0}.ts".to_owned(),
+        "app/src/worse\u{0}.tsx".to_owned(),
+    ];
+
+    assert_eq!(
+        estimate_mutants(root, &unreadable),
+        0.0,
+        "全不可读 → 0.0（不 panic）"
+    );
+    assert!(
+        fs::read_dir(root).expect("工作区可读").next().is_none(),
+        "零副作用（零写盘：工作区仍为空）"
+    );
+}
+
+/// 边界：超大清单（100 文件各 10 行）→ 线性求和 1000 行 × 0.6 = 600.0。
+#[test]
+fn estimate_mutants_超大清单线性求和() {
+    let tmp = estimate_workspace("large");
+    let root = tmp.path();
+    let mut files: Vec<String> = Vec::new();
+    for index in 0..100 {
+        let relative = format!("app/src/f{index:03}.ts");
+        write_lines(root, &relative, 10);
+        files.push(relative);
+    }
+
+    assert_eq!(
+        estimate_mutants(root, &files),
+        600.0,
+        "100 文件 × 10 行 = 1000 行 × 0.6 = 600.0"
+    );
+}
+
+/// 回归：密度常量锚定——`MUTANTS_PER_LINE == 0.6`（口径不变；`run_suite` 超时
+/// 估算与模块展开阈值判定共用同一函数同一口径）。
+#[test]
+fn MUTANTS_PER_LINE_密度常量锚定与单点复用() {
+    assert_eq!(MUTANTS_PER_LINE, 0.6, "js 族单文件行数密度 0.6");
+
+    let tmp = estimate_workspace("density");
+    let root = tmp.path();
+    write_lines(root, "app/src/a.ts", 100);
+    let estimate = estimate_mutants(root, &["app/src/a.ts".to_owned()]);
+    assert_eq!(
+        estimate,
+        100.0 * MUTANTS_PER_LINE,
+        "估算口径 = 行数 × MUTANTS_PER_LINE（单点复用）"
+    );
+    assert_eq!(estimate, 60.0, "100 行 → 60.0 突变体");
 }

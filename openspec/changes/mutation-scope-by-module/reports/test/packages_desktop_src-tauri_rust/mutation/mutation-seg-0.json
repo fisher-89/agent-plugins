@@ -1,0 +1,3065 @@
+{
+  "outcomes": [
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:480:5: replace bucket_suites -> Vec<SuiteBucket> with vec![Default::default()]",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "bucket_suites",
+            "return_type": "-> Vec<SuiteBucket>",
+            "span": {
+              "start": {
+                "line": 477,
+                "column": 1
+              },
+              "end": {
+                "line": 588,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 480,
+              "column": 5
+            },
+            "end": {
+              "line": 587,
+              "column": 12
+            }
+          },
+          "replacement": "vec![Default::default()]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_480_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_480_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 91.4819251,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:616:5: replace load_module_ownership -> ModuleOwnership with Default::default()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "load_module_ownership",
+            "return_type": "-> ModuleOwnership",
+            "span": {
+              "start": {
+                "line": 613,
+                "column": 1
+              },
+              "end": {
+                "line": 623,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 616,
+              "column": 5
+            },
+            "end": {
+              "line": 622,
+              "column": 41
+            }
+          },
+          "replacement": "Default::default()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "Unviable",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_616_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_616_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 9.44045,
+          "process_status": {
+            "Failure": 101
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:480:5: replace bucket_suites -> Vec<SuiteBucket> with vec![]",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "bucket_suites",
+            "return_type": "-> Vec<SuiteBucket>",
+            "span": {
+              "start": {
+                "line": 477,
+                "column": 1
+              },
+              "end": {
+                "line": 588,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 480,
+              "column": 5
+            },
+            "end": {
+              "line": 587,
+              "column": 12
+            }
+          },
+          "replacement": "vec![]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_480_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_480_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 98.2374051,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.5084247,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:561:35: replace <= with > in bucket_suites",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "bucket_suites",
+            "return_type": "-> Vec<SuiteBucket>",
+            "span": {
+              "start": {
+                "line": 477,
+                "column": 1
+              },
+              "end": {
+                "line": 588,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 561,
+              "column": 35
+            },
+            "end": {
+              "line": 561,
+              "column": 37
+            }
+          },
+          "replacement": ">",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_561_col_35.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_561_col_35.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 105.9459357,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.2354689,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:549:88: replace == with != in bucket_suites",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "bucket_suites",
+            "return_type": "-> Vec<SuiteBucket>",
+            "span": {
+              "start": {
+                "line": 477,
+                "column": 1
+              },
+              "end": {
+                "line": 588,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 549,
+              "column": 88
+            },
+            "end": {
+              "line": 549,
+              "column": 90
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_549_col_88.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_549_col_88.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 106.967968,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 9.8546386,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:627:5: replace owner_fqn -> Option<String> with Some(String::new())",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "owner_fqn",
+            "return_type": "-> Option<String>",
+            "span": {
+              "start": {
+                "line": 625,
+                "column": 1
+              },
+              "end": {
+                "line": 631,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 627,
+              "column": 5
+            },
+            "end": {
+              "line": 630,
+              "column": 6
+            }
+          },
+          "replacement": "Some(String::new())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_627_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_627_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 8.15389,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.8209712,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:627:5: replace owner_fqn -> Option<String> with None",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "owner_fqn",
+            "return_type": "-> Option<String>",
+            "span": {
+              "start": {
+                "line": 625,
+                "column": 1
+              },
+              "end": {
+                "line": 631,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 627,
+              "column": 5
+            },
+            "end": {
+              "line": 630,
+              "column": 6
+            }
+          },
+          "replacement": "None",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_627_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_627_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 16.1035381,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.4469316,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:627:5: replace owner_fqn -> Option<String> with Some(\"xyzzy\".into())",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "owner_fqn",
+            "return_type": "-> Option<String>",
+            "span": {
+              "start": {
+                "line": 625,
+                "column": 1
+              },
+              "end": {
+                "line": 631,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 627,
+              "column": 5
+            },
+            "end": {
+              "line": 630,
+              "column": 6
+            }
+          },
+          "replacement": "Some(\"xyzzy\".into())",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_627_col_5_002.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_627_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.8568562,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.1246653,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:642:5: replace owned_module_sources -> Vec<String> with vec![]",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "owned_module_sources",
+            "return_type": "-> Vec<String>",
+            "span": {
+              "start": {
+                "line": 633,
+                "column": 1
+              },
+              "end": {
+                "line": 680,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 642,
+              "column": 5
+            },
+            "end": {
+              "line": 679,
+              "column": 12
+            }
+          },
+          "replacement": "vec![]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_642_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_642_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.5009311,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.9702929,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:642:5: replace owned_module_sources -> Vec<String> with vec![String::new()]",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "owned_module_sources",
+            "return_type": "-> Vec<String>",
+            "span": {
+              "start": {
+                "line": 633,
+                "column": 1
+              },
+              "end": {
+                "line": 680,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 642,
+              "column": 5
+            },
+            "end": {
+              "line": 679,
+              "column": 12
+            }
+          },
+          "replacement": "vec![String::new()]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_642_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_642_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 10.6498716,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.9775561,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:642:5: replace owned_module_sources -> Vec<String> with vec![\"xyzzy\".into()]",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "owned_module_sources",
+            "return_type": "-> Vec<String>",
+            "span": {
+              "start": {
+                "line": 633,
+                "column": 1
+              },
+              "end": {
+                "line": 680,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 642,
+              "column": 5
+            },
+            "end": {
+              "line": 679,
+              "column": 12
+            }
+          },
+          "replacement": "vec![\"xyzzy\".into()]",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_642_col_5_002.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_642_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.8779848,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 9.7803565,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:665:29: replace || with && in owned_module_sources",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "owned_module_sources",
+            "return_type": "-> Vec<String>",
+            "span": {
+              "start": {
+                "line": 633,
+                "column": 1
+              },
+              "end": {
+                "line": 680,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 665,
+              "column": 29
+            },
+            "end": {
+              "line": 665,
+              "column": 31
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_665_col_29.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_665_col_29.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.4418544,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.0200605,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:689:5: replace push_owned_source with ()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "push_owned_source",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 682,
+                "column": 1
+              },
+              "end": {
+                "line": 692,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 689,
+              "column": 5
+            },
+            "end": {
+              "line": 691,
+              "column": 6
+            }
+          },
+          "replacement": "()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_689_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_689_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.5924999,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.4271605,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:689:43: replace == with != in push_owned_source",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "push_owned_source",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 682,
+                "column": 1
+              },
+              "end": {
+                "line": 692,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 689,
+              "column": 43
+            },
+            "end": {
+              "line": 689,
+              "column": 45
+            }
+          },
+          "replacement": "!=",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_689_col_43.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_689_col_43.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.4992704,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.3999421,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:697:5: replace normalize_module_path -> String with String::new()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "normalize_module_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 694,
+                "column": 1
+              },
+              "end": {
+                "line": 703,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 697,
+              "column": 5
+            },
+            "end": {
+              "line": 702,
+              "column": 45
+            }
+          },
+          "replacement": "String::new()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_697_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_697_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 13.1896908,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 9.7862815,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:697:5: replace normalize_module_path -> String with \"xyzzy\".into()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "normalize_module_path",
+            "return_type": "-> String",
+            "span": {
+              "start": {
+                "line": 694,
+                "column": 1
+              },
+              "end": {
+                "line": 703,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 697,
+              "column": 5
+            },
+            "end": {
+              "line": 702,
+              "column": 45
+            }
+          },
+          "replacement": "\"xyzzy\".into()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_697_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_697_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.940359,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.0988265,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:715:5: replace stryker_bucket_for -> Option<usize> with None",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 715,
+              "column": 5
+            },
+            "end": {
+              "line": 726,
+              "column": 16
+            }
+          },
+          "replacement": "None",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_715_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_715_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.5934047,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.5295463,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:715:5: replace stryker_bucket_for -> Option<usize> with Some(0)",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 715,
+              "column": 5
+            },
+            "end": {
+              "line": 726,
+              "column": 16
+            }
+          },
+          "replacement": "Some(0)",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_715_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_715_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.6878077,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 11.6589857,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:715:5: replace stryker_bucket_for -> Option<usize> with Some(1)",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 715,
+              "column": 5
+            },
+            "end": {
+              "line": 726,
+              "column": 16
+            }
+          },
+          "replacement": "Some(1)",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_715_col_5_002.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_715_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 13.62244,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 9.6783314,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:715:58: replace || with && in stryker_bucket_for",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 715,
+              "column": 58
+            },
+            "end": {
+              "line": 715,
+              "column": 60
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_715_col_58.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_715_col_58.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.916202,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.4826892,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:715:61: delete ! in stryker_bucket_for",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 715,
+              "column": 61
+            },
+            "end": {
+              "line": 715,
+              "column": 62
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_715_col_61.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_715_col_61.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.9073971,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.8153379,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:722:9: replace || with && in stryker_bucket_for",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 722,
+              "column": 9
+            },
+            "end": {
+              "line": 722,
+              "column": 11
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_722_col_9.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_722_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.7440964,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.8372066,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:721:9: replace || with && in stryker_bucket_for",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 721,
+              "column": 9
+            },
+            "end": {
+              "line": 721,
+              "column": 11
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_721_col_9.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_721_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 13.1096331,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 8.9706767,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:720:9: replace || with && in stryker_bucket_for",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 720,
+              "column": 9
+            },
+            "end": {
+              "line": 720,
+              "column": 11
+            }
+          },
+          "replacement": "&&",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_720_col_9.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_720_col_9.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 10.0529278,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 8.3235518,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:719:28: replace != with == in stryker_bucket_for",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 719,
+              "column": 28
+            },
+            "end": {
+              "line": 719,
+              "column": 30
+            }
+          },
+          "replacement": "==",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_719_col_28.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_719_col_28.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.1997752,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.1679646,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:721:12: delete ! in stryker_bucket_for",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "stryker_bucket_for",
+            "return_type": "-> Option<usize>",
+            "span": {
+              "start": {
+                "line": 705,
+                "column": 1
+              },
+              "end": {
+                "line": 727,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 721,
+              "column": 12
+            },
+            "end": {
+              "line": 721,
+              "column": 13
+            }
+          },
+          "replacement": "",
+          "genre": "UnaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_721_col_12.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_721_col_12.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 11.2403701,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.0583639,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/mod.rs:737:5: replace push_inferred_source with ()",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/mod.rs",
+          "function": {
+            "function_name": "push_inferred_source",
+            "return_type": "",
+            "span": {
+              "start": {
+                "line": 729,
+                "column": 1
+              },
+              "end": {
+                "line": 740,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 737,
+              "column": 5
+            },
+            "end": {
+              "line": 739,
+              "column": 6
+            }
+          },
+          "replacement": "()",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__mod.rs_line_737_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__mod.rs_line_737_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.3885546,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.977371,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:41:5: replace estimate_mutants -> f64 with 0.0",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "estimate_mutants",
+            "return_type": "-> f64",
+            "span": {
+              "start": {
+                "line": 37,
+                "column": 1
+              },
+              "end": {
+                "line": 47,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 41,
+              "column": 5
+            },
+            "end": {
+              "line": 46,
+              "column": 42
+            }
+          },
+          "replacement": "0.0",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_41_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_41_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 8.9940755,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 10.50915,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:41:5: replace estimate_mutants -> f64 with 1.0",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "estimate_mutants",
+            "return_type": "-> f64",
+            "span": {
+              "start": {
+                "line": 37,
+                "column": 1
+              },
+              "end": {
+                "line": 47,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 41,
+              "column": 5
+            },
+            "end": {
+              "line": 46,
+              "column": 42
+            }
+          },
+          "replacement": "1.0",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_41_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_41_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.0585464,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 16.0345624,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:41:5: replace estimate_mutants -> f64 with -1.0",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "estimate_mutants",
+            "return_type": "-> f64",
+            "span": {
+              "start": {
+                "line": 37,
+                "column": 1
+              },
+              "end": {
+                "line": 47,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 41,
+              "column": 5
+            },
+            "end": {
+              "line": 46,
+              "column": 42
+            }
+          },
+          "replacement": "-1.0",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_41_col_5_002.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_41_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 12.1653137,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 15.9467226,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:46:24: replace * with / in estimate_mutants",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "estimate_mutants",
+            "return_type": "-> f64",
+            "span": {
+              "start": {
+                "line": 37,
+                "column": 1
+              },
+              "end": {
+                "line": 47,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 46,
+              "column": 24
+            },
+            "end": {
+              "line": 46,
+              "column": 25
+            }
+          },
+          "replacement": "/",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_46_col_24_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_46_col_24_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 14.0819387,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 13.792677,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:46:24: replace * with + in estimate_mutants",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "estimate_mutants",
+            "return_type": "-> f64",
+            "span": {
+              "start": {
+                "line": 37,
+                "column": 1
+              },
+              "end": {
+                "line": 47,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 46,
+              "column": 24
+            },
+            "end": {
+              "line": 46,
+              "column": 25
+            }
+          },
+          "replacement": "+",
+          "genre": "BinaryOperator"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_46_col_24.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_46_col_24.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 16.2883754,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 14.0215845,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((String::new(), true, vec![1]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((String::new(), true, vec![1]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_002.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_002.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 13.3833186,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.6255209,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((String::new(), false, vec![0]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((String::new(), false, vec![0]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_004.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_004.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.7032621,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.5507347,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((String::new(), false, vec![1]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((String::new(), false, vec![1]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_005.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_005.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.0539482,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.1930305,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((String::new(), true, vec![0]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((String::new(), true, vec![0]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_001.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_001.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 14.8956258,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 70.3283133,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((String::new(), true, vec![]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((String::new(), true, vec![]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 14.638038,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 70.729136,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((String::new(), false, vec![]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((String::new(), false, vec![]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_003.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_003.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 13.6290765,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 67.1171824,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((\"xyzzy\".into(), true, vec![1]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((\"xyzzy\".into(), true, vec![1]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_008.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_008.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.6316637,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 9.5591785,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((\"xyzzy\".into(), false, vec![]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((\"xyzzy\".into(), false, vec![]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_009.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_009.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 9.0821877,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 6.4169502,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((\"xyzzy\".into(), false, vec![0]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((\"xyzzy\".into(), false, vec![0]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_010.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_010.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 6.9616724,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 7.7706672,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((\"xyzzy\".into(), false, vec![1]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((\"xyzzy\".into(), false, vec![1]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_011.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_011.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.8678302,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 5.8014406,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((\"xyzzy\".into(), true, vec![]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((\"xyzzy\".into(), true, vec![]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_006.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_006.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 5.4533793,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 65.100463,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": {
+        "Mutant": {
+          "name": "crates/infra/checks/src/mutation/stryker.rs:125:5: replace run_suite -> Result<(String, bool, Vec<u8>), SegmentFailure> with Ok((\"xyzzy\".into(), true, vec![0]))",
+          "package": "checks-runtime",
+          "file": "crates/infra/checks/src/mutation/stryker.rs",
+          "function": {
+            "function_name": "run_suite",
+            "return_type": "-> Result<(String, bool, Vec<u8>), SegmentFailure>",
+            "span": {
+              "start": {
+                "line": 101,
+                "column": 1
+              },
+              "end": {
+                "line": 228,
+                "column": 2
+              }
+            }
+          },
+          "span": {
+            "start": {
+              "line": 125,
+              "column": 5
+            },
+            "end": {
+              "line": 227,
+              "column": 6
+            }
+          },
+          "replacement": "Ok((\"xyzzy\".into(), true, vec![0]))",
+          "genre": "FnValue"
+        }
+      },
+      "summary": "CaughtMutant",
+      "log_path": "log/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_007.log",
+      "diff_path": "diff/crates__infra__checks__src__mutation__stryker.rs_line_125_col_5_007.diff",
+      "phase_results": [
+        {
+          "phase": "Build",
+          "duration": 7.6190887,
+          "process_status": "Success",
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--no-run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0"
+          ]
+        },
+        {
+          "phase": "Test",
+          "duration": 68.1915497,
+          "process_status": {
+            "Failure": 100
+          },
+          "argv": [
+            "C:\\Users\\wps\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\bin\\cargo.exe",
+            "nextest",
+            "run",
+            "--cargo-profile=mutants",
+            "--verbose",
+            "--package=checks-runtime@0.1.0",
+            "-j4"
+          ]
+        }
+      ]
+    }
+  ],
+  "total_mutants": 44,
+  "missed": 0,
+  "caught": 42,
+  "timeout": 0,
+  "unviable": 2,
+  "success": 0,
+  "start_time": "2026-12-29T16:21:47.773057Z",
+  "end_time": "2026-12-29T16:28:51.5283229Z",
+  "cargo_mutants_version": "27.1.0"
+}

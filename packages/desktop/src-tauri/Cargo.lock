@@ -1240,6 +1240,7 @@ dependencies = [
 name = "checks-runtime"
 version = "0.1.0"
 dependencies = [
+ "archi",
  "checks",
  "config",
  "exec",

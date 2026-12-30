@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+archi = { workspace = true }
 checks = { workspace = true }
 config = { workspace = true }
 exec = { workspace = true }
